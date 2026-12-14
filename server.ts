@@ -2103,6 +2103,7 @@ function requireHostMutationAuth(req: Request, res: Response, next: () => void):
 app.use((_req: Request, res: Response, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(self)');
   next();
 });
@@ -2277,6 +2278,26 @@ app.post('/api/auth/puzzle/verify', (req: Request, res: Response): void => {
 app.post('/api/auth/logout', (req: Request, res: Response): void => {
   clearSessionCookie(req, res);
   res.json({ ok: true });
+});
+
+// Public browser-safe OAuth configuration loaded at runtime so Canner env vars work without rebuilds
+app.get('/api/auth/public-config', (_req: Request, res: Response): void => {
+  const googleOAuthClientId = (
+    process.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
+    process.env.GOOGLE_OAUTH_CLIENT_ID ||
+    ''
+  ).trim();
+  const googleDriveApiKey = (
+    process.env.VITE_GOOGLE_DRIVE_API_KEY ||
+    process.env.GOOGLE_DRIVE_API_KEY ||
+    ''
+  ).trim();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    googleOAuthConfigured: googleOAuthClientId.length > 0,
+    googleOAuthClientId: googleOAuthClientId || null,
+    googleDriveApiKey: googleDriveApiKey || null,
+  });
 });
 
 // REST Authentication Endpoints
@@ -2721,8 +2742,33 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
     }
 
     // Verify token directly against Google's OAuth2 UserInfo endpoint
+    const trimmedGoogleToken = googleAccessToken.trim();
+    const expectedGoogleClientId = (
+      process.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
+      process.env.GOOGLE_OAUTH_CLIENT_ID ||
+      ''
+    ).trim();
+
+    if (expectedGoogleClientId) {
+      try {
+        const tokenInfoRes = await fetch(
+          `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(trimmedGoogleToken)}`
+        );
+        if (tokenInfoRes.ok) {
+          const tokenInfo = (await tokenInfoRes.json()) as { aud?: string; azp?: string };
+          const tokenAud = String(tokenInfo.aud || tokenInfo.azp || '').trim();
+          if (tokenAud && tokenAud !== expectedGoogleClientId) {
+            res.status(401).json({ error: 'Google token does not match this application.' });
+            return;
+          }
+        }
+      } catch {
+        // Fall through to userinfo verification if tokeninfo is transiently unreachable
+      }
+    }
+
     const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${googleAccessToken.trim()}` },
+      headers: { Authorization: `Bearer ${trimmedGoogleToken}` },
     });
 
     if (!userInfoRes.ok) {

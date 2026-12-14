@@ -21,6 +21,7 @@ import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
   isGoogleOAuthConfigured,
+  loadRuntimeGoogleConfig,
 } from '../utils/googleDriveScanner';
 import { saveUserProfile } from '../services/storageApi';
 import { SliderPuzzleChallenge } from './SliderPuzzleChallenge';
@@ -74,7 +75,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [caslMarketingOptIn, setCaslMarketingOptIn] = useState(false);
-  const [connectGoogleDrive, setConnectGoogleDrive] = useState(initialRole === 'host');
+  const [connectGoogleDrive, setConnectGoogleDrive] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [domainErrorInfo, setDomainErrorInfo] = useState<{ hostname: string; settingsUrl: string } | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
@@ -83,7 +84,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
   const [puzzleToken, setPuzzleToken] = useState<string | null>(null);
   const [puzzleResetKey, setPuzzleResetKey] = useState(0);
-  const googleOAuthReady = isGoogleOAuthConfigured();
+  const [googleOAuthReady, setGoogleOAuthReady] = useState<boolean>(() => isGoogleOAuthConfigured());
 
   // Venue Host Code & QR Pass Activation state
   const [venueHostCode, setVenueHostCode] = useState('');
@@ -106,7 +107,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       const nextRole = initialHostQrToken || authIntent ? 'host' : initialRole === 'host' ? 'host' : 'player';
       setRole(nextRole);
-      setConnectGoogleDrive(nextRole === 'host');
+      setConnectGoogleDrive(false);
       setAuthTab(initialHostQrToken ? 'host_code' : initialMode);
       setTermsAccepted(false);
       setCaslMarketingOptIn(false);
@@ -116,6 +117,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setQrPreview(null);
       setPuzzleToken(null);
       setPuzzleResetKey((k) => k + 1);
+
+      void loadRuntimeGoogleConfig().then((cfg) => {
+        setGoogleOAuthReady(Boolean(cfg.googleOAuthClientId));
+      });
 
       if (initialHostQrToken) {
         setQrPreviewLoading(true);
@@ -433,7 +438,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             type="button"
             onClick={() => {
               setRole('host');
-              setConnectGoogleDrive(true);
               setError(null);
             }}
             className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${

@@ -11,6 +11,7 @@ import {
   GoogleDriveAuthError,
   GoogleDriveDomainError,
   isGoogleOAuthConfigured,
+  loadRuntimeGoogleConfig,
 } from '../utils/googleDriveScanner';
 import {
   FolderSync,
@@ -599,6 +600,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   // Google Drive OAuth state (access token held in memory only via googleDriveScanner)
   const [googleUser, setGoogleUser] = useState<{ email?: string | null; displayName?: string | null } | null>(null);
+  const [googleOAuthReady, setGoogleOAuthReady] = useState<boolean>(() => isGoogleOAuthConfigured());
   const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
   const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
   const [googleDomainError, setGoogleDomainError] = useState<{ hostname: string; settingsUrl: string } | null>(null);
@@ -621,6 +623,9 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const [cleanupBusy, setCleanupBusy] = useState(false);
 
   useEffect(() => {
+    void loadRuntimeGoogleConfig().then((cfg) => {
+      setGoogleOAuthReady(Boolean(cfg.googleOAuthClientId));
+    });
     const unsubscribe = initGoogleDriveAuth(
       (user) => {
         setGoogleUser({ email: user.email, displayName: user.displayName });
@@ -2446,7 +2451,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
                     <span>Google Drive Deep Subdirectory Scanner</span>
-                    {!isGoogleOAuthConfigured() && (
+                    {!googleOAuthReady && (
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-neutral-400">
                         Optional · Disabled until configured
                       </span>
@@ -2458,7 +2463,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     )}
                   </div>
                   <p className="text-[11px] text-neutral-400">
-                    {isGoogleOAuthConfigured()
+                    {googleOAuthReady
                       ? 'Recursively traverses unlimited nested folders, shortcuts, and Shared Drives. Link-shared folders scan automatically; sign in once for private folders.'
                       : 'Optional cloud scanner. Private Google Drive folder sign-in is disabled until Google OAuth is configured; local folders and YouTube libraries work normally.'}
                   </p>
@@ -2476,7 +2481,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     <LogOut className="w-3.5 h-3.5" />
                     <span>Disconnect Google</span>
                   </button>
-                ) : isGoogleOAuthConfigured() ? (
+                ) : googleOAuthReady ? (
                   <button
                     type="button"
                     disabled={googleAuthBusy}

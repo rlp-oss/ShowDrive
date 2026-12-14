@@ -29,6 +29,7 @@ import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
   isGoogleOAuthConfigured,
+  loadRuntimeGoogleConfig,
 } from '../utils/googleDriveScanner';
 import { saveUserProfile } from '../services/storageApi';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -72,10 +73,11 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [caslMarketingOptIn, setCaslMarketingOptIn] = useState(false);
-  const [connectGoogleDrive, setConnectGoogleDrive] = useState(isHost);
+  const [connectGoogleDrive, setConnectGoogleDrive] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [domainErrorInfo, setDomainErrorInfo] = useState<{ hostname: string; settingsUrl: string } | null>(null);
   const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
+  const [googleOAuthReady, setGoogleOAuthReady] = useState<boolean>(() => isGoogleOAuthConfigured());
 
   useEffect(() => {
     fetch('/api/health')
@@ -87,13 +89,16 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
         }
       })
       .catch(() => {});
+
+    void loadRuntimeGoogleConfig().then((cfg) => {
+      setGoogleOAuthReady(Boolean(cfg.googleOAuthClientId));
+    });
   }, []);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [puzzleToken, setPuzzleToken] = useState<string | null>(null);
   const [puzzleResetKey, setPuzzleResetKey] = useState(0);
-  const googleOAuthReady = isGoogleOAuthConfigured();
 
   const resetPuzzleChallenge = () => {
     setPuzzleToken(null);

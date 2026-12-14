@@ -48,11 +48,22 @@ let cachedAccessToken: string | null = null;
 let cachedDriveScopeGranted = false;
 let cachedUser: GoogleDriveSessionUser | null = null;
 
+let runtimeOAuthClientId: string | null = null;
+let runtimeDriveApiKey: string | null = null;
+let runtimeConfigLoaded = false;
+let runtimeConfigPromise: Promise<{ googleOAuthClientId: string; googleDriveApiKey: string }> | null = null;
+
 function getConfiguredOAuthClientId(): string {
+  if (runtimeOAuthClientId !== null && runtimeOAuthClientId.length > 0) {
+    return runtimeOAuthClientId;
+  }
   return String(import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID || '').trim();
 }
 
 function getConfiguredDriveApiKey(): string {
+  if (runtimeDriveApiKey !== null && runtimeDriveApiKey.length > 0) {
+    return runtimeDriveApiKey;
+  }
   return String(import.meta.env.VITE_GOOGLE_DRIVE_API_KEY || '').trim();
 }
 
@@ -62,6 +73,58 @@ export function isGoogleOAuthConfigured(): boolean {
 
 export function isGoogleDrivePublicKeyConfigured(): boolean {
   return getConfiguredDriveApiKey().length > 0;
+}
+
+/**
+ * Loads public Google OAuth client configuration from the backend at runtime
+ * so environment variables set in Canner work even if they were not present during `vite build`.
+ */
+export async function loadRuntimeGoogleConfig(): Promise<{
+  googleOAuthClientId: string;
+  googleDriveApiKey: string;
+}> {
+  if (runtimeConfigLoaded) {
+    return {
+      googleOAuthClientId: getConfiguredOAuthClientId(),
+      googleDriveApiKey: getConfiguredDriveApiKey(),
+    };
+  }
+  if (runtimeConfigPromise) return runtimeConfigPromise;
+
+  runtimeConfigPromise = (async () => {
+    try {
+      if (typeof window !== 'undefined') {
+        const res = await fetch('/api/auth/public-config', {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            googleOAuthClientId?: string | null;
+            googleDriveApiKey?: string | null;
+          };
+          if (typeof data.googleOAuthClientId === 'string' && data.googleOAuthClientId.trim()) {
+            runtimeOAuthClientId = data.googleOAuthClientId.trim();
+          }
+          if (typeof data.googleDriveApiKey === 'string' && data.googleDriveApiKey.trim()) {
+            runtimeDriveApiKey = data.googleDriveApiKey.trim();
+          }
+          runtimeConfigLoaded = true;
+        }
+      }
+    } catch {
+      // Fall back silently to build-time Vite env vars
+    } finally {
+      runtimeConfigPromise = null;
+    }
+    return {
+      googleOAuthClientId: getConfiguredOAuthClientId(),
+      googleDriveApiKey: getConfiguredDriveApiKey(),
+    };
+  })();
+
+  return runtimeConfigPromise;
 }
 
 function notifyAuthSubscribers(): void {
@@ -203,11 +266,14 @@ export async function signInWithGoogleAccount(options?: { connectDrive?: boolean
   accessToken: string;
   driveConnected: boolean;
 }> {
-  const connectDrive = options?.connectDrive !== false;
+  const connectDrive = options?.connectDrive === true;
+  if (!getConfiguredOAuthClientId()) {
+    await loadRuntimeGoogleConfig();
+  }
   const clientId = getConfiguredOAuthClientId();
   if (!clientId) {
     throw new Error(
-      'Google Sign-In is not configured on this server (VITE_GOOGLE_OAUTH_CLIENT_ID is unset). Please sign in with Email & Password or Host Code.'
+      'Google Sign-In is not configured on this server. Set VITE_GOOGLE_OAUTH_CLIENT_ID (or GOOGLE_OAUTH_CLIENT_ID) in Canner environment variables, or sign in with Email & Password.'
     );
   }
 
@@ -262,11 +328,15 @@ export async function signInWithGoogleAccount(options?: { connectDrive?: boolean
     return { user, accessToken: token, driveConnected: connectDrive };
   } catch (err: any) {
     const gisMsg = String(err?.message || '').toLowerCase();
+    if (gisMsg.includes('popup_failed_to_open')) {
+      throw new Error('Your browser blocked the Google sign-in popup. Please allow popups for this site and try again.');
+    }
     if (gisMsg.includes('popup_closed') || gisMsg.includes('access_denied')) {
-      throw new Error('Google sign-in was cancelled.');
+      throw new Error('Google sign-in was cancelled or denied.');
     }
     if (gisMsg.includes('origin_mismatch') || gisMsg.includes('redirect_uri_mismatch')) {
-      throw new GoogleDriveDomainError(getCurrentOriginHostname(), getGoogleOAuthSettingsUrl());
+      const origin = typeof window !== 'undefined' ? window.location.origin : getCurrentOriginHostname();
+      throw new GoogleDriveDomainError(origin, getGoogleOAuthSettingsUrl());
     }
     throw err;
   } finally {
