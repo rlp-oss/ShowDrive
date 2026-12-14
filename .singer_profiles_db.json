@@ -1,0 +1,60 @@
+{
+  "usr_g_1c026963": {
+    "id": "usr_g_1c026963",
+    "username": "Cody Wade Germain",
+    "visitsCount": 1,
+    "followersCount": 0,
+    "followers": [],
+    "avatarColor": "from-fuchsia-600 to-amber-500",
+    "performances": [],
+    "badges": []
+  },
+  "singer_1795462865985_fptu0": {
+    "id": "singer_1795462865985_fptu0",
+    "username": "Codester",
+    "visitsCount": 1,
+    "followersCount": 0,
+    "followers": [],
+    "performances": [],
+    "badges": [
+      {
+        "id": "point_system_member",
+        "name": "Point System Member",
+        "icon": "💎",
+        "tier": "platinum",
+        "description": "Linked account with unique code SING-G3JE-KP (1,000 initial points)",
+        "unlockedAt": 1795462865995
+      }
+    ],
+    "avatarColor": "from-fuchsia-600 via-pink-600 to-amber-500",
+    "notes": "Registered via CrowdPilot Karaoke + New Singer modal. Starting points: 1000 pts. Preferred genre: Pop & Rock Anthems.",
+    "activationCode": "SING-G3JE-KP",
+    "claimQrUrl": "https://crowdpilot.live/join?code=SING-G3JE-KP&room=DEFAULT",
+    "claimed": true,
+    "claimedAt": 1795462865995
+  },
+  "SING-G3JE-KP": {
+    "id": "singer_1795462865985_fptu0",
+    "username": "Codester",
+    "visitsCount": 1,
+    "followersCount": 0,
+    "followers": [],
+    "performances": [],
+    "badges": [
+      {
+        "id": "point_system_member",
+        "name": "Point System Member",
+        "icon": "💎",
+        "tier": "platinum",
+        "description": "Linked account with unique code SING-G3JE-KP (1,000 initial points)",
+        "unlockedAt": 1795462865995
+      }
+    ],
+    "avatarColor": "from-fuchsia-600 via-pink-600 to-amber-500",
+    "notes": "Registered via CrowdPilot Karaoke + New Singer modal. Starting points: 1000 pts. Preferred genre: Pop & Rock Anthems.",
+    "activationCode": "SING-G3JE-KP",
+    "claimQrUrl": "https://crowdpilot.live/join?code=SING-G3JE-KP&room=DEFAULT",
+    "claimed": true,
+    "claimedAt": 1795462865995
+  }
+}

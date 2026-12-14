@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "ShowDrive – Live DJ, Karaoke & Crowd Trivia Host",
+  "short_name": "ShowDrive",
+  "description": "Run live karaoke nights, dual-deck DJ mixing with 5-stem remix isolation, real-time song queues, QR guest signups, and crowd trivia battles from one console.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/favicon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

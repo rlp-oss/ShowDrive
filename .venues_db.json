@@ -1,0 +1,18 @@
+[
+  {
+    "id": "venue_default",
+    "name": "Default Venue",
+    "code": "DEFAULT",
+    "address": "Default Address",
+    "city": "Default City",
+    "themeColor": "purple",
+    "ownerId": "",
+    "ownerName": "Default Host",
+    "songList": [],
+    "catalogTracks": [],
+    "singerList": [],
+    "promotions": [],
+    "createdAt": 1795461236909,
+    "updatedAt": 1795461236909
+  }
+]
