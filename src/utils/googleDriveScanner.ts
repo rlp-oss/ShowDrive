@@ -53,18 +53,22 @@ let runtimeDriveApiKey: string | null = null;
 let runtimeConfigLoaded = false;
 let runtimeConfigPromise: Promise<{ googleOAuthClientId: string; googleDriveApiKey: string }> | null = null;
 
+function sanitizePublicKey(val: unknown): string {
+  return String(val || '').replace(/['"\s]+/g, '');
+}
+
 function getConfiguredOAuthClientId(): string {
   if (runtimeOAuthClientId !== null && runtimeOAuthClientId.length > 0) {
     return runtimeOAuthClientId;
   }
-  return String(import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID || '').trim();
+  return sanitizePublicKey(import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID);
 }
 
 function getConfiguredDriveApiKey(): string {
   if (runtimeDriveApiKey !== null && runtimeDriveApiKey.length > 0) {
     return runtimeDriveApiKey;
   }
-  return String(import.meta.env.VITE_GOOGLE_DRIVE_API_KEY || '').trim();
+  return sanitizePublicKey(import.meta.env.VITE_GOOGLE_DRIVE_API_KEY);
 }
 
 export function isGoogleOAuthConfigured(): boolean {
@@ -104,11 +108,13 @@ export async function loadRuntimeGoogleConfig(): Promise<{
             googleOAuthClientId?: string | null;
             googleDriveApiKey?: string | null;
           };
-          if (typeof data.googleOAuthClientId === 'string' && data.googleOAuthClientId.trim()) {
-            runtimeOAuthClientId = data.googleOAuthClientId.trim();
+          const cleanClientId = sanitizePublicKey(data.googleOAuthClientId);
+          const cleanDriveKey = sanitizePublicKey(data.googleDriveApiKey);
+          if (cleanClientId) {
+            runtimeOAuthClientId = cleanClientId;
           }
-          if (typeof data.googleDriveApiKey === 'string' && data.googleDriveApiKey.trim()) {
-            runtimeDriveApiKey = data.googleDriveApiKey.trim();
+          if (cleanDriveKey) {
+            runtimeDriveApiKey = cleanDriveKey;
           }
           runtimeConfigLoaded = true;
         }

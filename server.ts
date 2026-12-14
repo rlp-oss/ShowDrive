@@ -2286,12 +2286,12 @@ app.get('/api/auth/public-config', (_req: Request, res: Response): void => {
     process.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
     process.env.GOOGLE_OAUTH_CLIENT_ID ||
     ''
-  ).trim();
+  ).replace(/['"\s]+/g, '');
   const googleDriveApiKey = (
     process.env.VITE_GOOGLE_DRIVE_API_KEY ||
     process.env.GOOGLE_DRIVE_API_KEY ||
     ''
-  ).trim();
+  ).replace(/['"\s]+/g, '');
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     googleOAuthConfigured: googleOAuthClientId.length > 0,
@@ -2747,7 +2747,7 @@ app.post('/api/auth/google', async (req: Request, res: Response): Promise<void> 
       process.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
       process.env.GOOGLE_OAUTH_CLIENT_ID ||
       ''
-    ).trim();
+    ).replace(/['"\s]+/g, '');
 
     if (expectedGoogleClientId) {
       try {
