@@ -1,10 +1,10 @@
-const SITE_URL = 'https://showdrive.ca';
+const SITE_URL = (process.env.APP_URL || 'https://showdrive.ca').replace(/\/+$/, '');
 const SUPPORT_EMAIL = 'contact@showdrive.ca';
 const PRIVACY_EMAIL = 'privacy@showdrive.ca';
 const SUPPORT_PHONE = '+1 (587) 859-7208';
 const SUPPORT_PHONE_HREF = 'tel:+15878597208';
 const MAILING_ADDRESS = '5919 61 Avenue, Red Deer, Alberta, T4N 4W9, Canada';
-const LAST_UPDATED = 'November 25, 2026';
+const LAST_UPDATED = 'December 15, 2026';
 
 function renderLegalShell(params: {
   title: string;
@@ -26,12 +26,20 @@ function renderLegalShell(params: {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${params.title} | ShowDrive</title>
   <meta name="description" content="${params.description}" />
+  <meta name="robots" content="index, follow" />
   <link rel="canonical" href="${canonical}" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="ShowDrive" />
+  <meta property="og:locale" content="en_CA" />
   <meta property="og:title" content="${params.title} | ShowDrive" />
   <meta property="og:description" content="${params.description}" />
   <meta property="og:url" content="${canonical}" />
   <meta property="og:image" content="${SITE_URL}/showdrive-logo.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${params.title} | ShowDrive" />
+  <meta name="twitter:description" content="${params.description}" />
+  <meta name="twitter:image" content="${SITE_URL}/showdrive-logo.jpg" />
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
