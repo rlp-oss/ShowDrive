@@ -18,8 +18,7 @@ export type StageOutputRole =
   | 'tab_competition'
   | 'queue_leaderboard'
   | 'tab_leaderboard'
-  | 'stage_cam'
-  | 'tiktok_916';
+  | 'stage_cam';
 
 export type OutputFallbackTab =
   | 'standby'
@@ -191,15 +190,6 @@ export const STAGE_OUTPUT_ROLES: OutputRoleMeta[] = [
     accentClass: 'border-rose-500/60 bg-rose-950/25 text-rose-200',
     badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
   },
-  {
-    id: 'tiktok_916',
-    group: 'Stage & Venue Tabs',
-    label: 'Tab: 9:16 Vertical Stream / OBS Canvas',
-    shortLabel: '9:16 Stream',
-    description: 'Clean vertical broadcast window tailored for TikTok Live, Instagram Live, or OBS Browser Source capture.',
-    accentClass: 'border-violet-500/60 bg-violet-950/25 text-violet-200',
-    badgeClass: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
-  },
 ];
 
 export const OUTPUT_ROLE_GROUPS: Array<OutputRoleMeta['group']> = [
@@ -242,7 +232,7 @@ const DEFAULT_SLOT_TEMPLATES: Array<{
   { name: 'Output 3 — Bar Queue & Leaderboard TV', role: 'queue_leaderboard', fallbackTab: 'tab_leaderboard' },
   { name: 'Output 4 — Crowd / Stage Cam Monitor', role: 'stage_cam', fallbackTab: 'standby' },
   { name: 'Output 5 — Auxiliary Trivia / Bingo TV', role: 'tab_trivia', fallbackTab: 'tab_leaderboard' },
-  { name: 'Output 6 — Vertical 9:16 Broadcast', role: 'tiktok_916', fallbackTab: 'standby' },
+  { name: 'Output 6 — Vocal Contest & Judges TV', role: 'tab_competition', fallbackTab: 'tab_leaderboard' },
 ];
 
 export function createDefaultSlot(index: number): VideoOutputSlot {
@@ -473,14 +463,6 @@ export async function detectHardwareScreens(): Promise<{
 
 export function buildOutputWindowUrl(slot: VideoOutputSlot, roomCode?: string): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  if (slot.role === 'tiktok_916') {
-    const params = new URLSearchParams();
-    params.set('view', 'tiktok-stage');
-    params.set('outputId', slot.id);
-    if (roomCode) params.set('room', roomCode);
-    return `${origin}/?${params.toString()}`;
-  }
-
   const params = new URLSearchParams();
   params.set('view', 'stage');
   params.set('popout', 'true');
@@ -528,9 +510,6 @@ export function openOutputWindow(
       : undefined;
 
   let features = 'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no,resizable=yes';
-  if (slot.role === 'tiktok_916') {
-    features = 'width=540,height=960,menubar=no,toolbar=no,location=no,status=no,resizable=yes';
-  }
   if (targetScreen) {
     features = `left=${Math.round(targetScreen.left)},top=${Math.round(targetScreen.top)},width=${Math.round(targetScreen.width)},height=${Math.round(targetScreen.height)},menubar=no,toolbar=no,location=no,status=no,resizable=yes`;
   }

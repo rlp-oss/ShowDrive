@@ -112,11 +112,11 @@ export async function loadRuntimeGoogleConfig(): Promise<{
           const cleanDriveKey = sanitizePublicKey(data.googleDriveApiKey);
           if (cleanClientId) {
             runtimeOAuthClientId = cleanClientId;
+            runtimeConfigLoaded = true;
           }
           if (cleanDriveKey) {
             runtimeDriveApiKey = cleanDriveKey;
           }
-          runtimeConfigLoaded = true;
         }
       }
     } catch {

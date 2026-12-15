@@ -33,7 +33,6 @@ import {
   LayoutGrid,
   Tv2,
   Disc3,
-  Radio,
   Volume2,
   Mic,
   MicOff,
@@ -734,17 +733,6 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
                     >
                       <Disc3 className="w-3.5 h-3.5" />
                       <span>DJ Mode (Double Deck)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSwitchMasterMode('livestream');
-                        setOpenDropdown(null);
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-fuchsia-300 hover:bg-neutral-900 flex items-center gap-2 cursor-pointer"
-                    >
-                      <Radio className="w-3.5 h-3.5" />
-                      <span>Live Stream (9:16 Studio)</span>
                     </button>
                   </div>
                 </div>

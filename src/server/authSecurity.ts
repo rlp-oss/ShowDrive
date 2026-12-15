@@ -224,7 +224,7 @@ const PUZZLE_PIECE_LABELS: Record<PuzzlePieceId, string> = {
   wave: 'Sound Wave',
 };
 
-const PUZZLE_TTL_MS = 3 * 60_000; // 3 minutes
+const PUZZLE_TTL_MS = 10 * 60_000; // 10 minutes
 const PUZZLE_MAX_ATTEMPTS = 4;
 const PUZZLE_TOLERANCE_PERCENT = 4.5; // +/- 4.5% on 0..100 horizontal track
 const PUZZLE_MIN_INTERACTION_MS = 160;
@@ -507,6 +507,7 @@ export function verifyPuzzleChallenge(
   }
 
   challenge.verifiedAt = now;
+  challenge.expiresAt = now + PUZZLE_TTL_MS;
   const verificationToken = jwt.sign(
     {
       typ: 'puzzle_verified',

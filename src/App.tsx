@@ -32,10 +32,7 @@ import {
   SpeedTrapQuestionType,
   SpeedTrapSong,
   HostWebcamConfig,
-  LiveStreamBackdropMode,
-  LiveStreamChatSource,
   LiveStreamMasterMode,
-  LiveStreamStudioState,
   SoundEffectTrigger,
 } from './types';
 import { socketClient, TransportStatusSnapshot } from './services/socket';
@@ -48,7 +45,6 @@ import {
 import { loadRoomStateSnapshot } from './utils/offlineResilienceDb';
 import { Navbar } from './components/Navbar';
 import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
-import { TikTokLiveStageCanvas } from './components/TikTokLiveStageCanvas';
 import { UniversalGainStageBar } from './components/UniversalGainStageBar';
 import { StageDisplay } from './components/StageDisplay';
 import { GuestMobileConsole } from './components/GuestMobileConsole';
@@ -69,14 +65,11 @@ import {
 } from './utils/videoOutputRouter';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Radio, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck } from 'lucide-react';
 
 // Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
 const HostConsole = lazy(() =>
   import('./components/HostConsole').then((m) => ({ default: m.HostConsole }))
-);
-const TikTokLiveHostStudio = lazy(() =>
-  import('./components/TikTokLiveHostStudio').then((m) => ({ default: m.TikTokLiveHostStudio }))
 );
 const DjDualDeckStudio = lazy(() =>
   import('./components/DjDualDeckStudio').then((m) => ({ default: m.DjDualDeckStudio }))
@@ -540,30 +533,6 @@ export default function App() {
     };
   });
 
-  const [tiktokStageConfig] = useState<{
-    backdropOverride?: LiveStreamBackdropMode;
-    audioEnabledOverride?: boolean;
-  }>(() => {
-    if (typeof window === 'undefined') return {};
-    const params = new URLSearchParams(window.location.search);
-    const bgParam = (params.get('bg') || '').toLowerCase();
-    let backdropOverride: LiveStreamBackdropMode | undefined;
-    if (bgParam === 'transparent') backdropOverride = 'transparent';
-    else if (bgParam === 'chroma-green' || bgParam === 'chroma_green') backdropOverride = 'chroma_green';
-    else if (bgParam === 'chroma-blue' || bgParam === 'chroma_blue') backdropOverride = 'chroma_blue';
-    else if (bgParam === 'studio' || bgParam === 'studio_dark') backdropOverride = 'studio_dark';
-
-    const audioParam = params.get('audio');
-    const audioEnabledOverride =
-      audioParam === '1' || audioParam === 'true'
-        ? true
-        : audioParam === '0' || audioParam === 'false'
-          ? false
-          : undefined;
-
-    return { backdropOverride, audioEnabledOverride };
-  });
-
   const [pendingLibraryLoad, setPendingLibraryLoad] = useState<PendingLibraryTrackLoad | null>(null);
 
   const [currentView, setCurrentView] = useState<ClientConsoleView>(() => {
@@ -571,9 +540,6 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const urlView = params.get('view');
       const isPopout = params.get('popout') === 'true' || params.get('stage') === 'true';
-      if (urlView === 'tiktok-stage' || window.location.pathname === '/tiktok-stage') {
-        return 'tiktok-stage';
-      }
       if (urlView === 'stage' || isPopout || window.location.pathname === '/stage') {
         return 'stage';
       }
@@ -589,7 +555,7 @@ export default function App() {
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
       const saved = localStorage.getItem('crowdpilot_master_mode');
-      if (saved === 'livestream' || saved === 'venue' || saved === 'dj' || saved === 'games') return saved;
+      if (saved === 'venue' || saved === 'dj' || saved === 'games') return saved;
     } catch {}
     return 'venue';
   });
@@ -616,23 +582,6 @@ export default function App() {
   const [isPreGigChecklistOpen, setIsPreGigChecklistOpen] = useState(false);
   useSeoMetadata(currentView, roomState.roomCode);
 
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (currentView !== 'tiktok-stage') return;
-    const isTransparentBg =
-      tiktokStageConfig.backdropOverride === 'transparent' ||
-      (!tiktokStageConfig.backdropOverride && roomState.liveStreamStudio?.backdropMode === 'transparent');
-    const prevHtmlBg = document.documentElement.style.background;
-    const prevBodyBg = document.body.style.background;
-    if (isTransparentBg) {
-      document.documentElement.style.background = 'transparent';
-      document.body.style.background = 'transparent';
-    }
-    return () => {
-      document.documentElement.style.background = prevHtmlBg;
-      document.body.style.background = prevBodyBg;
-    };
-  }, [currentView, tiktokStageConfig.backdropOverride, roomState.liveStreamStudio?.backdropMode]);
   const [isConnected, setIsConnected] = useState(false);
   const [transportStatus, setTransportStatus] = useState<TransportStatusSnapshot>(() =>
     socketClient.getTransportStatus()
@@ -2295,99 +2244,6 @@ export default function App() {
     });
   };
 
-  const handleUpdateLiveStreamStudio = (patch: Partial<LiveStreamStudioState>) => {
-    if (patch.masterMode) {
-      setMasterStreamMode(patch.masterMode);
-      try {
-        localStorage.setItem('crowdpilot_master_mode', patch.masterMode);
-      } catch {}
-    }
-    socketClient.send({
-      type: 'UPDATE_LIVE_STREAM_STUDIO',
-      payload: patch,
-    });
-    const token = localStorage.getItem('pulsebeat_token') || '';
-    if (token && token !== 'demo_guest_token') {
-      fetch('/api/livestream/studio', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(patch),
-      }).catch(() => {});
-    }
-  };
-
-  const handleIncrementStreamGiftGoal = (delta: number, reset?: boolean) => {
-    socketClient.send({
-      type: 'INCREMENT_STREAM_GIFT_GOAL',
-      payload: { delta, reset },
-    });
-  };
-
-  const handleTriggerStreamShoutout = (payload: {
-    viewerName: string;
-    message: string;
-    badge?: string;
-    durationSec?: number;
-  }) => {
-    socketClient.send({
-      type: 'TRIGGER_STREAM_SHOUTOUT',
-      payload,
-    });
-  };
-
-  const handleClearStreamShoutout = () => {
-    socketClient.send({
-      type: 'CLEAR_STREAM_SHOUTOUT',
-      payload: {},
-    });
-  };
-
-  const handleSendStreamChat = (payload: {
-    senderName: string;
-    senderHandle?: string;
-    text: string;
-    source?: LiveStreamChatSource;
-    badge?: string;
-  }) => {
-    socketClient.send({
-      type: 'SEND_STREAM_CHAT',
-      payload: {
-        id: 'chat_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36),
-        ...payload,
-      },
-    });
-  };
-
-  const handleAcknowledgeStreamChat = (
-    messageId: string,
-    options?: { acknowledged?: boolean; pin?: boolean; triggerShoutout?: boolean }
-  ) => {
-    socketClient.send({
-      type: 'ACKNOWLEDGE_STREAM_CHAT',
-      payload: {
-        messageId,
-        ...options,
-      },
-    });
-  };
-
-  const handleDeleteStreamChat = (messageId: string) => {
-    socketClient.send({
-      type: 'DELETE_STREAM_CHAT',
-      payload: { messageId },
-    });
-  };
-
-  const handleClearStreamChat = () => {
-    socketClient.send({
-      type: 'CLEAR_STREAM_CHAT',
-      payload: {},
-    });
-  };
-
   const handleTriggerSound = (sound: SoundEffectTrigger['name']) => {
     socketClient.send({
       type: 'TRIGGER_SOUND',
@@ -2460,37 +2316,6 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
-
-  const canAccessLiveStreamingMode =
-    isMasterAdmin ||
-    Boolean(
-      hasActiveHostPlan &&
-        (currentSubscription.accessLimits?.liveStreamingMode ??
-          ['free_trial', 'creator_streamer', 'pro_dj', 'business_venue'].includes(currentSubscription.tier))
-    );
-
-  if (currentView === 'tiktok-stage') {
-    const isTransparentBg =
-      tiktokStageConfig.backdropOverride === 'transparent' ||
-      (!tiktokStageConfig.backdropOverride && roomState.liveStreamStudio?.backdropMode === 'transparent');
-    return (
-      <div
-        className={`w-screen h-screen overflow-hidden flex items-center justify-center ${
-          isTransparentBg ? 'bg-transparent' : 'bg-black'
-        }`}
-      >
-        <div className="h-full max-h-screen aspect-[9/16] w-auto max-w-full">
-          <TikTokLiveStageCanvas
-            roomState={roomState}
-            isCleanOutput={true}
-            showSafeZoneGuides={false}
-            backdropOverride={tiktokStageConfig.backdropOverride}
-            audioEnabledOverride={tiktokStageConfig.audioEnabledOverride}
-          />
-        </div>
-      </div>
-    );
-  }
 
   if (currentView === 'kiosk') {
     const isStandaloneKiosk =
@@ -2708,7 +2533,7 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* 4-WAY MASTER MODE SWITCH: LIVE KARAOKE VENUE | DJ MODE | GAME MODE | LIVE STREAM */}
+                  {/* 3-WAY MASTER MODE SWITCH: LIVE KARAOKE VENUE | DJ MODE | GAME MODE */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div
                       role="group"
@@ -2750,21 +2575,6 @@ export default function App() {
                       >
                         <Gamepad2 className="w-3.5 h-3.5" />
                         <span>Game Mode (All Games)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSetMasterStreamMode('livestream')}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
-                          masterStreamMode === 'livestream'
-                            ? 'bg-fuchsia-600 text-white shadow-sm'
-                            : 'text-neutral-400 hover:text-white'
-                        }`}
-                      >
-                        <Radio className="w-3.5 h-3.5" />
-                        <span>Live Stream (9:16)</span>
-                        {!canAccessLiveStreamingMode && (
-                          <Lock className="w-3 h-3 text-amber-300" />
-                        )}
                       </button>
                     </div>
 
@@ -2849,46 +2659,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* KEEP-ALIVE WORKSPACES: All 4 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
-                <div className={masterStreamMode === 'livestream' ? 'block' : 'hidden'}>
-                  <WorkspaceErrorBoundary moduleName="Live Stream Studio">
-                    <Suspense fallback={<WorkspaceLoader label="Live Stream Studio" />}>
-                      <TikTokLiveHostStudio
-                        roomState={roomState}
-                        currentUser={currentUser}
-                        currentSubscription={currentSubscription}
-                        onUpdateStudio={handleUpdateLiveStreamStudio}
-                        onIncrementGiftGoal={handleIncrementStreamGiftGoal}
-                        onTriggerShoutout={handleTriggerStreamShoutout}
-                        onClearShoutout={handleClearStreamShoutout}
-                        onSubmitSong={handleSubmitSong}
-                        onLoadToDeck={handleLoadToDeck}
-                        onUpdateSongStatus={handleUpdateSongStatus}
-                        onReorderQueue={handleReorderQueue}
-                        onRemoveSong={handleRemoveSong}
-                        onSetMicTalkover={handleSetMicTalkover}
-                        onTriggerSound={handleTriggerSound}
-                        onStartPoll={handleStartPoll}
-                        onClosePoll={handleClosePoll}
-                        onClearPoll={handleClearPoll}
-                        onStartWheelGame={handleStartWheelGame}
-                        onSpinWheel={handleSpinWheel}
-                        onResetWheelGame={handleResetWheelGame}
-                        onStartTriviaQuestion={handleStartTriviaQuestion}
-                        onRevealTriviaAnswer={handleRevealTriviaAnswer}
-                        onNextTriviaRound={handleNextTriviaRound}
-                        onResetTrivia={handleResetTrivia}
-                        onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
-                        onSendStreamChat={handleSendStreamChat}
-                        onAcknowledgeStreamChat={handleAcknowledgeStreamChat}
-                        onDeleteStreamChat={handleDeleteStreamChat}
-                        onClearStreamChat={handleClearStreamChat}
-                        onRequestLibraryTrackLoad={setPendingLibraryLoad}
-                      />
-                    </Suspense>
-                  </WorkspaceErrorBoundary>
-                </div>
-
+                {/* KEEP-ALIVE WORKSPACES: All 3 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
                 <div className={masterStreamMode === 'dj' ? 'block' : 'hidden'}>
                   <WorkspaceErrorBoundary moduleName="DJ Dual-Deck Studio">
                     <Suspense fallback={<WorkspaceLoader label="DJ Dual-Deck Studio" />}>
@@ -3248,7 +3019,6 @@ export default function App() {
               onDaubBingoCell={handleDaubBingoCell}
               onClaimBingo={handleClaimBingo}
               onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-              onSendStreamChat={handleSendStreamChat}
             />
           </div>
         )}

@@ -1194,16 +1194,15 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                     </p>
                   </div>
 
-                  {/* Master 4-Mode Selector */}
+                  {/* Master 3-Mode Selector */}
                   <div className="pt-4 border-t border-neutral-800 space-y-3">
                     <div className="text-sm font-semibold text-white">Active Host Mode</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {(
                         [
                           { id: 'venue', label: 'Live Karaoke Venue', desc: 'Queue, lyrics & rotation' },
                           { id: 'dj', label: 'DJ Mode (Double Deck)', desc: 'Dual decks, mixer & VDJ' },
                           { id: 'games', label: 'Game Mode (All Games)', desc: '7 interactive game shows' },
-                          { id: 'livestream', label: 'Live Stream (9:16)', desc: 'Vertical broadcast studio' },
                         ] as const
                       ).map((mode) => {
                         const active = masterStreamMode === mode.id;
@@ -2023,7 +2022,7 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                   <div>
                     <h2 className="text-lg font-semibold text-white">Screen &amp; Stage Management</h2>
                     <p className="text-xs text-neutral-400 mt-1">
-                      Control HDMI secondary monitor output, 9:16 stream canvas, stage display modes, and audio mute.
+                      Control HDMI secondary monitor output, split-screen TV routing, stage display modes, and audio mute.
                     </p>
                   </div>
 
@@ -2259,18 +2258,6 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                       >
                         <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
                         <span>Copy Games Screen URL</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = `${window.location.origin}?view=tiktok-stage`;
-                          handleCopyText('streamUrl', url);
-                          showNotice('success', 'OBS 9:16 Clean Stream Canvas URL copied.');
-                        }}
-                        className="px-4 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-medium text-neutral-200 flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
-                      >
-                        <Copy className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>Copy OBS® 9:16 Browser Source URL</span>
                       </button>
                     </div>
                   </div>

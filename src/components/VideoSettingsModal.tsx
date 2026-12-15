@@ -7,7 +7,6 @@ import {
   Mic2,
   Camera,
   ListMusic,
-  Radio,
   ExternalLink,
   Copy,
   Check,
@@ -71,7 +70,6 @@ const ROLE_ICON: Record<StageOutputRole, React.ComponentType<{ className?: strin
   queue_leaderboard: ListMusic,
   tab_leaderboard: Trophy,
   stage_cam: Camera,
-  tiktok_916: Radio,
 };
 
 export const VideoSettingsModal: React.FC<VideoSettingsModalProps> = ({
@@ -749,80 +747,76 @@ export const VideoSettingsModal: React.FC<VideoSettingsModalProps> = ({
                         </select>
                       </div>
 
-                      {slot.role !== 'tiktok_916' && (
-                        <div className="space-y-1">
-                          <label className="block text-[11px] font-medium text-neutral-400">
-                            When Idle Show Tab
-                          </label>
-                          <select
-                            value={slot.fallbackTab || 'standby'}
-                            onChange={(e) =>
-                              handleUpdateSlot(slot.id, {
-                                fallbackTab: e.target.value as OutputFallbackTab,
-                              })
-                            }
-                            className="w-full bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-neutral-200 outline-none cursor-pointer"
-                          >
-                            {OUTPUT_FALLBACK_TABS.map((fb) => (
-                              <option key={fb.id} value={fb.id}>
-                                {fb.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-medium text-neutral-400">
+                          When Idle Show Tab
+                        </label>
+                        <select
+                          value={slot.fallbackTab || 'standby'}
+                          onChange={(e) =>
+                            handleUpdateSlot(slot.id, {
+                              fallbackTab: e.target.value as OutputFallbackTab,
+                            })
+                          }
+                          className="w-full bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-neutral-200 outline-none cursor-pointer"
+                        >
+                          {OUTPUT_FALLBACK_TABS.map((fb) => (
+                            <option key={fb.id} value={fb.id}>
+                              {fb.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
 
                     {/* Per-Output Options */}
-                    {slot.role !== 'tiktok_916' && (
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateSlot(slot.id, { audioMuted: !slot.audioMuted })}
-                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
-                            slot.audioMuted
-                              ? 'bg-neutral-950 border-neutral-800 text-neutral-300'
-                              : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                          }`}
-                          title="Keep TV audio muted when booth PA handles master sound to avoid echo"
-                        >
-                          {slot.audioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                          <span>{slot.audioMuted ? 'TV Audio Muted' : 'TV Audio Live'}</span>
-                        </button>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateSlot(slot.id, { audioMuted: !slot.audioMuted })}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                          slot.audioMuted
+                            ? 'bg-neutral-950 border-neutral-800 text-neutral-300'
+                            : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        }`}
+                        title="Keep TV audio muted when booth PA handles master sound to avoid echo"
+                      >
+                        {slot.audioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                        <span>{slot.audioMuted ? 'TV Audio Muted' : 'TV Audio Live'}</span>
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUpdateSlot(slot.id, { showWebcamOverlay: !slot.showWebcamOverlay })
-                          }
-                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
-                            slot.showWebcamOverlay
-                              ? 'bg-fuchsia-500/15 border-fuchsia-500/40 text-fuchsia-300'
-                              : 'bg-neutral-950 border-neutral-800 text-neutral-500'
-                          }`}
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span>Stage Cam {slot.showWebcamOverlay ? 'On' : 'Off'}</span>
-                        </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateSlot(slot.id, { showWebcamOverlay: !slot.showWebcamOverlay })
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                          slot.showWebcamOverlay
+                            ? 'bg-fuchsia-500/15 border-fuchsia-500/40 text-fuchsia-300'
+                            : 'bg-neutral-950 border-neutral-800 text-neutral-500'
+                        }`}
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Stage Cam {slot.showWebcamOverlay ? 'On' : 'Off'}</span>
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUpdateSlot(slot.id, {
-                              showAnnouncementTicker: !slot.showAnnouncementTicker,
-                            })
-                          }
-                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
-                            slot.showAnnouncementTicker
-                              ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                              : 'bg-neutral-950 border-neutral-800 text-neutral-500'
-                          }`}
-                        >
-                          <Megaphone className="w-3.5 h-3.5" />
-                          <span>Ticker {slot.showAnnouncementTicker ? 'On' : 'Off'}</span>
-                        </button>
-                      </div>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateSlot(slot.id, {
+                            showAnnouncementTicker: !slot.showAnnouncementTicker,
+                          })
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                          slot.showAnnouncementTicker
+                            ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                            : 'bg-neutral-950 border-neutral-800 text-neutral-500'
+                        }`}
+                      >
+                        <Megaphone className="w-3.5 h-3.5" />
+                        <span>Ticker {slot.showAnnouncementTicker ? 'On' : 'Off'}</span>
+                      </button>
+                    </div>
 
                     {/* Slot Action Buttons */}
                     <div className="pt-2 border-t border-neutral-800/80 flex flex-wrap items-center gap-2">

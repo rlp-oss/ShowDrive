@@ -814,7 +814,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
             >
               {OUTPUT_ROLE_GROUPS.map((groupName) => (
                 <optgroup key={groupName} label={groupName}>
-                  {STAGE_OUTPUT_ROLES.filter((r) => r.group === groupName && r.id !== 'tiktok_916').map((r) => (
+                  {STAGE_OUTPUT_ROLES.filter((r) => r.group === groupName).map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.shortLabel}
                     </option>

@@ -15,7 +15,6 @@ import {
   AlertCircle,
   LogOut,
   Globe,
-  Radio,
   Cloud,
   Copy,
   ExternalLink,
@@ -24,16 +23,16 @@ import {
   Sliders,
   CheckCircle2,
   Monitor,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
-  isGoogleOAuthConfigured,
   loadRuntimeGoogleConfig,
 } from '../utils/googleDriveScanner';
 import { saveUserProfile } from '../services/storageApi';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { SliderPuzzleChallenge } from './SliderPuzzleChallenge';
+import { PuzzleGateModal } from './SliderPuzzleChallenge';
 
 interface LandingPageProps {
   onSelectView: (view: ClientConsoleView) => void;
@@ -77,7 +76,6 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
   const [googleLoading, setGoogleLoading] = useState(false);
   const [domainErrorInfo, setDomainErrorInfo] = useState<{ hostname: string; settingsUrl: string } | null>(null);
   const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
-  const [googleOAuthReady, setGoogleOAuthReady] = useState<boolean>(() => isGoogleOAuthConfigured());
 
   useEffect(() => {
     fetch('/api/health')
@@ -90,43 +88,25 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
       })
       .catch(() => {});
 
-    void loadRuntimeGoogleConfig().then((cfg) => {
-      setGoogleOAuthReady(Boolean(cfg.googleOAuthClientId));
-    });
+    void loadRuntimeGoogleConfig();
   }, []);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [puzzleToken, setPuzzleToken] = useState<string | null>(null);
-  const [puzzleResetKey, setPuzzleResetKey] = useState(0);
+  const [signUpUnlocked, setSignUpUnlocked] = useState(false);
+  const [puzzleModalMode, setPuzzleModalMode] = useState<'unlock_signup' | 'submit_auth' | null>(null);
 
-  const resetPuzzleChallenge = () => {
+  const resetPuzzleChallenge = (lockSignUp = false) => {
     setPuzzleToken(null);
-    setPuzzleResetKey((k) => k + 1);
+    setPuzzleModalMode(null);
+    if (lockSignUp) {
+      setSignUpUnlocked(false);
+    }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
+  const executeAuthRequest = async (verifiedToken: string) => {
     const cleanEmail = email.trim();
-    if (mode === 'signup' && !username.trim()) {
-      setError(isHost ? 'Enter your DJ or venue name.' : 'Enter your stage name or nickname.');
-      return;
-    }
-    if (mode === 'signup' && password.length < 6) {
-      setError('Password must be at least 6 characters long.');
-      return;
-    }
-    if (mode === 'signup' && !termsAccepted) {
-      setError('Please agree to the Terms of Service and Canadian Privacy Policy (PIPEDA / Law 25) to create an account.');
-      return;
-    }
-    if (!puzzleToken) {
-      setError('Please slide the puzzle piece into the matching slot before continuing.');
-      return;
-    }
-
     setLoading(true);
     try {
       const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
@@ -139,13 +119,13 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
               role,
               termsAccepted: true,
               caslMarketingOptIn,
-              puzzleVerificationToken: puzzleToken,
+              puzzleVerificationToken: verifiedToken,
             }
           : {
               email: cleanEmail,
               password,
               targetRole: role,
-              puzzleVerificationToken: puzzleToken,
+              puzzleVerificationToken: verifiedToken,
             };
 
       const res = await fetch(endpoint, {
@@ -169,9 +149,53 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
       onAuthSuccess(data.user, data.token, isHost ? 'host' : 'guest');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to sign in right now.');
-      resetPuzzleChallenge();
+      setPuzzleToken(null);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const cleanEmail = email.trim();
+    if (mode === 'signup' && !username.trim()) {
+      setError(isHost ? 'Enter your DJ or venue name.' : 'Enter your stage name or nickname.');
+      return;
+    }
+    if (!cleanEmail) {
+      setError('Enter your email address.');
+      return;
+    }
+    if (mode === 'signup' && password.length < 6) {
+      setError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (mode === 'signup' && !termsAccepted) {
+      setError('Please agree to the Terms of Service and Canadian Privacy Policy (PIPEDA / Law 25) to create an account.');
+      return;
+    }
+    if (!puzzleToken) {
+      setPuzzleModalMode('submit_auth');
+      return;
+    }
+
+    await executeAuthRequest(puzzleToken);
+  };
+
+  const handlePuzzleUnlocked = (verifiedToken: string) => {
+    const activePurpose = puzzleModalMode;
+    setPuzzleToken(verifiedToken);
+    setPuzzleModalMode(null);
+    setError(null);
+
+    if (activePurpose === 'unlock_signup') {
+      setSignUpUnlocked(true);
+      return;
+    }
+    if (activePurpose === 'submit_auth') {
+      void executeAuthRequest(verifiedToken);
     }
   };
 
@@ -248,7 +272,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           </h2>
           <p className="text-sm text-neutral-400 leading-relaxed">
             {isHost
-              ? 'Switch between Venue Live Mode and the 9:16 TikTok Live Studio, run YouTube karaoke playlists or local vaults, generate fact-checked trivia, and drive big-screen or OBS stages.'
+              ? 'Switch seamlessly between Live Karaoke Venue, Dual-Deck DJ Mode with 5-stem isolation, and Crowd Game Shows—all driving your venue stage displays from one booth.'
               : 'Import your own YouTube karaoke playlist into your singer song list, request tracks from your phone, play live fact-checked trivia, and track leaderboard scores.'}
           </p>
         </div>
@@ -260,7 +284,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
             onClick={() => {
               setMode('login');
               setError(null);
-              resetPuzzleChallenge();
+              resetPuzzleChallenge(true);
             }}
             className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
               mode === 'login'
@@ -275,7 +299,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
             onClick={() => {
               setMode('signup');
               setError(null);
-              resetPuzzleChallenge();
+              resetPuzzleChallenge(true);
             }}
             className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
               mode === 'signup'
@@ -288,74 +312,61 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
         </div>
 
         {/* Unified Google Sign-In / Sign-Up + Optional Drive Connection (only when configured) */}
-        {googleOAuthReady ? (
-          <>
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                disabled={loading || googleLoading}
-                onClick={() => void handleGoogleContinue()}
-                className="w-full h-10 px-4 rounded-xl bg-white hover:bg-neutral-100 text-[#1f1f1f] border border-[#747775] text-sm font-medium flex items-center justify-center gap-2.5 shadow-sm transition cursor-pointer disabled:opacity-60"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                  />
-                </svg>
-                <span>
-                  {googleLoading
-                    ? 'Connecting Google...'
-                    : mode === 'signup'
-                      ? 'Sign up with Google (Cloud-Saved)'
-                      : 'Sign in with Google (Cloud-Saved)'}
-                </span>
-              </button>
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            disabled={loading || googleLoading}
+            onClick={() => void handleGoogleContinue()}
+            className="w-full h-10 px-4 rounded-xl bg-white hover:bg-neutral-100 text-[#1f1f1f] border border-[#747775] text-sm font-medium flex items-center justify-center gap-2.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+          >
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+              />
+            </svg>
+            <span>
+              {googleLoading
+                ? 'Connecting Google...'
+                : mode === 'signup'
+                  ? 'Sign up with Google (Cloud-Saved)'
+                  : 'Sign in with Google (Cloud-Saved)'}
+            </span>
+          </button>
 
-              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-neutral-950/80 border border-neutral-800 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={connectGoogleDrive}
-                  onChange={(e) => setConnectGoogleDrive(e.target.checked)}
-                  className="mt-0.5 rounded border-neutral-700 bg-neutral-900 text-cyan-500 cursor-pointer shrink-0"
-                />
-                <span className="text-[11px] leading-snug text-neutral-300 flex items-start gap-1.5">
-                  <Cloud className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
-                  <span>
-                    Also connect <strong className="text-white">Google Drive (read-only)</strong> now to scan karaoke &amp; music folders without signing in again.
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            <div className="relative flex items-center">
-              <div className="flex-grow border-t border-neutral-800" />
-              <span className="px-3 text-[11px] text-neutral-500 uppercase tracking-wider">or with email</span>
-              <div className="flex-grow border-t border-neutral-800" />
-            </div>
-          </>
-        ) : (
-          isHost && (
-            <div className="px-3 py-2 rounded-xl bg-neutral-950/70 border border-neutral-800/80 text-neutral-400 text-[11px] leading-snug flex items-start gap-2">
-              <Cloud className="w-3.5 h-3.5 text-neutral-500 shrink-0 mt-0.5" />
+          <label className="flex items-start gap-2 p-2.5 rounded-xl bg-neutral-950/80 border border-neutral-800 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={connectGoogleDrive}
+              onChange={(e) => setConnectGoogleDrive(e.target.checked)}
+              className="mt-0.5 rounded border-neutral-700 bg-neutral-900 text-cyan-500 cursor-pointer shrink-0"
+            />
+            <span className="text-[11px] leading-snug text-neutral-300 flex items-start gap-1.5">
+              <Cloud className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
               <span>
-                <strong className="text-neutral-300">Google Drive scan (optional):</strong> Disabled until Google OAuth is configured on this server. Local folders and YouTube catalogs work out of the box.
+                Also connect <strong className="text-white">Google Drive (read-only)</strong> now to scan karaoke &amp; music folders without signing in again.
               </span>
-            </div>
-          )
-        )}
+            </span>
+          </label>
+        </div>
+
+        <div className="relative flex items-center">
+          <div className="flex-grow border-t border-neutral-800" />
+          <span className="px-3 text-[11px] text-neutral-500 uppercase tracking-wider">or with email</span>
+          <div className="flex-grow border-t border-neutral-800" />
+        </div>
 
         {serverDbMode === 'local-memory' && (
           <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200/90 text-[11px] leading-snug">
@@ -402,135 +413,187 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           </div>
         )}
 
-        {/* Auth Form */}
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {mode === 'signup' && (
+        {/* Auth Form (Regular Sign Up opens a separate puzzle window first to unlock the sign-up screen) */}
+        {mode === 'signup' && !signUpUnlocked ? (
+          <div className="p-4 rounded-xl bg-neutral-950/90 border border-neutral-800 space-y-3 text-center">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-white">
+                {isHost ? 'Create a Host Account with Email' : 'Create a Free Player Account with Email'}
+              </p>
+              <p className="text-[11px] text-neutral-400 leading-relaxed">
+                Click below to open the quick verification puzzle and unlock the regular sign-up screen.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={loading || googleLoading}
+              onClick={() => {
+                setError(null);
+                setPuzzleModalMode('unlock_signup');
+              }}
+              className={`w-full py-3 px-4 rounded-xl text-sm font-semibold transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap ${
+                isHost
+                  ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
+                  : 'bg-cyan-500 hover:bg-cyan-400 text-neutral-950'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>{isHost ? 'Sign Up with Email (Unlock via Puzzle)' : 'Player Sign Up with Email'}</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            {mode === 'signup' && signUpUnlocked && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Puzzle verified — Sign-up screen unlocked</span>
+                </span>
+              </div>
+            )}
+
+            {mode === 'signup' && (
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                  {isHost ? 'Host or Venue Name' : 'Stage Name or Nickname'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={isHost ? 'Default Host' : 'Default Singer'}
+                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
+                />
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                {isHost ? 'Host or Venue Name' : 'Stage Name or Nickname'}
-              </label>
+              <label className="block text-xs font-medium text-neutral-300 mb-1.5">Email Address</label>
               <input
-                type="text"
+                type="email"
                 required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={isHost ? 'Default Host' : 'Default Singer'}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={isHost ? 'host@venue.ca' : 'singer@example.com'}
                 className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
               />
             </div>
-          )}
 
-          <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">Email Address</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={isHost ? 'host@venue.ca' : 'singer@example.com'}
-              className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
-            />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-medium text-neutral-300">Password</label>
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="text-xs text-neutral-400 hover:text-neutral-200 flex items-center gap-1 cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span>{showPassword ? 'Hide' : 'Show'}</span>
-              </button>
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-medium text-neutral-300">Password</label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="text-xs text-neutral-400 hover:text-neutral-200 flex items-center gap-1 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={mode === 'signup' ? 6 : undefined}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={mode === 'signup' ? 'Create a password (min. 6 chars)' : 'Enter your password'}
+                className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
+              />
             </div>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              required
-              minLength={mode === 'signup' ? 6 : undefined}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'signup' ? 'Create a password (min. 6 chars)' : 'Enter your password'}
-              className="w-full bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
-            />
-          </div>
 
-          {mode === 'signup' && (
-            <div className="space-y-2 pt-1 text-[11px] leading-snug">
-              <label className="flex items-start gap-2 text-neutral-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  required
-                  checked={termsAccepted}
-                  onChange={(e) => setTermsAccepted(e.target.checked)}
-                  className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
-                />
-                <span>
-                  I agree to the{' '}
-                  <button
-                    type="button"
-                    onClick={() => onOpenComplianceModal?.('terms')}
-                    className="text-neutral-100 underline hover:text-white cursor-pointer"
-                  >
-                    Terms of Service
-                  </button>{' '}
-                  and{' '}
-                  <button
-                    type="button"
-                    onClick={() => onOpenComplianceModal?.('privacy')}
-                    className="text-neutral-100 underline hover:text-white cursor-pointer"
-                  >
-                    Canadian Privacy Policy (PIPEDA &amp; Law 25)
-                  </button>
-                  .
-                </span>
-              </label>
+            {mode === 'signup' && (
+              <div className="space-y-2 pt-1 text-[11px] leading-snug">
+                <label className="flex items-start gap-2 text-neutral-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
+                  />
+                  <span>
+                    I agree to the{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenComplianceModal?.('terms')}
+                      className="text-neutral-100 underline hover:text-white cursor-pointer"
+                    >
+                      Terms of Service
+                    </button>{' '}
+                    and{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenComplianceModal?.('privacy')}
+                      className="text-neutral-100 underline hover:text-white cursor-pointer"
+                    >
+                      Canadian Privacy Policy (PIPEDA &amp; Law 25)
+                    </button>
+                    .
+                  </span>
+                </label>
 
-              <label className="flex items-start gap-2 text-neutral-400 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={caslMarketingOptIn}
-                  onChange={(e) => setCaslMarketingOptIn(e.target.checked)}
-                  className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
-                />
-                <span>
-                  Optional (CASL): Send me ShowDrive updates &amp; offers from Great Canadian Hub. Unsubscribe anytime.
-                </span>
-              </label>
-            </div>
-          )}
+                <label className="flex items-start gap-2 text-neutral-400 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={caslMarketingOptIn}
+                    onChange={(e) => setCaslMarketingOptIn(e.target.checked)}
+                    className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
+                  />
+                  <span>
+                    Optional (CASL): Send me ShowDrive updates &amp; offers from Great Canadian Hub. Unsubscribe anytime.
+                  </span>
+                </label>
+              </div>
+            )}
 
-          <SliderPuzzleChallenge
-            accent={isHost ? 'fuchsia' : 'cyan'}
-            resetTrigger={puzzleResetKey}
-            onVerified={setPuzzleToken}
-            disabled={loading}
-          />
-
-          <button
-            type="submit"
-            disabled={loading || !puzzleToken}
-            className={`w-full py-3 px-4 rounded-xl text-sm font-semibold transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap ${
-              isHost
-                ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
-                : 'bg-cyan-500 hover:bg-cyan-400 text-neutral-950'
-            }`}
-          >
-            <span>
-              {loading
-                ? 'Signing in...'
-                : mode === 'signup'
-                  ? isHost
-                    ? 'Create Host Account'
-                    : 'Create Free Player Account'
-                  : isHost
-                    ? 'Log In to Host Console'
-                    : 'Log In to Player Console'}
-            </span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={loading}
+              className={`w-full py-3 px-4 rounded-xl text-sm font-semibold transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap ${
+                isHost
+                  ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
+                  : 'bg-cyan-500 hover:bg-cyan-400 text-neutral-950'
+              }`}
+            >
+              <span>
+                {loading
+                  ? 'Signing in...'
+                  : mode === 'signup'
+                    ? isHost
+                      ? 'Create Host Account'
+                      : 'Create Free Player Account'
+                    : isHost
+                      ? 'Log In to Host Console'
+                      : 'Log In to Player Console'}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+        )}
       </div>
+
+      {/* Separate Verification Puzzle Window */}
+      <PuzzleGateModal
+        isOpen={puzzleModalMode !== null}
+        onClose={() => setPuzzleModalMode(null)}
+        onUnlocked={handlePuzzleUnlocked}
+        accent={isHost ? 'fuchsia' : 'cyan'}
+        title={
+          puzzleModalMode === 'unlock_signup'
+            ? isHost
+              ? 'Unlock Host Sign Up'
+              : 'Unlock Player Sign Up'
+            : 'Human Verification Puzzle'
+        }
+        subtitle={
+          puzzleModalMode === 'unlock_signup'
+            ? 'Slide the piece into the matching slot to unlock the regular sign-up screen.'
+            : 'Slide the piece into the matching slot to continue.'
+        }
+      />
 
       {/* Footer / Instant Access */}
       <div className="pt-5 border-t border-neutral-800">{footerSlot}</div>
@@ -679,7 +742,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
-              Run venue karaoke nights, TikTok Live streams, and crowd game shows from one console. Built for working DJs, venues, and live creators—flip a single Master Mode Switch between Venue Live Mode and a 9:16 TikTok Live Studio with OBS overlays, load verified YouTube karaoke playlists, and generate search-verified topic trivia on the fly.
+              Run live karaoke nights, dual-deck DJ sets with 5-stem isolation, and interactive crowd game shows from one console. Built for working DJs, KJs, and venues—flip seamlessly between Venue Karaoke, Dual-Deck DJ Mode, and 7 Crowd Game Shows while driving multi-screen stage displays.
             </p>
 
             {/* Active Session Bar OR Clear Primary Entry Actions */}
@@ -951,7 +1014,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="space-y-2 max-w-2xl">
             <p className="text-xs font-medium text-neutral-400">Platform Architecture</p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Built for venues, live streams, and nonstop crowd engagement
+              Built for venues, mobile booths, and nonstop crowd engagement
             </h2>
           </div>
 
@@ -982,17 +1045,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Crossfader, sound pads &amp; mic ducking
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Blend seamlessly between singers with dual DJ decks, 8 live sound FX pads, and automatic mic talkover ducking for clear venue or stream announcements.
+                Blend seamlessly between singers with dual DJ decks, 8 live sound FX pads, and automatic mic talkover ducking for clear venue announcements.
               </p>
             </div>
 
             <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">04. Standalone TikTok 9:16 Live Streaming Studio</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">04. 5-Stem AI DJ Isolator &amp; Multi-Screen Routing</p>
               <h3 className="text-xl font-bold text-white">
-                One Master Mode Switch from venue booth to vertical broadcast desk
+                Real-time stem separation and split-monitor venue TVs
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Switch into Live Streaming Mode without dropping your room or song queue. Features an embedded 9:16 vertical player, toggleable TikTok UI safe-zone guides, viewer gift goals, timed shoutouts, bottom ticker, local QR overlay, and copyable Transparent or Chroma-Key OBS Browser Source URLs with echo-free audio routing.
+                Isolate or mute Vocals, Drums, Bass, Guitar, and Keys on Deck A and Deck B with instant live STFT separation or studio-grade in-browser AI stem splitting. Route dedicated HDMI/TV displays for karaoke lyrics, trivia games, leaderboards, and walk-up booth kiosks simultaneously.
               </p>
             </div>
 
@@ -1018,8 +1081,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* 4. STAGE DISPLAY, TIKTOK OBS STAGE & SOCIAL LAUNCHERS */}
-        <section id="displays" className="scroll-mt-24 grid grid-cols-1 md:grid-cols-3 gap-5">
+        {/* 4. STAGE DISPLAY & SOCIAL LAUNCHERS */}
+        <section id="displays" className="scroll-mt-24 grid grid-cols-1 md:grid-cols-2 gap-5">
           <button
             type="button"
             onClick={() => onSelectView('stage')}
@@ -1040,28 +1103,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
             <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white shrink-0 transition" />
           </button>
-
-          <a
-            href="/?view=tiktok-stage&bg=studio"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-left p-6 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between gap-4 cursor-pointer group"
-          >
-            <div className="flex items-start gap-4">
-              <div className="w-11 h-11 rounded-xl bg-neutral-950 border border-neutral-800 text-rose-400 flex items-center justify-center shrink-0">
-                <Radio className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-white group-hover:text-rose-300 transition">
-                  9:16 TikTok &amp; OBS Stage
-                </h3>
-                <p className="text-xs text-neutral-400 leading-relaxed">
-                  Clean vertical capture window and transparent or chroma-key OBS Browser Source synced to your Live Streaming Studio.
-                </p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white shrink-0 transition" />
-          </a>
 
           <button
             type="button"
@@ -1122,7 +1163,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Try ShowDrive free for 2 weeks — no credit card required
               </h3>
               <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
-                Get full access to Venue Live Mode, the 9:16 TikTok Live Streaming Studio, Fact-Checked Topic Game Show Engine, dual DJ decks, and stage displays for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to cap API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
+                Get full access to Live Karaoke Venue Mode, the Dual-Deck DJ Booth with 5-Stem AI Isolation, Fact-Checked Topic Game Show Engine, and multi-screen stage displays for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to cap API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
               </p>
             </div>
             <button

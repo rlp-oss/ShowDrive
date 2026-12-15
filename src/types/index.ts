@@ -204,7 +204,7 @@ export interface HostRosterMember {
   updatedAt: number;
 }
 
-export type HostScheduleShowType = 'karaoke' | 'dj' | 'trivia' | 'mixed' | 'livestream';
+export type HostScheduleShowType = 'karaoke' | 'dj' | 'trivia' | 'mixed';
 export type HostScheduleStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled';
 
 export interface HostScheduleShift {
@@ -1514,7 +1514,7 @@ export interface HostWebcamConfig {
   updatedAt?: number;
 }
 
-export type LiveStreamMasterMode = 'venue' | 'dj' | 'games' | 'livestream';
+export type LiveStreamMasterMode = 'venue' | 'dj' | 'games';
 export type LiveStreamBackdropMode = 'studio_dark' | 'transparent' | 'chroma_green' | 'chroma_blue';
 export type LiveStreamAudioRouting = 'host_studio' | 'obs_stage';
 
@@ -1619,7 +1619,7 @@ export interface RoomState {
   vdjStageState?: VdjStageState;
 }
 
-export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'tiktok-stage' | 'guest' | 'social' | 'kiosk';
+export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social' | 'kiosk';
 
 // WebSocket message payloads
 export type WsMessage =

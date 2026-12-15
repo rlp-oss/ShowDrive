@@ -2285,11 +2285,13 @@ app.get('/api/auth/public-config', (_req: Request, res: Response): void => {
   const rawGoogleClientId = (
     process.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
     process.env.GOOGLE_OAUTH_CLIENT_ID ||
+    process.env.VITE_GOOGLE_CLIENT_ID ||
+    process.env.GOOGLE_CLIENT_ID ||
     ''
   ).replace(/['"\s]+/g, '');
   // Never expose an accidentally pasted Client Secret (GOCSPX-...) — only public Web Client IDs
   const googleOAuthClientId =
-    rawGoogleClientId.endsWith('.apps.googleusercontent.com') && !rawGoogleClientId.startsWith('GOCSPX-')
+    rawGoogleClientId.toLowerCase().endsWith('.apps.googleusercontent.com') && !rawGoogleClientId.startsWith('GOCSPX-')
       ? rawGoogleClientId
       : '';
   const googleDriveApiKey = (
@@ -7472,8 +7474,7 @@ app.post('/api/livestream/studio', (req: Request, res: Response): void => {
     ...existing,
     ...(patch.masterMode === 'venue' ||
     patch.masterMode === 'dj' ||
-    patch.masterMode === 'games' ||
-    patch.masterMode === 'livestream'
+    patch.masterMode === 'games'
       ? { masterMode: patch.masterMode }
       : {}),
     ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),
@@ -8444,7 +8445,7 @@ app.post('/api/subscriptions/apply-discount', async (req: Request, res: Response
     const basePrices: Record<string, { regular: number; str: string; discountedStr: string; name: string }> = {
       party_pass: { regular: 14.99, str: '$14.99', discountedStr: '$7.49', name: 'Party Pass (One Night)' },
       one_week: { regular: 29.99, str: '$29.99', discountedStr: '$14.99', name: 'One Week Pass' },
-      creator_streamer: { regular: 24.99, str: '$24.99', discountedStr: '$12.49', name: 'Home Streaming & Creator' },
+      creator_streamer: { regular: 24.99, str: '$24.99', discountedStr: '$12.49', name: 'Home Party & Creator' },
       pro_dj: { regular: 49.99, str: '$49.99', discountedStr: '$24.99', name: 'Pro DJ & Karaoke Host' },
       business_venue: { regular: 149.00, str: '$149.00', discountedStr: '$74.50', name: 'Commercial Business' },
     };
@@ -10153,8 +10154,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         ...existing,
         ...(patch.masterMode === 'venue' ||
         patch.masterMode === 'dj' ||
-        patch.masterMode === 'games' ||
-        patch.masterMode === 'livestream'
+        patch.masterMode === 'games'
           ? { masterMode: patch.masterMode }
           : {}),
         ...(typeof patch.streamTitle === 'string' ? { streamTitle: patch.streamTitle.slice(0, 90) } : {}),

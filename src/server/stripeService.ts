@@ -169,7 +169,7 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
   },
   creator_streamer: {
     id: 'creator_streamer',
-    name: 'Home Streaming & Creator',
+    name: 'Home Party & Creator',
     priceStr: '$24.99',
     amountCents: 2499,
     currency: 'cad',
@@ -179,7 +179,7 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     durationHours: 24 * 30,
     durationMs: DAY_MS * 30,
     envPriceKey: 'STRIPE_PRICE_CREATOR',
-    description: 'Monthly ShowDrive Creator subscription with built-in YouTube search and stream stage overlays.',
+    description: 'Monthly ShowDrive Home Party & Creator subscription with YouTube search, dual-deck DJ studio, and stage displays.',
     entitlements: {
       youtubeSearch: true,
       multiVenue: false,

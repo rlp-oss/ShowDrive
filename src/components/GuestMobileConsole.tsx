@@ -54,13 +54,6 @@ interface GuestMobileConsoleProps {
   onDaubBingoCell?: (cardId: string, cellId: string) => void;
   onClaimBingo?: (cardId: string) => void;
   onOpenPromotionsModal?: () => void;
-  onSendStreamChat?: (payload: {
-    senderName: string;
-    senderHandle?: string;
-    text: string;
-    source?: 'viewer' | 'tiktok' | 'host' | 'gift';
-    badge?: string;
-  }) => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
@@ -110,9 +103,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onDaubBingoCell,
   onClaimBingo,
   onOpenPromotionsModal,
-  onSendStreamChat,
 }) => {
-  const [guestStreamChatInput, setGuestStreamChatInput] = useState('');
   const [activeTab, setActiveTab] = useState<
     'music_bingo' | 'speed_trap' | 'trivia' | 'balloons' | 'contest' | 'songs' | 'my_songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
   >('songs');
@@ -1987,80 +1978,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           <div className="p-3 rounded-xl bg-neutral-950 text-center text-[11px] text-neutral-400 border border-neutral-800/80">
             🎉 Every reaction is broadcast in real-time to the Stage Screen and Host Desk!
           </div>
-
-          {/* Live Stream Chat to DJ Host Canvas */}
-          {onSendStreamChat && (
-            <div className="pt-3 border-t border-neutral-800 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                  Live Stream Chat to DJ Host
-                </h4>
-                <span className="text-[10px] font-mono text-neutral-400">
-                  {(roomState.liveStreamStudio?.chatMessages || []).length} msgs
-                </span>
-              </div>
-
-              {(roomState.liveStreamStudio?.chatMessages || []).length > 0 && (
-                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                  {(roomState.liveStreamStudio?.chatMessages || []).slice(-6).map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={`px-3 py-1.5 rounded-xl border text-xs flex items-start justify-between gap-2 ${
-                        msg.acknowledged
-                          ? 'bg-emerald-950/25 border-emerald-500/30'
-                          : 'bg-neutral-950 border-neutral-800'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <span className="font-bold text-cyan-300 mr-1.5">
-                          {msg.senderHandle || msg.senderName}:
-                        </span>
-                        <span className="text-neutral-200 break-words">{msg.text}</span>
-                      </div>
-                      {msg.acknowledged && (
-                        <span className="text-[10px] font-bold text-emerald-400 shrink-0">
-                          ✓ Ack
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const text = guestStreamChatInput.trim();
-                  if (!text) return;
-                  onSendStreamChat({
-                    senderName: guestUsername || 'Guest Viewer',
-                    text,
-                    source: 'viewer',
-                  });
-                  setGuestStreamChatInput('');
-                }}
-                className="flex gap-2"
-              >
-                <input
-                  type="text"
-                  value={guestStreamChatInput}
-                  onChange={(e) => setGuestStreamChatInput(e.target.value)}
-                  placeholder="Send a live message to the DJ host..."
-                  maxLength={180}
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 focus:border-cyan-500 text-xs text-white placeholder-neutral-500 outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!guestStreamChatInput.trim()}
-                  className="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Send</span>
-                </button>
-              </form>
-            </div>
-          )}
         </div>
       )}
 

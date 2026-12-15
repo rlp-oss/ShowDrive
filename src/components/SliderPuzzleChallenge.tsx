@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   AlertCircle,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 
 export type PuzzlePieceId = 'vinyl' | 'mic' | 'fader' | 'wave';
@@ -438,5 +440,135 @@ export const SliderPuzzleChallenge: React.FC<SliderPuzzleChallengeProps> = ({
         </div>
       )}
     </div>
+  );
+};
+
+export interface PuzzleGateModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onUnlocked: (verificationToken: string) => void;
+  accent?: 'fuchsia' | 'cyan';
+  title?: string;
+  subtitle?: string;
+}
+
+export const PuzzleGateModal: React.FC<PuzzleGateModalProps> = ({
+  isOpen,
+  onClose,
+  onUnlocked,
+  accent = 'fuchsia',
+  title = 'Human Verification Puzzle',
+  subtitle = 'Slide the piece into the matching slot to unlock the sign-up screen.',
+}) => {
+  const [unlocked, setUnlocked] = useState(false);
+  const [openSeq, setOpenSeq] = useState(0);
+  const unlockTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setUnlocked(false);
+      setOpenSeq((n) => n + 1);
+    } else if (unlockTimerRef.current) {
+      window.clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = null;
+    }
+    return () => {
+      if (unlockTimerRef.current) {
+        window.clearTimeout(unlockTimerRef.current);
+        unlockTimerRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !unlocked) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, unlocked, onClose]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  const handleVerified = (token: string | null) => {
+    if (!token) return;
+    setUnlocked(true);
+    if (unlockTimerRef.current) window.clearTimeout(unlockTimerRef.current);
+    unlockTimerRef.current = window.setTimeout(() => {
+      unlockTimerRef.current = null;
+      onUnlocked(token);
+    }, 320);
+  };
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !unlocked) onClose();
+      }}
+      className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div className="w-full max-w-md rounded-2xl bg-neutral-900 border border-neutral-800 shadow-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                accent === 'cyan'
+                  ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-400'
+                  : 'bg-fuchsia-500/10 border-fuchsia-500/30 text-fuchsia-400'
+              }`}
+            >
+              {unlocked ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              ) : (
+                <ShieldCheck className="w-5 h-5" />
+              )}
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">{title}</h3>
+              <p className="text-xs text-neutral-400 mt-0.5 leading-relaxed">
+                {unlocked ? 'Verification passed — unlocking now...' : subtitle}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={unlocked}
+            aria-label="Close verification puzzle"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer disabled:opacity-40"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <SliderPuzzleChallenge
+          key={openSeq}
+          accent={accent}
+          resetTrigger={openSeq}
+          onVerified={handleVerified}
+          disabled={unlocked}
+        />
+
+        <div className="flex items-center justify-between pt-1 text-[11px] text-neutral-500">
+          <span>Protected by ShowDrive server-verified puzzle gate</span>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={unlocked}
+            className="text-neutral-400 hover:text-white font-medium cursor-pointer disabled:opacity-40"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 };

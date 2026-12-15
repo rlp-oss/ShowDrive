@@ -27,11 +27,6 @@ const VIEW_SEO: Record<ClientConsoleView, ViewSeoConfig> = {
     description:
       'Big-screen karaoke rotation display, live singer callouts, QR join codes, trivia timers, and real-time venue leaderboards powered by ShowDrive.',
   },
-  'tiktok-stage': {
-    title: 'TikTok Live 9:16 Stage Output – ShowDrive',
-    description:
-      'Clean 9:16 vertical OBS Browser Source and pop-out karaoke stage with real-time queue, QR join code, gift goals, and viewer shoutouts.',
-  },
   social: {
     title: 'Community & Singer Profiles – ShowDrive',
     description:

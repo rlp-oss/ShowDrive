@@ -36,7 +36,6 @@ export const SHOW_TYPE_LABELS: Record<HostScheduleShowType, string> = {
   dj: 'DJ Set',
   trivia: 'Trivia / Games',
   mixed: 'Mixed Show',
-  livestream: 'Live Stream',
 };
 
 export const STATUS_LABELS: Record<HostScheduleStatus, string> = {

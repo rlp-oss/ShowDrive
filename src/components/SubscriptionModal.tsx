@@ -1644,7 +1644,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   )}
 
                   <p className="text-[11px] text-neutral-300">
-                    Select any monthly plan below (<strong className="text-white">Home Streaming $12.49</strong>,{' '}
+                    Select any monthly plan below (<strong className="text-white">Home Party &amp; Creator $12.49</strong>,{' '}
                     <strong className="text-white">Pro DJ $24.99</strong>, or{' '}
                     <strong className="text-white">Commercial Business $74.50</strong> CAD for Month 1) to unlock unlimited YouTube URLs &amp; searches — regular monthly rate resumes in Month 2.
                   </p>
