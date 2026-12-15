@@ -60,7 +60,6 @@ interface StreamDeckPowerhouseProps {
   onSpinWheel?: () => void;
   onStartTrivia?: () => void;
   onStartBalloons?: () => void;
-  onStartSpeedTrap?: () => void;
   onStartBingo?: () => void;
   onSetAnnouncement?: (text: string, category: 'specials' | 'karaoke' | 'trivia' | 'general') => void;
   onTriggerVirtualHostCue?: (cueType: string) => void;
@@ -84,7 +83,6 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
   onSpinWheel,
   onStartTrivia,
   onStartBalloons,
-  onStartSpeedTrap,
   onStartBingo,
   onSetAnnouncement,
   onTriggerVirtualHostCue,
@@ -643,16 +641,6 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
           actionType: 'START_BALLOONS',
         },
         {
-          id: 'game_speed_trap',
-          page: 'games',
-          label: 'Speed Trap',
-          subLabel: 'Fast Decaying Points',
-          icon: '🏎️',
-          color: 'from-amber-500 via-red-500 to-yellow-400 text-black font-black',
-          badge: '5,000 PTS',
-          actionType: 'START_SPEED_TRAP',
-        },
-        {
           id: 'game_music_bingo',
           page: 'games',
           label: 'Singer Bingo Jackpot',
@@ -1003,10 +991,6 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
 
       case 'START_BALLOONS':
         if (onStartBalloons) onStartBalloons();
-        break;
-
-      case 'START_SPEED_TRAP':
-        if (onStartSpeedTrap) onStartSpeedTrap();
         break;
 
       case 'START_BINGO':

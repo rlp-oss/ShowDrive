@@ -10,7 +10,6 @@ export type StageOutputRole =
   | 'games_only'
   | 'mixed_auto'
   | 'tab_trivia'
-  | 'tab_speed_trap'
   | 'tab_music_bingo'
   | 'tab_balloons'
   | 'tab_wheel'
@@ -83,7 +82,7 @@ export const STAGE_OUTPUT_ROLES: OutputRoleMeta[] = [
     group: 'Split & Auto Feeds',
     label: 'All Games & Trivia (Auto-Switch Active Game)',
     shortLabel: 'Games Screen',
-    description: 'Locked to Crowd Trivia, Speed Trap, Singer Bingo, 12 Balloons, Fortune Wheel, and Live Polls. Never interrupted by karaoke videos.',
+    description: 'Locked to Crowd Trivia, Singer Bingo, 12 Balloons, Fortune Wheel, and Live Polls. Never interrupted by karaoke videos.',
     accentClass: 'border-amber-500/60 bg-amber-950/25 text-amber-200',
     badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
   },
@@ -106,15 +105,6 @@ export const STAGE_OUTPUT_ROLES: OutputRoleMeta[] = [
     description: 'Dedicated monitor for Crowd Trivia questions, live countdown clock, answer reveals, and standings.',
     accentClass: 'border-purple-500/60 bg-purple-950/25 text-purple-200',
     badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
-  },
-  {
-    id: 'tab_speed_trap',
-    group: 'Game Tabs',
-    label: 'Tab: Speed Trap (Name That Tune)',
-    shortLabel: 'Speed Trap',
-    description: 'Dedicated monitor for Speed Trap decaying point pool, fastest buzzers, and team scores.',
-    accentClass: 'border-amber-500/60 bg-amber-950/25 text-amber-200',
-    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
   },
   {
     id: 'tab_music_bingo',
@@ -266,7 +256,6 @@ export function createDefaultVideoOutputConfig(): VideoOutputRoutingConfig {
 const GAME_ROLES: StageOutputRole[] = [
   'games_only',
   'tab_trivia',
-  'tab_speed_trap',
   'tab_music_bingo',
   'tab_balloons',
   'tab_wheel',

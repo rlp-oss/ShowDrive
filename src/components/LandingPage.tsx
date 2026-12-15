@@ -1065,7 +1065,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Generate randomized, search-verified trivia for any crowd topic
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Type any topic—90s Hip-Hop, NHL Hockey, Star Wars, Classic Rock, or World Geography—to generate fresh, unseen rounds with Google Search-verified factual answers, shuffled options, and source citations on reveal. Paired with Music Bingo, Speed Trap, Fortune Wheel, and 3-round vocal competitions.
+                Type any topic—90s Hip-Hop, NHL Hockey, Star Wars, Classic Rock, or World Geography—to generate fresh, unseen rounds with Google Search-verified factual answers, shuffled options, and source citations on reveal. Paired with Music Bingo, 12 Balloons, Fortune Wheel, and 3-round vocal competitions.
               </p>
             </div>
 

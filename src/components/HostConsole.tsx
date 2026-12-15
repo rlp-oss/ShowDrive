@@ -16,8 +16,6 @@ import {
   MonthlyPrize,
   HostSubscriptionStatus,
   BalloonPrize,
-  SpeedTrapQuestionType,
-  SpeedTrapSong,
   SingerProfile,
   MidiControlAction,
   HostWebcamConfig,
@@ -32,7 +30,6 @@ import { TransitionAuditionModal } from './TransitionAuditionModal';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from '../data/librarySeparationConfig';
 import { QuickLaunchToolbar } from './QuickLaunchToolbar';
 import { BalloonGameHost } from './BalloonGameHost';
-import { SpeedTrapHost } from './SpeedTrapHost';
 import { SongQueueList } from './SongQueueList';
 import { TriviaBoard } from './TriviaBoard';
 import { SoundboardDrawer } from './SoundboardDrawer';
@@ -170,13 +167,6 @@ interface HostConsoleProps {
   onRevealFinalBalloon?: () => void;
   onUpdateBalloonPrizes?: (prizes: BalloonPrize[]) => void;
   onResetBalloonGame?: () => void;
-  onStartSpeedTrapRound?: (roundNumber?: number, isFinalRound?: boolean, songId?: string) => void;
-  onStartSpeedTrapQuestion?: (questionType: SpeedTrapQuestionType) => void;
-  onRevealSpeedTrapAnswer?: () => void;
-  onNextSpeedTrapQuestion?: () => void;
-  onAdvanceSpeedTrapRound?: (nextRoundNumber?: number, isFinalRound?: boolean) => void;
-  onResetSpeedTrapGame?: () => void;
-  onAddSpeedTrapSong?: (song: SpeedTrapSong) => void;
   onSelectTriviaAnswer?: (optionIndex: number, timeElapsedMs: number) => void;
   hostAnswerIndex?: number;
   onSetAnnouncement: (text: string, category: HostAnnouncement['category']) => void;
@@ -316,13 +306,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onRevealFinalBalloon,
   onUpdateBalloonPrizes,
   onResetBalloonGame,
-  onStartSpeedTrapRound,
-  onStartSpeedTrapQuestion,
-  onRevealSpeedTrapAnswer,
-  onNextSpeedTrapQuestion,
-  onAdvanceSpeedTrapRound,
-  onResetSpeedTrapGame,
-  onAddSpeedTrapSong,
   onStartBingoRound,
   onCallBingoSong,
   onVerifyBingo,
@@ -405,7 +388,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
 
   const [crowdEraFilter, setCrowdEraFilter] = useState<EraTarget>('all');
   const [activeHostTab, setActiveHostTab] = useState<
-    'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'speed_trap' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration' | 'ambient_filler' | 'games'
+    'overview' | 'stream_deck' | 'webcam' | 'dj_mixer' | 'wheel' | 'balloons' | 'music_bingo' | 'competition' | 'monthly_prizes' | 'karaoke' | 'streaming' | 'trivia' | 'polls' | 'wishlist' | 'custom_fx' | 'media' | 'players' | 'migration' | 'ambient_filler' | 'games'
   >('karaoke');
   const [isAllPagesDropdownOpen, setIsAllPagesDropdownOpen] = useState(false);
 
@@ -892,7 +875,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       }
       const validTabs = [
         'overview', 'stream_deck', 'webcam', 'dj_mixer', 'wheel', 'balloons',
-        'speed_trap', 'music_bingo', 'competition', 'monthly_prizes', 'karaoke',
+        'music_bingo', 'competition', 'monthly_prizes', 'karaoke',
         'trivia', 'polls', 'wishlist', 'players', 'migration', 'games',
       ];
       if (validTabs.includes(initialTab)) {
@@ -1589,7 +1572,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                     setActiveHostTab(next);
                     if (next === 'music_bingo') onSetMode('music_bingo');
                     else if (next === 'karaoke') onSetMode('karaoke');
-                    else if (next === 'speed_trap') onSetMode('speed_trap');
                     else if (next === 'balloons') onSetMode('balloons');
                     else if (next === 'trivia') onSetMode('trivia');
                     else if (next === 'competition') onSetMode('competition');
@@ -1598,10 +1580,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                   title="Drop-down menu to quickly jump to any page"
                 >
                   <option value="karaoke" className="bg-neutral-900 text-white">🎤 ShowDrive Karaoke (Main Workstation)</option>
-                  <option value="games" className="bg-neutral-900 text-white">🎮 Games Hub (All 7 Games)</option>
+                  <option value="games" className="bg-neutral-900 text-white">🎮 Games Hub (All 6 Games)</option>
                   <option value="music_bingo" className="bg-neutral-900 text-white">🎰 Singer Bingo Jackpot</option>
                   <option value="dj_mixer" className="bg-neutral-900 text-white">🎚️ DJ Production (Mixer &amp; Autopilot)</option>
-                  <option value="speed_trap" className="bg-neutral-900 text-white">⚡ Speed Trap Trivia</option>
                   <option value="balloons" className="bg-neutral-900 text-white">🎈 12 Balloons</option>
                   <option value="trivia" className="bg-neutral-900 text-white">🎯 Crowd Trivia Show</option>
                   <option value="wheel" className="bg-neutral-900 text-white">🎡 Fortune Prize Wheel</option>
@@ -1688,9 +1669,8 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                         🏆 Game Shows &amp; Jackpot
                       </span>
                       {[
-                        { id: 'games', name: 'Games Hub (All 7 Games On One Screen)', emoji: '🎮' },
+                        { id: 'games', name: 'Games Hub (All 6 Games On One Screen)', emoji: '🎮' },
                         { id: 'music_bingo', name: 'Singer Bingo Jackpot (Monthly Card & Pool)', emoji: '🎰' },
-                        { id: 'speed_trap', name: 'Speed Trap Timed Song Trivia', emoji: '⚡' },
                         { id: 'balloons', name: '12 Virtual Balloons Elimination', emoji: '🎈' },
                         { id: 'trivia', name: 'Crowd Trivia Board', emoji: '🎯' },
                         { id: 'wheel', name: 'Fortune Prize Wheel', emoji: '🎡' },
@@ -1792,7 +1772,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             { id: 'webcam', label: 'Host Cam', emoji: '📹' },
             { id: 'players', label: 'Audience', emoji: '👥' },
           ].map((tab) => {
-            const isActive = activeHostTab === tab.id || (tab.id === 'games' && ['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab));
+            const isActive = activeHostTab === tab.id || (tab.id === 'games' && ['music_bingo', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab));
             return (
               <button
                 key={tab.id}
@@ -1865,7 +1845,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
               focusLibraryDock('tracks');
             } else if (tab === 'streaming') {
               focusLibraryDock('streaming');
-            } else if (['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(tab)) {
+            } else if (['music_bingo', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(tab)) {
               setActiveHostTab('games');
               onSetMode(tab as any);
             } else {
@@ -1876,7 +1856,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onSelectRackPreset={handleSelectRackPreset}
           onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
         />
-      ) : activeHostTab === 'games' || ['music_bingo', 'speed_trap', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab) ? (
+      ) : activeHostTab === 'games' || ['music_bingo', 'balloons', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab) ? (
         <GamesHub
           roomState={roomState}
           currentUser={currentUser}
@@ -1905,13 +1885,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onRevealFinalBalloon={onRevealFinalBalloon}
           onUpdateBalloonPrizes={onUpdateBalloonPrizes}
           onResetBalloonGame={onResetBalloonGame}
-          onStartSpeedTrapRound={onStartSpeedTrapRound}
-          onStartSpeedTrapQuestion={onStartSpeedTrapQuestion}
-          onRevealSpeedTrapAnswer={onRevealSpeedTrapAnswer}
-          onNextSpeedTrapQuestion={onNextSpeedTrapQuestion}
-          onAdvanceSpeedTrapRound={onAdvanceSpeedTrapRound}
-          onResetSpeedTrapGame={onResetSpeedTrapGame}
-          onAddSpeedTrapSong={onAddSpeedTrapSong}
           onStartWheelGame={onStartWheelGame}
           onChooseWheelSpinner={onChooseWheelSpinner}
           onSpinWheel={onSpinWheel}
@@ -1929,7 +1902,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onClosePoll={onClosePoll}
           onClearPoll={onClearPoll}
           initialGameTab={
-            activeHostTab === 'speed_trap' ? 'speed_trap' :
             activeHostTab === 'balloons' ? 'balloons' :
             activeHostTab === 'trivia' ? 'trivia' :
             activeHostTab === 'wheel' ? 'wheel' :
@@ -1983,10 +1955,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             onStartTrivia={() => onStartTriviaQuestion()}
             onStartBalloons={() => {
               onSetMode('balloons');
-              setActiveHostTab('games');
-            }}
-            onStartSpeedTrap={() => {
-              onSetMode('speed_trap');
               setActiveHostTab('games');
             }}
             onStartBingo={() => {

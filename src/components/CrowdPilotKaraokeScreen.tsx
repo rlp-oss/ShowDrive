@@ -1044,7 +1044,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             className="bg-neutral-950 border border-neutral-700 text-white font-extrabold text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-400 cursor-pointer shadow-inner"
           >
             <option value="karaoke">🎤 ShowDrive Karaoke (Current)</option>
-            <option value="games">🎮 Games Hub (All 7 Games)</option>
+            <option value="games">🎮 Games Hub (All 6 Games)</option>
             <option value="dj_mixer">🎚️ DJ &amp; Audio Production</option>
             <option value="media">📁 Media Vault (Library &amp; 3 Folders)</option>
             <option value="streaming">📺 Streaming Playlist Hub</option>

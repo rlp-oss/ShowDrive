@@ -144,7 +144,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   const roleMeta = getOutputRoleMeta(effectiveRole);
   const allowVideoFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'karaoke_video';
   const allowBingoFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_music_bingo';
-  const allowSpeedTrapFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_speed_trap';
   const allowBalloonsFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_balloons';
   const allowWheelFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_wheel';
   const allowPollFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_polls';
@@ -154,7 +153,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   const isAnyGameTabRole =
     effectiveRole === 'games_only' ||
     effectiveRole === 'tab_trivia' ||
-    effectiveRole === 'tab_speed_trap' ||
     effectiveRole === 'tab_music_bingo' ||
     effectiveRole === 'tab_balloons' ||
     effectiveRole === 'tab_wheel' ||
@@ -492,16 +490,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     webcamCfg?.deviceId,
   ]);
 
-  // Real-time ticker for Speed Trap countdown & point decay
-  useEffect(() => {
-    if (roomState.speedTrapState?.status === 'question_active') {
-      const interval = setInterval(() => {
-        setLiveNow(Date.now());
-      }, 100);
-      return () => clearInterval(interval);
-    }
-  }, [roomState.speedTrapState?.status]);
-
   // Subscribe to Virtual Host audible announcements
   useEffect(() => {
     const unsubscribe = socketClient.onVirtualHostSpeak((payload) => {
@@ -523,15 +511,13 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     }
   }, [recentReactions]);
 
-  // Fire celebratory confetti when trivia answer is revealed, poll closes, wheel winner declared, or Speed Trap revealed/ends
+  // Fire celebratory confetti when trivia answer is revealed, poll closes, wheel winner declared, or balloon/bingo ends
   useEffect(() => {
     if (
       triviaState.status === 'revealed' ||
       (activePoll && activePoll.status === 'closed') ||
       roomState.wheelGameState?.status === 'winner_declared' ||
       roomState.balloonGameState?.status === 'game_over' ||
-      roomState.speedTrapState?.status === 'question_revealed' ||
-      roomState.speedTrapState?.status === 'game_over' ||
       roomState.musicBingoState?.status === 'winner_declared'
     ) {
       confetti({
@@ -546,7 +532,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     activePoll?.status,
     roomState.wheelGameState?.status,
     roomState.balloonGameState?.status,
-    roomState.speedTrapState?.status,
     roomState.musicBingoState?.status,
   ]);
 
@@ -1080,7 +1065,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                   </div>
                   <div>
                     <h2 className="text-xl md:text-2xl font-black text-white font-display">TONIGHT&apos;S LEADERS</h2>
-                    <p className="text-xs text-neutral-400">Trivia, Bingo, Speed Trap &amp; Stage Points</p>
+                    <p className="text-xs text-neutral-400">Trivia, Bingo, 12 Balloons &amp; Stage Points</p>
                   </div>
                 </div>
               </div>
@@ -1134,7 +1119,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                     TONIGHT&apos;S VENUE LEADERBOARD
                   </h2>
                   <p className="text-xs md:text-sm text-neutral-300">
-                    Live rankings across Crowd Trivia, Speed Trap, Singer Bingo, 12 Balloons &amp; Stage Points
+                    Live rankings across Crowd Trivia, Singer Bingo, 12 Balloons &amp; Stage Points
                   </p>
                 </div>
               </div>
@@ -1468,338 +1453,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                           </div>
                         );
                       })}
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        ) : allowSpeedTrapFeed && roomState.speedTrapState && (roomState.speedTrapState.status !== 'idle' || activeMode === 'speed_trap' || effectiveRole === 'tab_speed_trap') ? (
-          <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
-            {/* SPEED TRAP HEADER & DECAYING POINT POOL TICKER */}
-            {(() => {
-              const st = roomState.speedTrapState!;
-              const elapsedMs = Math.max(0, liveNow - st.startedAt);
-              const elapsedSec = elapsedMs / 1000;
-              const currentPointPool =
-                st.status === 'question_active'
-                  ? Math.max(250, Math.round(st.startingPoints - elapsedSec * st.decayPerSecond))
-                  : st.startingPoints;
-              const remainingSeconds =
-                st.status === 'question_active'
-                  ? Math.max(0, Math.ceil((st.endsAt - liveNow) / 1000))
-                  : st.durationSec;
-              const progressPercent =
-                st.status === 'question_active'
-                  ? Math.min(100, Math.max(0, ((st.endsAt - liveNow) / (st.durationSec * 1000)) * 100))
-                  : 100;
-
-              const fastestBuzzer = st.submissions
-                .filter((s) => s.isCorrect && s.questionType === st.currentQuestionType)
-                .sort((a, b) => a.timeElapsedMs - b.timeElapsedMs)[0];
-
-              const currentQuestionSubmissions = st.submissions.filter(
-                (s) => s.questionType === st.currentQuestionType
-              );
-
-              return (
-                <div className="space-y-6">
-                  {/* Top Bar: Title & Game Mode Badge */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-3xl bg-neutral-900/95 border-2 border-amber-500/30 shadow-2xl backdrop-blur-md">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 via-rose-500 to-yellow-400 flex items-center justify-center text-neutral-950 font-black shadow-lg shadow-amber-500/20 text-3xl">
-                        ⚡
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-2xl md:text-3xl font-black text-white font-display tracking-tight">
-                            SPEED TRAP
-                          </h2>
-                          <span
-                            className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border flex items-center gap-1.5 ${
-                              st.isFinalRound
-                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 animate-pulse'
-                                : 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                            }`}
-                          >
-                            <Flame className="w-3.5 h-3.5" />
-                            {st.isFinalRound ? '🔥 GRAND FINALE (15S / 15,000 PTS)' : `ROUND ${st.roundNumber} OF ${st.totalRounds}`}
-                          </span>
-                        </div>
-                        <p className="text-xs md:text-sm text-neutral-400 flex items-center gap-2">
-                          <span>Name That Tune • Real-Time Decaying Point Pool</span>
-                          <span className="text-neutral-600">•</span>
-                          <span className="text-amber-400 font-semibold font-mono">
-                            -{st.decayPerSecond} pts/sec
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Live Decaying Point Pool Radar Display */}
-                    <div className="flex items-center gap-4">
-                      <div className="px-5 py-3 rounded-2xl bg-neutral-950 border border-amber-500/40 text-right shadow-inner">
-                        <span className="text-[10px] uppercase font-bold text-neutral-400 block tracking-wider">
-                          Live Point Pool
-                        </span>
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-2xl md:text-3xl font-mono font-black text-amber-400 tracking-tight">
-                            {currentPointPool.toLocaleString()}
-                          </span>
-                          <span className="text-xs font-bold text-amber-500/80">PTS</span>
-                        </div>
-                      </div>
-
-                      <div className="px-4 py-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-center min-w-[90px]">
-                        <span className="text-[10px] uppercase font-bold text-neutral-400 block tracking-wider">
-                          Clock
-                        </span>
-                        <span
-                          className={`text-2xl md:text-3xl font-mono font-black ${
-                            remainingSeconds <= 3 ? 'text-red-400 animate-ping' : 'text-cyan-400'
-                          }`}
-                        >
-                          {remainingSeconds}s
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Progress Countdown Bar */}
-                  {st.status === 'question_active' && (
-                    <div className="w-full bg-neutral-900 h-2.5 rounded-full overflow-hidden border border-neutral-800">
-                      <div
-                        className={`h-full transition-all duration-100 ease-linear ${
-                          remainingSeconds <= 3
-                            ? 'bg-gradient-to-r from-red-600 to-rose-500 animate-pulse'
-                            : 'bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400'
-                        }`}
-                        style={{ width: `${progressPercent}%` }}
-                      />
-                    </div>
-                  )}
-
-                  {/* QUESTION BANNER & CATEGORY */}
-                  <div className="p-8 rounded-3xl bg-neutral-900/90 border border-neutral-800 shadow-2xl text-center space-y-3 relative overflow-hidden">
-                    <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-neutral-950 border border-neutral-700 text-xs font-black uppercase tracking-wider text-amber-300">
-                      {st.currentQuestionType === 'song_title' && (
-                        <>
-                          <Music className="w-4 h-4 text-cyan-400" />
-                          <span>Question 1: Track Song Title</span>
-                        </>
-                      )}
-                      {st.currentQuestionType === 'artist' && (
-                        <>
-                          <Mic2 className="w-4 h-4 text-fuchsia-400" />
-                          <span>Question 2: Performing Artist / Band</span>
-                        </>
-                      )}
-                      {st.currentQuestionType === 'release_year' && (
-                        <>
-                          <Calendar className="w-4 h-4 text-emerald-400" />
-                          <span>Final Round Question: Year of Release</span>
-                        </>
-                      )}
-                      {st.currentQuestionType === 'country_of_origin' && (
-                        <>
-                          <Globe className="w-4 h-4 text-blue-400" />
-                          <span>Final Round Question: Origin Country</span>
-                        </>
-                      )}
-                    </div>
-
-                    <h1 className="text-2xl md:text-4xl font-black text-white font-display leading-tight">
-                      {st.currentQuestionType === 'song_title' && 'Name That Song Title!'}
-                      {st.currentQuestionType === 'artist' && 'Who is the Artist or Band?'}
-                      {st.currentQuestionType === 'release_year' && 'What Year was this Hit Released?'}
-                      {st.currentQuestionType === 'country_of_origin' && 'What Country Did this Band Originate From?'}
-                    </h1>
-
-                    {st.currentSong?.audioHint && (
-                      <div className="pt-2 flex items-center justify-center gap-2 text-xs text-neutral-400">
-                        <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                        <span>Acoustic Clue:</span>
-                        <span className="text-neutral-200 italic font-medium">
-                          "{st.currentSong.audioHint}"
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-neutral-800 text-[10px] font-mono text-cyan-300">
-                          {st.currentSong.genre}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Fastest Responders Live Callout */}
-                    {fastestBuzzer && (
-                      <div className="mt-3 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold animate-fadeIn">
-                        <Zap className="w-3.5 h-3.5 text-emerald-400 fill-current" />
-                        <span>Fastest Buzzer:</span>
-                        <strong className="text-white">{fastestBuzzer.username}</strong>
-                        <span className="font-mono text-emerald-200">
-                          ({(fastestBuzzer.timeElapsedMs / 1000).toFixed(2)}s • +{fastestBuzzer.pointsAwarded} pts)
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 4 GIANT MULTIPLE CHOICE CROWD CARDS */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {st.currentQuestionOptions.map((opt, idx) => {
-                      const letter = OPTION_LETTERS[idx];
-                      const isCorrect = String(opt) === String(st.correctAnswer);
-                      const isRevealed = st.status === 'question_revealed' || st.status === 'round_recap' || st.status === 'game_over';
-
-                      // Count how many players locked in this option
-                      const lockedCount = currentQuestionSubmissions.filter(
-                        (s) => String(s.selectedOption) === String(opt)
-                      ).length;
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`relative overflow-hidden p-6 rounded-3xl border-2 transition-all flex items-center justify-between gap-4 shadow-xl ${
-                            isRevealed
-                              ? isCorrect
-                                ? 'bg-gradient-to-r from-emerald-950/80 via-emerald-900/60 to-emerald-950/80 border-emerald-400 text-white shadow-emerald-500/20 scale-[1.02] ring-2 ring-emerald-400/50'
-                                : 'bg-neutral-900/40 border-neutral-800 text-neutral-500 opacity-60'
-                              : 'bg-neutral-900/90 border-neutral-800 text-white hover:border-neutral-700'
-                          }`}
-                        >
-                          <div className="flex items-center gap-4 min-w-0">
-                            <span
-                              className={`w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-black shrink-0 transition ${
-                                isRevealed && isCorrect
-                                  ? 'bg-emerald-500 text-neutral-950 shadow-lg shadow-emerald-500/30'
-                                  : 'bg-neutral-800 border border-neutral-700 text-white'
-                              }`}
-                            >
-                              {isRevealed && isCorrect ? <Check className="w-6 h-6 stroke-[3]" /> : letter}
-                            </span>
-                            <div className="min-w-0">
-                              <span
-                                className={`text-xl md:text-2xl font-bold truncate block ${
-                                  isRevealed && isCorrect ? 'text-emerald-200' : 'text-white'
-                                }`}
-                              >
-                                {opt}
-                              </span>
-                              {isRevealed && isCorrect && (
-                                <span className="text-xs font-mono font-bold text-emerald-400 uppercase tracking-wider block">
-                                  ✓ Verified Correct Answer
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Crowd Submissions Counter Badge */}
-                          <div className="flex flex-col items-end shrink-0">
-                            <span className="text-xs font-mono font-black text-amber-400 bg-neutral-950 px-3 py-1.5 rounded-xl border border-neutral-800">
-                              {lockedCount} {lockedCount === 1 ? 'Vote' : 'Votes'}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* BOTTOM ARENA FOOTER: TABLE TEAMS & TOP PLAYERS PODIUM */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4">
-                    {/* TABLE TEAMS LIVE PODIUM (Combining up to 4 players) */}
-                    <div className="lg:col-span-7 bg-neutral-900/90 border border-neutral-800 rounded-3xl p-5 shadow-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Users className="w-4 h-4 text-cyan-400" />
-                          <h3 className="text-sm font-black uppercase tracking-wider text-white">
-                            Table Teams Leaderboard (Combined Scores)
-                          </h3>
-                        </div>
-                        <span className="text-[10px] font-mono uppercase bg-neutral-950 px-2.5 py-1 rounded-lg border border-neutral-800 text-neutral-400">
-                          Up to 4 Players / Team
-                        </span>
-                      </div>
-
-                      {st.teams && st.teams.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {[...st.teams]
-                            .sort((a, b) => b.totalScore - a.totalScore)
-                            .slice(0, 4)
-                            .map((team, idx) => (
-                              <div
-                                key={team.id}
-                                className={`p-3.5 rounded-2xl border transition-all ${
-                                  idx === 0
-                                    ? 'bg-amber-500/10 border-amber-500/40 shadow-md'
-                                    : 'bg-neutral-950 border-neutral-800'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span
-                                      className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center shrink-0 ${
-                                        idx === 0 ? 'bg-amber-400 text-black' : 'bg-neutral-800 text-white'
-                                      }`}
-                                    >
-                                      #{idx + 1}
-                                    </span>
-                                    <span className="font-bold text-sm text-white truncate">
-                                      {team.name}
-                                    </span>
-                                  </div>
-                                  <span className="font-mono font-black text-amber-400 text-sm shrink-0">
-                                    {team.totalScore.toLocaleString()} pts
-                                  </span>
-                                </div>
-                                <div className="mt-2 text-[10px] text-neutral-400 flex items-center justify-between">
-                                  <span>{team.members.length} / 4 Members</span>
-                                  {team.tableNumber && <span>Table #{team.tableNumber}</span>}
-                                </div>
-                              </div>
-                            ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-neutral-500 italic py-2">
-                          No table teams registered yet. Form a team on your phone to compete together!
-                        </p>
-                      )}
-                    </div>
-
-                    {/* TOP INDIVIDUAL CONTENDERS */}
-                    <div className="lg:col-span-5 bg-neutral-900/90 border border-neutral-800 rounded-3xl p-5 shadow-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Trophy className="w-4 h-4 text-amber-400" />
-                          <h3 className="text-sm font-black uppercase tracking-wider text-white">
-                            Speed Contenders
-                          </h3>
-                        </div>
-                        <span className="text-[10px] font-mono text-amber-400">
-                          {Object.keys(st.playerScores || {}).length} Players Active
-                        </span>
-                      </div>
-
-                      <div className="space-y-2 max-h-40 overflow-y-auto">
-                        {Object.entries(st.playerScores || {})
-                          .map(([id, p]) => ({ id, ...p }))
-                          .sort((a, b) => b.score - a.score)
-                          .slice(0, 5)
-                          .map((player, idx) => (
-                            <div
-                              key={player.id}
-                              className="flex items-center justify-between p-2.5 rounded-xl bg-neutral-950 border border-neutral-800/80 text-xs"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-mono font-bold text-neutral-400 w-5">
-                                  #{idx + 1}
-                                </span>
-                                <span className="font-semibold text-white truncate">
-                                  {player.username}
-                                </span>
-                              </div>
-                              <span className="font-mono font-black text-amber-300">
-                                {player.score.toLocaleString()} pts
-                              </span>
-                            </div>
-                          ))}
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -2519,12 +2172,11 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
               </h2>
               <p className="text-sm md:text-base text-neutral-300 max-w-2xl mx-auto">
                 {effectiveRole === 'games_only'
-                  ? 'This display stays locked on Crowd Trivia, Speed Trap, Singer Bingo Jackpot, 12 Balloons, Fortune Wheel, and Live Audience Polls while Karaoke & Music Videos run on the main stage screen.'
+                  ? 'This display stays locked on Crowd Trivia, Singer Bingo Jackpot, 12 Balloons, Fortune Wheel, and Live Audience Polls while Karaoke & Music Videos run on the main stage screen.'
                   : `This display is assigned to ${roleMeta.label}. Start a round from the Host Deck to display it live on this screen without interrupting Karaoke or Video feeds.`}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-xs font-bold text-neutral-200">
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Crowd Trivia</span>
-                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Speed Trap</span>
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Singer Bingo</span>
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">12 Balloons</span>
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Fortune Wheel</span>

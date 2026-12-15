@@ -321,7 +321,6 @@ export const HostSidebarMenu: React.FC<HostSidebarMenuProps> = ({
     { id: 'trivia', name: 'Crowd Trivia Board', emoji: '🎯', category: 'gameshow', desc: 'Live trivia rounds with real-time scoring' },
     { id: 'wheel', name: 'Fortune Prize Wheel', emoji: '🎡', category: 'gameshow', desc: 'Tiered venue prize ladder spins' },
     { id: 'balloons', name: '12 Virtual Balloons Game', emoji: '🎈', category: 'gameshow', desc: 'Barter elimination game for prizes' },
-    { id: 'speed_trap', name: 'Speed Trap Timed Trivia', emoji: '⚡', category: 'gameshow', desc: '10s rapid song name showdown' },
     { id: 'music_bingo', name: 'Singer Bingo Jackpot Engine', emoji: '🎵', category: 'gameshow', desc: 'Instant card daubing & verify claims' },
     { id: 'streaming', name: 'Streaming Playlist Hub', emoji: '📻', category: 'karaoke', desc: 'YouTube®, Spotify® & KaraFun® playlists' },
     { id: 'custom_fx', name: 'Soundboard Pads & Drops', emoji: '🥁', category: 'dj', desc: '8 audio pads & MP4 video popups' },
@@ -453,7 +452,7 @@ export const HostSidebarMenu: React.FC<HostSidebarMenuProps> = ({
                 { id: 'karaoke', label: 'Karaoke Only', emoji: '🎤', desc: 'Queue & Vault' },
                 { id: 'karaoke_gameshow', label: 'Karaoke+Games', emoji: '🎤🏆', desc: 'Queue + Trivia' },
                 { id: 'dj', label: 'DJ Only', emoji: '🎧', desc: 'Faders & FX' },
-                { id: 'dj_gameshow', label: 'DJ + Games', emoji: '🎧🏆', desc: 'Mixer + Speed Trap' },
+                { id: 'dj_gameshow', label: 'DJ + Games', emoji: '🎧🏆', desc: 'Mixer + Trivia & Bingo' },
                 { id: 'gameshow', label: 'Game Show', emoji: '🏆', desc: 'Bingo Jackpot & 12 Balloons' },
                 { id: 'custom', label: 'Custom Setup', emoji: '⚙️', desc: 'Manual Toggles' },
               ].map((p) => {

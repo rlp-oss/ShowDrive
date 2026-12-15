@@ -41,7 +41,7 @@
 
 ### Interactive Crowd Game Show Suite
 - **Fact-Checked Topic Game Show Engine**: Generate fresh, randomized, Google Search-grounded trivia packs on any crowd topic (with configurable question count, difficulty, and era focus).
-- **Full Venue Game Library**: Live Trivia Battles with speed combos, **Singer Fortune Wheel**, **3-Round Vocal Championship**, **Music Bingo**, **Speed Trap**, and real-time audience polls.
+- **Full Venue Game Library**: Live Trivia Battles with speed combos, **Singer Fortune Wheel**, **3-Round Vocal Championship**, **Music Bingo**, **12 Balloons**, and real-time audience polls.
 
 ### Media Vault & Bring-Your-Own-Media (BYOM)
 - **Large Local Library Indexing (50,000–250,000+ Tracks)**: Scan local folders directly via the File System Access API (`ZIP/CDG+MP3`, `MP3`, `MP4`, `MKV`, `WAV`, `FLAC`, `M4A`, `WEBM`, and more) with fast server/IndexedDB pagination and non-destructive soft-archive management.

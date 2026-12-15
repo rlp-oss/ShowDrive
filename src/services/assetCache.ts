@@ -138,7 +138,7 @@ const FREQUENT_UI_ICONS: Array<Omit<CachedUiIconEntry, 'version' | 'cachedAt' | 
   },
   {
     id: 'zap',
-    label: 'Trivia / Speed Trap',
+    label: 'Trivia',
     category: 'trivia',
     glyph: '⚡',
     svgViewBox: '0 0 24 24',

@@ -8,8 +8,6 @@ import {
   TriviaTopic,
   EraTarget,
   BalloonPrize,
-  SpeedTrapQuestionType,
-  SpeedTrapSong,
   WheelPrizeTier,
   CompetitionStatus,
   CompetitionPrize,
@@ -19,7 +17,6 @@ import {
   HostAnnouncement,
 } from '../types';
 import { SingerBingoJackpotHost } from './SingerBingoJackpotHost';
-import { SpeedTrapHost } from './SpeedTrapHost';
 import { BalloonGameHost } from './BalloonGameHost';
 import { TriviaBoard } from './TriviaBoard';
 import { WheelHostManager } from './WheelHostManager';
@@ -50,7 +47,6 @@ import {
 export type GameModeScreen =
   | 'overview'
   | 'bingo'
-  | 'speed_trap'
   | 'balloons'
   | 'trivia'
   | 'wheel'
@@ -88,16 +84,6 @@ const GAME_SCREENS: GameScreenMeta[] = [
     description: 'Monthly promotional bingo card, song blotting, winner verification & Hall of Fame',
     stageMode: 'music_bingo',
     accent: 'from-amber-500 to-yellow-500',
-  },
-  {
-    id: 'speed_trap',
-    label: 'Speed Trap Song Trivia',
-    shortLabel: 'Speed Trap',
-    icon: '⚡',
-    category: 'gameshow',
-    description: '10-second rapid-fire song & artist showdown with bonus rounds',
-    stageMode: 'speed_trap',
-    accent: 'from-cyan-500 to-blue-600',
   },
   {
     id: 'balloons',
@@ -161,7 +147,6 @@ const GAME_SCREENS: GameScreenMeta[] = [
 const STAGE_MODE_OPTIONS: { id: RoomState['activeMode']; label: string; icon: string }[] = [
   { id: 'mixed', label: 'Mixed / Auto Stage', icon: '✨' },
   { id: 'trivia', label: 'Crowd Trivia Stage', icon: '🎯' },
-  { id: 'speed_trap', label: 'Speed Trap Stage', icon: '⚡' },
   { id: 'balloons', label: '12 Balloons Stage', icon: '🎈' },
   { id: 'music_bingo', label: 'Singer Bingo Stage', icon: '🎰' },
   { id: 'competition', label: 'Vocal Contest Stage', icon: '🏆' },
@@ -213,13 +198,6 @@ interface GameModeStudioProps {
   onRevealFinalBalloon?: () => void;
   onUpdateBalloonPrizes?: (prizes: BalloonPrize[]) => void;
   onResetBalloonGame?: () => void;
-  onStartSpeedTrapRound?: (roundNumber?: number, isFinalRound?: boolean, songId?: string) => void;
-  onStartSpeedTrapQuestion?: (questionType: SpeedTrapQuestionType) => void;
-  onRevealSpeedTrapAnswer?: () => void;
-  onNextSpeedTrapQuestion?: () => void;
-  onAdvanceSpeedTrapRound?: (nextRoundNumber?: number, isFinalRound?: boolean) => void;
-  onResetSpeedTrapGame?: () => void;
-  onAddSpeedTrapSong?: (song: SpeedTrapSong) => void;
   onStartWheelGame?: (roundNumber?: number) => void;
   onChooseWheelSpinner?: (singerId?: string) => void;
   onSpinWheel?: (initiatedBy: string) => void;
@@ -272,13 +250,6 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
   onRevealFinalBalloon,
   onUpdateBalloonPrizes,
   onResetBalloonGame,
-  onStartSpeedTrapRound,
-  onStartSpeedTrapQuestion,
-  onRevealSpeedTrapAnswer,
-  onNextSpeedTrapQuestion,
-  onAdvanceSpeedTrapRound,
-  onResetSpeedTrapGame,
-  onAddSpeedTrapSong,
   onStartWheelGame,
   onChooseWheelSpinner,
   onSpinWheel,
@@ -359,14 +330,6 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
             ? 'Prize Claimed'
             : `Pool ${curr}${amount.toFixed(0)}`,
           isLive: roomState.activeMode === 'music_bingo' || bingoState?.status === 'active',
-        };
-      }
-      case 'speed_trap': {
-        const st = roomState.speedTrapState;
-        const isLive = Boolean(st && st.status !== 'idle');
-        return {
-          label: isLive ? `Round ${st?.roundNumber || 1} • ${st?.status}` : 'Ready to Launch',
-          isLive,
         };
       }
       case 'balloons': {
@@ -798,7 +761,7 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
                       type="text"
                       value={announcementDraft}
                       onChange={(e) => setAnnouncementDraft(e.target.value)}
-                      placeholder="e.g., Next Speed Trap round starts in 2 minutes!"
+                      placeholder="e.g., Next Crowd Trivia round starts in 2 minutes!"
                       className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
                     />
                     <div className="flex items-center justify-between gap-2">
@@ -993,7 +956,7 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
               </div>
               {leaderboard.length === 0 ? (
                 <p className="text-xs text-neutral-500 py-4 text-center">
-                  No player scores yet. Launch Trivia, Speed Trap, or Singer Bingo to start scoring.
+                  No player scores yet. Launch Trivia, 12 Balloons, or Singer Bingo to start scoring.
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -1036,19 +999,6 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
               payload: { winnerName, songTitle, amount },
             });
           }}
-        />
-      )}
-
-      {activeScreen === 'speed_trap' && roomState.speedTrapState && (
-        <SpeedTrapHost
-          speedTrapState={roomState.speedTrapState}
-          onStartRound={onStartSpeedTrapRound || (() => {})}
-          onStartQuestion={onStartSpeedTrapQuestion || (() => {})}
-          onRevealAnswer={onRevealSpeedTrapAnswer || (() => {})}
-          onNextQuestion={onNextSpeedTrapQuestion || (() => {})}
-          onAdvanceRound={onAdvanceSpeedTrapRound || (() => {})}
-          onResetGame={onResetSpeedTrapGame || (() => {})}
-          onAddSong={onAddSpeedTrapSong || (() => {})}
         />
       )}
 

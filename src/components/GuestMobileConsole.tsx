@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RoomState, User, SongStatus, SpeedTrapQuestionType, SingerSavedSong } from '../types';
+import { RoomState, User, SongStatus, SingerSavedSong } from '../types';
 import { SongQueueList } from './SongQueueList';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
@@ -8,7 +8,6 @@ import { SongWishlistModal } from './SongWishlistModal';
 import { SongWishlistManager } from './SongWishlistManager';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
-import { SpeedTrapGuest } from './SpeedTrapGuest';
 import { MusicBingoGuest } from './MusicBingoGuest';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { SingerYouTubeSongbook } from './SingerYouTubeSongbook';
@@ -42,10 +41,6 @@ interface GuestMobileConsoleProps {
   onSpinWheel?: (initiatedBy: string) => void;
   onSubmitCrowdRating?: (contestantId: string, rating: number) => void;
   onSubmitJudgeScore?: (contestantId: string, judgeId: string, pitch: number, tone: number, stagePresence: number, songChoice: number, comments?: string) => void;
-  onSubmitSpeedTrapAnswer?: (questionType: SpeedTrapQuestionType, selectedOption: string | number, timeElapsedMs: number) => void;
-  onCreateSpeedTrapTeam?: (teamName: string, tableNumber?: string) => void;
-  onJoinSpeedTrapTeam?: (teamId: string) => void;
-  onLeaveSpeedTrapTeam?: (teamId: string) => void;
   onChooseBalloon?: (balloonId: string) => void;
   onAcceptBalloonBarter?: () => void;
   onKeepBalloon?: () => void;
@@ -91,10 +86,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onSpinWheel,
   onSubmitCrowdRating,
   onSubmitJudgeScore,
-  onSubmitSpeedTrapAnswer,
-  onCreateSpeedTrapTeam,
-  onJoinSpeedTrapTeam,
-  onLeaveSpeedTrapTeam,
   onChooseBalloon,
   onAcceptBalloonBarter,
   onKeepBalloon,
@@ -105,7 +96,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onOpenPromotionsModal,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'music_bingo' | 'speed_trap' | 'trivia' | 'balloons' | 'contest' | 'songs' | 'my_songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
+    'music_bingo' | 'trivia' | 'balloons' | 'contest' | 'songs' | 'my_songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
   >('songs');
 
   // Automatic Game Screen Opening: When the host activates a game mode or question,
@@ -116,11 +107,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
       (roomState.musicBingoState && roomState.musicBingoState.status !== 'idle')
     ) {
       setActiveTab('music_bingo');
-    } else if (
-      roomState.activeMode === 'speed_trap' ||
-      (roomState.speedTrapState && roomState.speedTrapState.status === 'question_active')
-    ) {
-      setActiveTab('speed_trap');
     } else if (
       roomState.activeMode === 'trivia' ||
       (roomState.triviaState && roomState.triviaState.status === 'round_active')
@@ -142,7 +128,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   }, [
     roomState.activeMode,
     roomState.musicBingoState?.status,
-    roomState.speedTrapState?.status,
     roomState.triviaState?.status,
     roomState.balloonGameState?.status,
     roomState.karaokeCompetition?.status,
@@ -877,26 +862,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         </div>
       )}
 
-      {roomState.speedTrapState && roomState.speedTrapState.status === 'question_active' && activeTab !== 'speed_trap' && (
-        <div
-          onClick={() => setActiveTab('speed_trap')}
-          className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black flex items-center justify-between gap-3 shadow-lg cursor-pointer animate-pulse"
-        >
-          <div className="flex items-center gap-2.5">
-            <span className="text-xl">⚡</span>
-            <div>
-              <span className="text-xs uppercase tracking-wider block">Speed Trap Question Active!</span>
-              <span className="text-[11px] font-bold text-neutral-900">
-                Points are decaying right now — tap to lock in your multiple choice answer!
-              </span>
-            </div>
-          </div>
-          <span className="px-3 py-1 rounded-xl bg-neutral-950 text-amber-300 text-xs font-black uppercase tracking-wider shrink-0">
-            Play Now →
-          </span>
-        </div>
-      )}
-
       {roomState.triviaState && roomState.triviaState.status === 'round_active' && activeTab !== 'trivia' && (
         <div
           onClick={() => setActiveTab('trivia')}
@@ -967,20 +932,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           <span className="text-xs">Singer Bingo</span>
           {roomState.musicBingoState && roomState.musicBingoState.status !== 'idle' && (
             <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
-          )}
-        </button>
-        <button
-          onClick={() => setActiveTab('speed_trap')}
-          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
-            activeTab === 'speed_trap'
-              ? 'bg-gradient-to-r from-amber-500 via-rose-500 to-yellow-400 text-neutral-950 font-black shadow-md'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <span>⚡</span>
-          <span className="text-xs">Speed Trap</span>
-          {roomState.speedTrapState && roomState.speedTrapState.status === 'question_active' && (
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping ml-0.5" />
           )}
         </button>
         <button
@@ -1118,21 +1069,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
             onDaubCell={onDaubBingoCell || (() => {})}
             onClaimBingo={onClaimBingo || (() => {})}
             onOpenPromotionsModal={onOpenPromotionsModal || (() => {})}
-          />
-        </div>
-      )}
-
-      {/* SPEED TRAP GAME SCREEN */}
-      {activeTab === 'speed_trap' && roomState.speedTrapState && (
-        <div className="space-y-4">
-          <SpeedTrapGuest
-            speedTrapState={roomState.speedTrapState}
-            guestPlayerId={guestPlayerId}
-            guestUsername={guestUsername}
-            onSubmitAnswer={onSubmitSpeedTrapAnswer || (() => {})}
-            onCreateTeam={(name, table) => onCreateSpeedTrapTeam && onCreateSpeedTrapTeam(name, table)}
-            onJoinTeam={(teamId) => onJoinSpeedTrapTeam && onJoinSpeedTrapTeam(teamId)}
-            onLeaveTeam={(teamId) => onLeaveSpeedTrapTeam && onLeaveSpeedTrapTeam(teamId)}
           />
         </div>
       )}

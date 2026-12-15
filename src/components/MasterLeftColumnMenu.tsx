@@ -50,7 +50,6 @@ export interface MasterLeftColumnMenuProps {
   onClearToMinimal: () => void;
   // Live indicators
   activeTriviaRunning?: boolean;
-  activeSpeedTrapRunning?: boolean;
   activeBalloonRunning?: boolean;
   activeBingoRunning?: boolean;
   activeWheelWaiting?: boolean;
@@ -77,7 +76,6 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
   onMountAll,
   onClearToMinimal,
   activeTriviaRunning = false,
-  activeSpeedTrapRunning = false,
   activeBalloonRunning = false,
   activeBingoRunning = false,
   activeWheelWaiting = false,
@@ -302,7 +300,7 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
                 {activePreset === 'dj_gameshow' && <Check className="w-3 h-3 text-blue-400" />}
               </div>
               <span className="text-[10px] text-neutral-400 line-clamp-1">
-                DJ Decks + Speed Trap, Balloons, Bingo
+                DJ Decks + Balloons, Bingo, Trivia
               </span>
             </button>
 
@@ -317,7 +315,7 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-1 font-bold text-xs">
-                  <span>🏆</span> Game Show Night (Speed Trap &bull; Balloons &bull; Bingo &bull; Trivia)
+                  <span>🏆</span> Game Show Night (Balloons &bull; Bingo &bull; Wheel &bull; Trivia)
                 </div>
                 <span className="text-[10px] text-neutral-400 block truncate">
                   Pure audience game competition, team battles and prize tournaments
@@ -350,7 +348,7 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
             <ul className="space-y-1 text-[10px] text-neutral-400">
               <li>&bull; <strong className="text-white">Karaoke Only:</strong> Live singer queue, media vault &amp; wishlist.</li>
               <li>&bull; <strong className="text-white">DJ Only:</strong> Dual-deck mixer, soundboard pads, 15-key macro pad &amp; MIDI gear.</li>
-              <li>&bull; <strong className="text-white">Game Show:</strong> Speed Trap song trivia, 12 Balloons, Singer Bingo Jackpot &amp; Trivia.</li>
+              <li>&bull; <strong className="text-white">Game Show:</strong> 12 Balloons, Singer Bingo Jackpot, Fortune Wheel &amp; Crowd Trivia.</li>
             </ul>
           </div>
         )}
@@ -490,7 +488,6 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
 
                 // Live status check
                 const isLive =
-                  (mod.id === 'speed_trap' && activeSpeedTrapRunning) ||
                   (mod.id === 'balloons' && activeBalloonRunning) ||
                   (mod.id === 'trivia' && activeTriviaRunning) ||
                   (mod.id === 'music_bingo' && activeBingoRunning) ||

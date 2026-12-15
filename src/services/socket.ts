@@ -490,6 +490,9 @@ class SocketClient {
         }
         break;
       case 'VIRTUAL_HOST_SPEAK':
+        if (/^(trivia|wheel|balloon|bingo|jackpot|contest|poll|game|monthly_bonus)_/i.test(msg.payload.cueType || '')) {
+          break;
+        }
         this.virtualHostListeners.forEach((fn) => fn(msg.payload));
         playVirtualHostAnnouncement(msg.payload.text, msg.payload.audioUrl);
         break;

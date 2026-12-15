@@ -76,17 +76,6 @@ const VENUE_GAMES: GameOption[] = [
     },
   },
   {
-    id: 'speed_trap',
-    name: 'Speed Trap Music Game',
-    icon: '⚡',
-    description: 'Decaying points countdown & song recognition blitz',
-    modeKey: 'speed_trap',
-    launchAction: (_t, _w, onSetMode, setActiveTab) => {
-      onSetMode('speed_trap');
-      setActiveTab('speed_trap');
-    },
-  },
-  {
     id: 'music_bingo',
     name: 'Singer Bingo Jackpot',
     icon: '🎵',

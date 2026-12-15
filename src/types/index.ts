@@ -1219,77 +1219,6 @@ export interface BalloonGameState {
   lastUpdated?: number;
 }
 
-// --- SPEED TRAP GAME ENGINE TYPES ---
-export type SpeedTrapQuestionType = 'song_title' | 'artist' | 'release_year' | 'country_of_origin';
-
-export interface SpeedTrapSong {
-  id: string;
-  songTitle: string;
-  artist: string;
-  releaseYear: number;
-  countryOfOrigin: string;
-  genre: string;
-  audioHint?: string;
-  songTitleOptions: string[]; // 4 choices (including correct)
-  artistOptions: string[]; // 4 choices (including correct)
-  yearOptions: number[]; // 4 choices (including correct for finals)
-  countryOptions: string[]; // 4 choices (including correct for finals)
-}
-
-export interface SpeedTrapTeamMember {
-  playerId: string;
-  username: string;
-  score: number;
-}
-
-export interface SpeedTrapTeam {
-  id: string;
-  name: string;
-  color: string;
-  creatorId: string;
-  members: SpeedTrapTeamMember[]; // up to 4 members max
-  totalScore: number;
-  tableNumber?: string;
-  createdAt: number;
-}
-
-export interface SpeedTrapAnswerSubmission {
-  playerId: string;
-  username: string;
-  teamId?: string;
-  questionType: SpeedTrapQuestionType;
-  selectedOption: string | number;
-  isCorrect: boolean;
-  pointsAwarded: number;
-  timeElapsedMs: number;
-  timestamp: number;
-}
-
-export type SpeedTrapStatus = 'idle' | 'question_active' | 'question_revealed' | 'round_recap' | 'game_over';
-
-export interface SpeedTrapGameState {
-  id: string;
-  status: SpeedTrapStatus;
-  roundNumber: number; // 1 to 4
-  totalRounds: number; // default 4
-  isFinalRound: boolean; // 15s duration, 15000 countdown, year + country
-  currentSongIndex: number;
-  currentSong: SpeedTrapSong | null;
-  currentQuestionType: SpeedTrapQuestionType;
-  currentQuestionOptions: Array<string | number>;
-  correctAnswer: string | number;
-  startedAt: number;
-  endsAt: number;
-  durationSec: number; // 10s normal, 15s final
-  startingPoints: number; // 5000 normal, 15000 final
-  decayPerSecond: number; // 500 normal, 1000 final
-  submissions: SpeedTrapAnswerSubmission[];
-  teams: SpeedTrapTeam[];
-  playerScores: Record<string, { username: string; score: number; answersCount: number; correctCount: number; teamId?: string }>;
-  songCatalog: SpeedTrapSong[];
-  lastUpdated: number;
-}
-
 // --- MUSIC BINGO GAME ENGINE & PROMOTIONS AUDIT TYPES ---
 export interface MusicBingoTrack {
   id: string;
@@ -1584,7 +1513,7 @@ export interface LiveStreamStudioState {
 export interface RoomState {
   roomCode: string;
   hostName: string;
-  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'speed_trap' | 'music_bingo' | 'singo_bingo';
+  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'music_bingo' | 'singo_bingo';
   currentSong: SongRequest | null;
   songQueue: SongRequest[];
   triviaState: TriviaState;
@@ -1604,7 +1533,6 @@ export interface RoomState {
   monthlyChampionship: MonthlyChampionshipState;
   karaokeCompetition: KaraokeCompetition;
   balloonGameState?: BalloonGameState;
-  speedTrapState?: SpeedTrapGameState;
   musicBingoState?: MusicBingoGameState;
   singoBingoState?: SingoBingoGameState;
   singerBingoJackpotState?: SingerBingoJackpotGameState;
@@ -1742,17 +1670,6 @@ export type WsMessage =
   | { type: 'REVEAL_FINAL_BALLOON'; payload: {} }
   | { type: 'UPDATE_BALLOON_PRIZES'; payload: { prizes: BalloonPrize[] } }
   | { type: 'RESET_BALLOON_GAME'; payload: {} }
-  | { type: 'START_SPEED_TRAP_ROUND'; payload: { roundNumber?: number; isFinalRound?: boolean; songId?: string } }
-  | { type: 'START_SPEED_TRAP_QUESTION'; payload: { questionType: SpeedTrapQuestionType } }
-  | { type: 'SUBMIT_SPEED_TRAP_ANSWER'; payload: { playerId: string; username: string; teamId?: string; questionType: SpeedTrapQuestionType; selectedOption: string | number; timeElapsedMs: number } }
-  | { type: 'REVEAL_SPEED_TRAP_ANSWER'; payload: {} }
-  | { type: 'NEXT_SPEED_TRAP_QUESTION'; payload: {} }
-  | { type: 'ADVANCE_SPEED_TRAP_ROUND'; payload: { nextRoundNumber?: number; isFinalRound?: boolean } }
-  | { type: 'RESET_SPEED_TRAP_GAME'; payload: {} }
-  | { type: 'CREATE_SPEED_TRAP_TEAM'; payload: { teamName: string; creatorId: string; creatorName?: string; username?: string; tableNumber?: string; color?: string } }
-  | { type: 'JOIN_SPEED_TRAP_TEAM'; payload: { teamId: string; playerId: string; username: string } }
-  | { type: 'LEAVE_SPEED_TRAP_TEAM'; payload: { teamId: string; playerId: string } }
-  | { type: 'ADD_SPEED_TRAP_SONG'; payload: { song: SpeedTrapSong } }
   | { type: 'START_BINGO_ROUND'; payload: { roundNumber?: number; themeId?: string } }
   | { type: 'CALL_BINGO_SONG'; payload: { songId: string; letter?: 'B' | 'I' | 'N' | 'G' | 'O' } }
   | { type: 'GENERATE_BINGO_CARD'; payload: { playerId: string; playerUsername: string; isExtraCard?: boolean } }
@@ -1881,7 +1798,6 @@ export interface StreamDeckKeyDefinition {
     | 'START_TRIVIA'
     | 'SPIN_WHEEL'
     | 'START_BALLOONS'
-    | 'START_SPEED_TRAP'
     | 'START_BINGO'
     | 'ANNOUNCEMENT'
     | 'VIRTUAL_HOST_CUE'

@@ -29,8 +29,6 @@ import {
   ComplianceModalTab,
   HostSubscriptionStatus,
   BalloonPrize,
-  SpeedTrapQuestionType,
-  SpeedTrapSong,
   HostWebcamConfig,
   LiveStreamMasterMode,
   SoundEffectTrigger,
@@ -113,7 +111,6 @@ function WorkspaceLoader({ label }: { label: string }) {
 import { MUSIC_BINGO_THEMES } from './data/musicBingoCatalog';
 import { DEFAULT_SINGER_BINGO_JACKPOT_STATE } from './data/singerBingoJackpotCatalog';
 import { TRIVIA_DATABASE } from './data/triviaPacks';
-import { INITIAL_SPEED_TRAP_SONGS } from './data/speedTrapSongs';
 import { assetCache } from './services/assetCache';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
 import {
@@ -431,28 +428,6 @@ const defaultRoomState: RoomState = {
     ],
     lastActionMessage: 'Game ready to start! Choose a contestant to select their lucky balloon!',
     actionHistory: [],
-    lastUpdated: Date.now(),
-  },
-  speedTrapState: {
-    id: 'speed_trap_active',
-    status: 'idle',
-    roundNumber: 1,
-    totalRounds: 4,
-    isFinalRound: false,
-    currentSongIndex: 0,
-    currentSong: INITIAL_SPEED_TRAP_SONGS[0],
-    currentQuestionType: 'song_title',
-    currentQuestionOptions: INITIAL_SPEED_TRAP_SONGS[0].songTitleOptions,
-    correctAnswer: INITIAL_SPEED_TRAP_SONGS[0].songTitle,
-    startedAt: 0,
-    endsAt: 0,
-    durationSec: 10,
-    startingPoints: 5000,
-    decayPerSecond: 500,
-    submissions: [],
-    teams: [],
-    playerScores: {},
-    songCatalog: INITIAL_SPEED_TRAP_SONGS,
     lastUpdated: Date.now(),
   },
   musicBingoState: {
@@ -1609,107 +1584,6 @@ export default function App() {
     });
   };
 
-  // --- SPEED TRAP GAME ENGINE DISPATCHERS ---
-  const handleStartSpeedTrapRound = (roundNumber?: number, isFinalRound?: boolean, songId?: string) => {
-    socketClient.send({
-      type: 'START_SPEED_TRAP_ROUND',
-      payload: { roundNumber, isFinalRound, songId },
-    });
-  };
-
-  const handleStartSpeedTrapQuestion = (questionType: SpeedTrapQuestionType) => {
-    socketClient.send({
-      type: 'START_SPEED_TRAP_QUESTION',
-      payload: { questionType },
-    });
-  };
-
-  const handleSubmitSpeedTrapAnswer = (
-    questionType: SpeedTrapQuestionType,
-    selectedOption: string | number,
-    timeElapsedMs: number
-  ) => {
-    socketClient.send({
-      type: 'SUBMIT_SPEED_TRAP_ANSWER',
-      payload: {
-        playerId: currentUser?.id || guestPlayerId,
-        username: currentUser?.username || guestUsername,
-        questionType,
-        selectedOption,
-        timeElapsedMs,
-      },
-    });
-  };
-
-  const handleRevealSpeedTrapAnswer = () => {
-    socketClient.send({
-      type: 'REVEAL_SPEED_TRAP_ANSWER',
-      payload: {},
-    });
-  };
-
-  const handleNextSpeedTrapQuestion = () => {
-    socketClient.send({
-      type: 'NEXT_SPEED_TRAP_QUESTION',
-      payload: {},
-    });
-  };
-
-  const handleAdvanceSpeedTrapRound = (nextRoundNumber?: number, isFinalRound?: boolean) => {
-    socketClient.send({
-      type: 'ADVANCE_SPEED_TRAP_ROUND',
-      payload: { nextRoundNumber, isFinalRound },
-    });
-  };
-
-  const handleResetSpeedTrapGame = () => {
-    socketClient.send({
-      type: 'RESET_SPEED_TRAP_GAME',
-      payload: {},
-    });
-  };
-
-  const handleCreateSpeedTrapTeam = (teamName: string, tableNumber?: string) => {
-    socketClient.send({
-      type: 'CREATE_SPEED_TRAP_TEAM',
-      payload: {
-        creatorId: currentUser?.id || guestPlayerId,
-        creatorName: currentUser?.username || guestUsername,
-        username: currentUser?.username || guestUsername,
-        teamName,
-        tableNumber,
-      },
-    });
-  };
-
-  const handleJoinSpeedTrapTeam = (teamId: string) => {
-    socketClient.send({
-      type: 'JOIN_SPEED_TRAP_TEAM',
-      payload: {
-        playerId: currentUser?.id || guestPlayerId,
-        username: currentUser?.username || guestUsername,
-        teamId,
-      },
-    });
-  };
-
-  const handleLeaveSpeedTrapTeam = (teamId: string) => {
-    socketClient.send({
-      type: 'LEAVE_SPEED_TRAP_TEAM',
-      payload: {
-        playerId: currentUser?.id || guestPlayerId,
-        teamId,
-      },
-    });
-  };
-
-  const handleAddSpeedTrapSong = (song: SpeedTrapSong) => {
-    socketClient.send({
-      type: 'ADD_SPEED_TRAP_SONG',
-      payload: { song },
-    });
-  };
-
   // --- MUSIC BINGO & PROMOTIONS ACTIONS ---
   const handleStartBingoRound = (roundNumber?: number, themeId?: string) => {
     socketClient.send({
@@ -1944,7 +1818,7 @@ export default function App() {
       handleSetMode('mixed');
       setHostConsoleTab('dj_mixer');
     } else if (presetId === 'dj_gameshow') {
-      handleSetMode('speed_trap');
+      handleSetMode('trivia');
       setHostConsoleTab('dj_mixer');
     } else if (presetId === 'gameshow') {
       handleSetMode('trivia');
@@ -2717,13 +2591,6 @@ export default function App() {
                         onRevealFinalBalloon={handleRevealFinalBalloon}
                         onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
                         onResetBalloonGame={handleResetBalloonGame}
-                        onStartSpeedTrapRound={handleStartSpeedTrapRound}
-                        onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
-                        onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
-                        onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
-                        onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
-                        onResetSpeedTrapGame={handleResetSpeedTrapGame}
-                        onAddSpeedTrapSong={handleAddSpeedTrapSong}
                         onStartWheelGame={handleStartWheelGame}
                         onChooseWheelSpinner={handleChooseWheelSpinner}
                         onSpinWheel={handleSpinWheel}
@@ -2833,13 +2700,6 @@ export default function App() {
               onRevealFinalBalloon={handleRevealFinalBalloon}
               onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
               onResetBalloonGame={handleResetBalloonGame}
-              onStartSpeedTrapRound={handleStartSpeedTrapRound}
-              onStartSpeedTrapQuestion={handleStartSpeedTrapQuestion}
-              onRevealSpeedTrapAnswer={handleRevealSpeedTrapAnswer}
-              onNextSpeedTrapQuestion={handleNextSpeedTrapQuestion}
-              onAdvanceSpeedTrapRound={handleAdvanceSpeedTrapRound}
-              onResetSpeedTrapGame={handleResetSpeedTrapGame}
-              onAddSpeedTrapSong={handleAddSpeedTrapSong}
               onStartBingoRound={handleStartBingoRound}
               onCallBingoSong={handleCallBingoSong}
               onVerifyBingo={handleVerifyBingo}
@@ -3007,10 +2867,6 @@ export default function App() {
               onSpinWheel={handleSpinWheel}
               onSubmitCrowdRating={handleSubmitCrowdRating}
               onSubmitJudgeScore={handleSubmitJudgeScore}
-              onSubmitSpeedTrapAnswer={handleSubmitSpeedTrapAnswer}
-              onCreateSpeedTrapTeam={handleCreateSpeedTrapTeam}
-              onJoinSpeedTrapTeam={handleJoinSpeedTrapTeam}
-              onLeaveSpeedTrapTeam={handleLeaveSpeedTrapTeam}
               onChooseBalloon={handleChooseBalloon}
               onAcceptBalloonBarter={handleAcceptBalloonBarter}
               onKeepBalloon={handleKeepBalloon}
@@ -3137,7 +2993,7 @@ export default function App() {
               else if (tab === 'wishlist') targetTab = 'wishlist';
               else if (['games', 'competition'].includes(tab)) targetTab = 'competition';
               else if (['rack', 'rack_builder'].includes(tab)) targetTab = 'karaoke';
-              else if (['trivia', 'wheel', 'speed_trap', 'balloons', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
+              else if (['trivia', 'wheel', 'balloons', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
 
               setHostConsoleTab(targetTab);
               setCurrentView('host');

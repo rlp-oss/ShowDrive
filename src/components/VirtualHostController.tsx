@@ -76,7 +76,7 @@ export const VirtualHostController: React.FC<VirtualHostControllerProps> = ({
               )}
             </div>
             <p className="text-xs text-neutral-400">
-              Audible introductions for new singers, songs, trivia &amp; venue specials with sidechain music ducking
+              Audible introductions for new singers, songs &amp; venue specials with sidechain music ducking
             </p>
           </div>
         </div>
@@ -110,7 +110,7 @@ export const VirtualHostController: React.FC<VirtualHostControllerProps> = ({
         <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
           Trigger Audible Host Cues (Live On The Fly):
         </span>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             onClick={() => onTriggerCue('singer_call')}
             className="py-2 px-2.5 rounded-xl bg-neutral-950/80 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 hover:border-amber-500/50 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
@@ -136,16 +136,8 @@ export const VirtualHostController: React.FC<VirtualHostControllerProps> = ({
           </button>
 
           <button
-            onClick={() => onTriggerCue('trivia_start')}
-            className="py-2 px-2.5 rounded-xl bg-neutral-950/80 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 hover:border-cyan-500/50 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <span>⚡</span>
-            <span className="truncate">Trivia Start</span>
-          </button>
-
-          <button
             onClick={() => onTriggerCue('venue_ad')}
-            className="py-2 px-2.5 rounded-xl bg-neutral-950/80 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 hover:border-orange-500/50 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer col-span-2 sm:col-span-1"
+            className="py-2 px-2.5 rounded-xl bg-neutral-950/80 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 hover:border-orange-500/50 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
           >
             <span>🍸</span>
             <span className="truncate">Drink Special</span>
@@ -257,16 +249,6 @@ export const VirtualHostController: React.FC<VirtualHostControllerProps> = ({
                   className="accent-fuchsia-500 w-4 h-4 rounded cursor-pointer"
                 />
                 <span>Song Finished Outro</span>
-              </label>
-
-              <label className="flex items-center gap-2 p-2 rounded-xl bg-neutral-900/60 border border-neutral-800 text-xs cursor-pointer text-neutral-300">
-                <input
-                  type="checkbox"
-                  checked={virtualHostConfig.speakOnTriviaStart}
-                  onChange={(e) => onUpdateConfig({ speakOnTriviaStart: e.target.checked })}
-                  className="accent-fuchsia-500 w-4 h-4 rounded cursor-pointer"
-                />
-                <span>Trivia Contest Start</span>
               </label>
 
               <label className="flex items-center gap-2 p-2 rounded-xl bg-neutral-900/60 border border-neutral-800 text-xs cursor-pointer text-neutral-300">

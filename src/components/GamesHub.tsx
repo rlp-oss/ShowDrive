@@ -8,15 +8,12 @@ import {
   TriviaTopic,
   EraTarget,
   BalloonPrize,
-  SpeedTrapQuestionType,
-  SpeedTrapSong,
   WheelPrizeTier,
   CompetitionStatus,
   CompetitionPrize,
   KaraokeCompetition,
 } from '../types';
 import { SingerBingoJackpotHost } from './SingerBingoJackpotHost';
-import { SpeedTrapHost } from './SpeedTrapHost';
 import { BalloonGameHost } from './BalloonGameHost';
 import { TriviaBoard } from './TriviaBoard';
 import { WheelHostManager } from './WheelHostManager';
@@ -34,7 +31,6 @@ import {
 
 export type GameSubTab =
   | 'bingo'
-  | 'speed_trap'
   | 'balloons'
   | 'trivia'
   | 'wheel'
@@ -69,13 +65,6 @@ interface GamesHubProps {
   onRevealFinalBalloon?: () => void;
   onUpdateBalloonPrizes?: (prizes: BalloonPrize[]) => void;
   onResetBalloonGame?: () => void;
-  onStartSpeedTrapRound?: (roundNumber?: number, isFinalRound?: boolean, songId?: string) => void;
-  onStartSpeedTrapQuestion?: (questionType: SpeedTrapQuestionType) => void;
-  onRevealSpeedTrapAnswer?: () => void;
-  onNextSpeedTrapQuestion?: () => void;
-  onAdvanceSpeedTrapRound?: (nextRoundNumber?: number, isFinalRound?: boolean) => void;
-  onResetSpeedTrapGame?: () => void;
-  onAddSpeedTrapSong?: (song: SpeedTrapSong) => void;
   onStartWheelGame?: (roundNumber?: number) => void;
   onChooseWheelSpinner?: (singerId?: string) => void;
   onSpinWheel?: (initiatedBy: string) => void;
@@ -123,13 +112,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onRevealFinalBalloon,
   onUpdateBalloonPrizes,
   onResetBalloonGame,
-  onStartSpeedTrapRound,
-  onStartSpeedTrapQuestion,
-  onRevealSpeedTrapAnswer,
-  onNextSpeedTrapQuestion,
-  onAdvanceSpeedTrapRound,
-  onResetSpeedTrapGame,
-  onAddSpeedTrapSong,
   onStartWheelGame,
   onChooseWheelSpinner,
   onSpinWheel,
@@ -152,7 +134,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
   const gameNavItems: { id: GameSubTab; label: string; icon: string; badge?: string; modeKey?: any }[] = [
     { id: 'bingo', label: 'Singer Bingo Jackpot', icon: '🎰', badge: 'Active Pool', modeKey: 'music_bingo' },
-    { id: 'speed_trap', label: 'Speed Trap', icon: '⚡', badge: '5,000 pts', modeKey: 'speed_trap' },
     { id: 'balloons', label: '12 Balloons', icon: '🎈', badge: 'Barter', modeKey: 'balloons' },
     { id: 'trivia', label: 'Trivia Show', icon: '🎯', badge: 'Live Q&A', modeKey: 'trivia' },
     { id: 'wheel', label: 'Prize Wheel', icon: '🎡', badge: 'Spin', modeKey: 'wheel' },
@@ -237,21 +218,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   payload: { winnerName, songTitle, amount },
                 });
               }}
-            />
-          </div>
-        )}
-
-        {activeGame === 'speed_trap' && roomState.speedTrapState && (
-          <div className="w-full">
-            <SpeedTrapHost
-              speedTrapState={roomState.speedTrapState}
-              onStartRound={onStartSpeedTrapRound || (() => {})}
-              onStartQuestion={onStartSpeedTrapQuestion || (() => {})}
-              onRevealAnswer={onRevealSpeedTrapAnswer || (() => {})}
-              onNextQuestion={onNextSpeedTrapQuestion || (() => {})}
-              onAdvanceRound={onAdvanceSpeedTrapRound || (() => {})}
-              onResetGame={onResetSpeedTrapGame || (() => {})}
-              onAddSong={onAddSpeedTrapSong || (() => {})}
             />
           </div>
         )}

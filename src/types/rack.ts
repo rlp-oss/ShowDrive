@@ -13,7 +13,6 @@ export type RackModuleId =
   | 'streaming'
   | 'dj_mixer'
   | 'custom_fx'
-  | 'speed_trap'
   | 'balloons'
   | 'trivia'
   | 'music_bingo'
@@ -133,16 +132,6 @@ export const RACK_MODULES: RackModuleDefinition[] = [
   },
 
   // 3. Game Show & Entertainment
-  {
-    id: 'speed_trap',
-    name: 'Speed Trap Timed Song Trivia',
-    shortName: 'Speed Trap',
-    iconName: 'Zap',
-    emoji: '⚡',
-    category: 'gameshow',
-    badge: '10s Decay',
-    description: 'High-octane Name That Song with 5,000 pt decay, 4-person teams, and final rounds',
-  },
   {
     id: 'balloons',
     name: '12 Virtual Balloons Game Deck',
@@ -389,7 +378,7 @@ export const PRESET_RACKS: Record<
     shortName: 'Karaoke + Games',
     emoji: '🎤🏆',
     description: 'The ultimate party combo: live singer rotation mixed with trivia battles, Fortune Wheel & vocal tournaments',
-    moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'trivia', 'competition', 'balloons', 'speed_trap'],
+    moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'trivia', 'competition', 'balloons'],
     modalIds: ['request_song', 'monthly_prizes', 'ambient_filler', 'venues'],
   },
   dj: {
@@ -404,16 +393,16 @@ export const PRESET_RACKS: Record<
     name: 'DJ + Game Show',
     shortName: 'DJ + Games',
     emoji: '🎧🏆',
-    description: 'High-energy DJ performance plus interactive crowd game shows (Speed Trap, 12 Balloons, Singer Bingo Jackpot & Trivia)',
-    moduleIds: ['dj_mixer', 'stream_deck', 'speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
+    description: 'High-energy DJ performance plus interactive crowd game shows (12 Balloons, Singer Bingo Jackpot, Fortune Wheel & Trivia)',
+    moduleIds: ['dj_mixer', 'stream_deck', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
     modalIds: ['midi_gear', 'ambient_filler', 'monthly_prizes', 'venues'],
   },
   gameshow: {
     name: 'Game Show Only',
     shortName: 'Game Show',
     emoji: '🏆',
-    description: 'Pure crowd competition night: Speed Trap timed song trivia, 12 Virtual Balloons, Singer Bingo Jackpot, Trivia & Polls',
-    moduleIds: ['speed_trap', 'balloons', 'trivia', 'music_bingo', 'wheel', 'competition', 'polls', 'monthly_prizes'],
+    description: 'Pure crowd competition night: 12 Virtual Balloons, Singer Bingo Jackpot, Crowd Trivia, Fortune Wheel & Polls',
+    moduleIds: ['balloons', 'trivia', 'music_bingo', 'wheel', 'competition', 'polls', 'monthly_prizes'],
     modalIds: ['monthly_prizes', 'promotions', 'venues'],
   },
 };

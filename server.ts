@@ -9,7 +9,6 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
-import { INITIAL_SPEED_TRAP_SONGS } from './src/data/speedTrapSongs.js';
 import {
   parseYouTubeUrl,
   searchYouTubeVideos,
@@ -97,11 +96,6 @@ import {
   BalloonPrize,
   BalloonGameState,
   BalloonGamePhase,
-  SpeedTrapSong,
-  SpeedTrapGameState,
-  SpeedTrapQuestionType,
-  SpeedTrapTeam,
-  SpeedTrapAnswerSubmission,
   MusicBingoTrack,
   MusicBingoGenreTheme,
   MusicBingoCell,
@@ -698,34 +692,6 @@ function createInitialBalloonGameState(): BalloonGameState {
   };
 }
 
-// --- SPEED TRAP GAME ENGINE REPOSITORY ---
-function createInitialSpeedTrapState(): SpeedTrapGameState {
-  const catalog = [...INITIAL_SPEED_TRAP_SONGS];
-  const firstSong = catalog[0] || null;
-  return {
-    id: 'speed_trap_active',
-    status: 'idle',
-    roundNumber: 1,
-    totalRounds: 4,
-    isFinalRound: false,
-    currentSongIndex: 0,
-    currentSong: firstSong,
-    currentQuestionType: 'song_title',
-    currentQuestionOptions: firstSong ? [...firstSong.songTitleOptions] : [],
-    correctAnswer: firstSong ? firstSong.songTitle : '',
-    startedAt: 0,
-    endsAt: 0,
-    durationSec: 10,
-    startingPoints: 5000,
-    decayPerSecond: 500,
-    submissions: [],
-    teams: [],
-    playerScores: {},
-    songCatalog: catalog,
-    lastUpdated: Date.now(),
-  };
-}
-
 // --- MUSIC BINGO GAME ENGINE INITIALIZER ---
 function createInitialMusicBingoState(): MusicBingoGameState {
   const defaultTheme = MUSIC_BINGO_THEMES[0];
@@ -1021,7 +987,6 @@ const initialRoomState: RoomState = {
     lastUpdated: Date.now(),
   },
   balloonGameState: createInitialBalloonGameState(),
-  speedTrapState: createInitialSpeedTrapState(),
   musicBingoState: createInitialMusicBingoState(),
   singerBingoJackpotState: DEFAULT_SINGER_BINGO_JACKPOT_STATE,
   promotionsReceipts: [],
@@ -6613,7 +6578,7 @@ I can help you set up and run every aspect of your live show:
 2. **🔄 Singer Migration**: Instant transfer from CompuHost, KaraFun, SongbookDB, OpenKJ, Karma, and VirtualDJ with QR activation.
 3. **🎛️ Sound FX & Pads**: Configure 8 DJ pads, drops, and generate custom Lyria AI sound effects.
 4. **📚 Media Vault**: Organize karaoke files (CDG+MP3, MP4), search wishlist, and house playlists.
-5. **🎯 Game Shows**: Host Speed Trivia battles (with combo streaks), Singer Fortune Wheel, Speed Trap, 12 Balloons, and Music Bingo.
+5. **🎯 Game Shows**: Host Speed Trivia battles (with combo streaks), Singer Fortune Wheel, 12 Balloons, and Music Bingo.
 6. **🍹 Promotions**: Broadcast drink/food specials, VIP table perks, and discount codes to stage and mobile screens.
 
 What would you like to set up or run right now?`;
@@ -8658,7 +8623,7 @@ function generatePersonalizedWinBackContent(
               </a>
             </div>
             <p style="font-size: 12px; color: #71717a; line-height: 1.5;">
-              What's included: ${solutionHighlight}, unlimited singers, Speed Trap trivia, and built-in YouTube Karaoke Search.
+              What's included: ${solutionHighlight}, unlimited singers, Crowd Trivia, and built-in YouTube Karaoke Search.
             </p>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 16px; font-size: 11px; color: #71717a; text-align: center;">
@@ -10180,7 +10145,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         cueType === 'singer_call' ? `Calling our next performer to the stage! Tap ready on your phone!` :
         cueType === 'song_intro' ? `Let's make some noise for our next performer!` :
         cueType === 'song_outro' ? `Incredible performance! Give it up one more time!` :
-        cueType === 'trivia_start' ? `Trivia battle is underway! Lock in your answers now!` :
         cueType === 'venue_ad' ? `Special announcement from the DJ booth!` :
         `Attention ShowDrive party! Keep the energy high!`
       );
@@ -10894,12 +10858,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
         broadcastRoomState();
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-        triggerVirtualHostSpeech(
-          `ATTENTION SHOWDRIVE ARENA! IT IS TIME FOR TONIGHT'S GRAND FINALE! All winners of our earlier rounds are officially entered onto the Final Wheel for the ultimate Top Prize of $100 Cash and VIP Champagne! To ensure suspense and reward those who stayed, tonight's Final Wheel will be spun exclusively by our DJ Host! DJ Host, take the controls and spin for the championship!`,
-          'wheel_grand_finale_start',
-          { force: true }
-        );
       } else {
         // Standard round: random singer from cue/performers who hasn't won yet
         const candidates = getWheelCandidates();
@@ -10933,12 +10891,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
         broadcastRoomState();
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-        triggerVirtualHostSpeech(
-          `Ladies and gentlemen, it's time for the ShowDrive Fortune Wheel! Round ${roundNumber} is live for tonight's ${currentPrize.name}! Our chosen singer from the cue is ${chosen.singerName}! ${chosen.singerName}, grab your phone and hit the spin button! Win this round and you earn a Golden Ticket into tonight's Grand Finale!`,
-          'wheel_spinner_chosen',
-          { force: true }
-        );
       }
       break;
     }
@@ -10976,14 +10928,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-      if (!isFinal && currentRoomState.wheelGameState.chosenSpinner) {
-        triggerVirtualHostSpeech(
-          `New lucky spinner selected! ${currentRoomState.wheelGameState.chosenSpinner.singerName}, you are up on the ShowDrive Fortune Wheel! Tap spin on your phone now!`,
-          'wheel_spinner_chosen',
-          { force: true }
-        );
-      }
       break;
     }
 
@@ -11054,12 +10998,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
           broadcastRoomState();
           broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-          triggerVirtualHostSpeech(
-            `AND THE GRAND FINALE WHEEL HAS STOPPED! SPUN BY OUR DJ HOST, THE ULTIMATE GRAND CHAMPION OF THE NIGHT IS ${winningCandidate.singerName}! Congratulations, you are taking home $100 Cash and VIP Champagne! Big shoutout to all of tonight's round finalists for staying until the final spin! What an epic night!`,
-            'wheel_grand_champion',
-            { force: true }
-          );
         } else {
           // Record winner (wins once per night, qualifies for Grand Finale)
           currentRoomState.wheelGameState.nightWinners.push(winnerRecord);
@@ -11070,13 +11008,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
           broadcastRoomState();
           broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-          // Virtual Host celebration announcement with Golden Ticket note
-          triggerVirtualHostSpeech(
-            `AND THE WHEEL HAS LANDED! Give it up for ${winningCandidate.singerName}! You just won tonight's ${prize.name} AND earned a Golden Ticket into tonight's Grand Finale! Stay until the final spin tonight when the Host spins for the $100 Cash and VIP Champagne!`,
-            'wheel_winner_celebration',
-            { force: true }
-          );
 
           // Advance to next progressive prize tier if more rounds remain
           if (currentRoomState.wheelGameState.roundNumber < currentRoomState.wheelGameState.totalRounds) {
@@ -11182,16 +11113,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
         broadcastRoomState();
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-        // Virtual Host notification if judges finish scoring
-        const assignedJudgeCount = currentRoomState.karaokeCompetition.judges.filter((j) => j.isAssigned).length;
-        if (allScores.length >= assignedJudgeCount && assignedJudgeCount > 0) {
-          triggerVirtualHostSpeech(
-            `All official judges have locked in their scores for ${contestant.singerName}! With an official judge average of ${contestant.judgeScoreAverage} out of 10 and a crowd rating of ${contestant.crowdScoreAverage}, their total competition score is ${contestant.finalCombinedScore}!`,
-            'contest_score_revealed',
-            { force: true }
-          );
-        }
       }
       break;
     }
@@ -11219,13 +11140,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
         if (contestant) {
           contestant.status = 'performing';
           currentRoomState.karaokeCompetition.status = 'performer_live';
-
-          const round = currentRoomState.karaokeCompetition.rounds[currentRoomState.karaokeCompetition.currentRoundIndex] || currentRoomState.karaokeCompetition.rounds[0];
-          triggerVirtualHostSpeech(
-            `Ladies and gentlemen, taking the stage now for ${round.name} in the ${contestant.vocalGenre} category: give it up for ${contestant.singerName} singing "${contestant.songTitle}"! Audience and judges, prepare your live ratings!`,
-            'contest_performer_intro',
-            { force: true }
-          );
         }
       } else {
         currentRoomState.karaokeCompetition.status = 'judging_open';
@@ -11264,13 +11178,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      const roundName = nextRound ? nextRound.name : 'the next round';
-      triggerVirtualHostSpeech(
-        `ROUND ADVANCEMENT IS OFFICIAL! Congratulations to all our qualified vocalists advancing to ${roundName}! Get ready for the next showdown!`,
-        'contest_round_advance',
-        { force: true }
-      );
       break;
     }
 
@@ -11297,11 +11204,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       if (shareWithEntrants) {
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-        triggerVirtualHostSpeech(
-          `Attention contestants and guests! Official vocal competition rules have been published by the DJ Host! Check the Contest tab on your device now!`,
-          'contest_rules_shared',
-          { force: true }
-        );
       }
       break;
     }
@@ -11656,14 +11558,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.activeMode = 'balloons';
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      if (contestantName) {
-        triggerVirtualHostSpeech(
-          `Welcome to the 12 Virtual Balloons Game! Give it up for our contestant, ${contestantName}! Look at the screen and choose your lucky balloon color!`,
-          'balloon_game_start',
-          { force: true }
-        );
-      }
       break;
     }
 
@@ -11684,11 +11578,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-      triggerVirtualHostSpeech(
-        `${msg.payload.contestantName}, you are our lucky contestant! Choose your balloon color now!`,
-        'balloon_contestant_picked',
-        { force: true }
-      );
       break;
     }
 
@@ -11711,12 +11600,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-      triggerVirtualHostSpeech(
-        `${bState.contestantName} has locked in the ${balloon.colorName} balloon! The secret prize is sealed inside! DJ Host, what is your opening Venue Points barter offer?`,
-        'balloon_locked_in',
-        { force: true }
-      );
       break;
     }
 
@@ -11736,12 +11619,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-      triggerVirtualHostSpeech(
-        `The DJ Host is putting ${bState.currentPointOffer} Venue Points on the table! Offer number ${bState.barterCount} of 3! ${bState.contestantName}, do you KEEP your balloon, TRADE it, or TAKE THE POINTS?`,
-        'balloon_barter_offer',
-        { force: true }
-      );
       break;
     }
 
@@ -11783,12 +11660,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      triggerVirtualHostSpeech(
-        `DEAL MADE! ${bState.contestantName} walks away with ${bState.finalPointsWon} Venue Points! And popping open their balloon... they gave up ${chosenBalloon?.prizeName || 'the mystery prize'}! Great game!`,
-        'balloon_deal_accepted',
-        { force: true }
-      );
       break;
     }
 
@@ -11823,22 +11694,10 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
         broadcastRoomState();
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-        triggerVirtualHostSpeech(
-          `That is Keep number 3—NO MORE OFFERS! Let's pop the ${chosen?.colorName} balloon! YOU WON... ${chosen?.prizeName}! Give it up for our champion!`,
-          'balloon_final_keep_win',
-          { force: true }
-        );
       } else {
         bState.lastActionMessage = `Contestant chose to KEEP their balloon! (Keep #${bState.keepCount}/${bState.maxKeeps}). Host: Offer more points, a trade, or continue!`;
         broadcastRoomState();
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-        triggerVirtualHostSpeech(
-          `${bState.contestantName} turns down the points and says KEEP! Host, will you up the ante, offer a trade, or let them hold?`,
-          'balloon_kept_continue',
-          { force: true }
-        );
       }
       break;
     }
@@ -11875,12 +11734,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'scratch' } });
-
-      triggerVirtualHostSpeech(
-        `THEY TOOK THE TRADE! Let's pop the old ${oldBalloon.colorName} balloon to see what they gave away! ... It was: ${oldBalloon.prizeName}! Now holding the ${newBalloon.colorName} balloon! Host, what's your next offer?`,
-        'balloon_traded_reveal',
-        { force: true }
-      );
       break;
     }
 
@@ -11911,12 +11764,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      triggerVirtualHostSpeech(
-        `AND THE MOMENT OF TRUTH! POP! Inside the ${chosen.colorName} balloon, ${bState.contestantName} has won... ${chosen.prizeName}! That is a ${chosen.prizeValueEstimate} prize! Let's hear it for our winner!`,
-        'balloon_final_winner',
-        { force: true }
-      );
       break;
     }
 
@@ -11934,381 +11781,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.balloonGameState = createInitialBalloonGameState();
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } });
-      break;
-    }
-
-    // ========================================================================
-    // SPEED TRAP GAME WEBSOCKET ACTIONS
-    // ========================================================================
-    case 'START_SPEED_TRAP_ROUND': {
-      if (!currentRoomState.speedTrapState) {
-        currentRoomState.speedTrapState = createInitialSpeedTrapState();
-      }
-      const st = currentRoomState.speedTrapState;
-      const roundNum = msg.payload.roundNumber || st.roundNumber || 1;
-      const isFinal = msg.payload.isFinalRound ?? (roundNum >= st.totalRounds);
-      const songId = msg.payload.songId;
-
-      let chosenSong = st.songCatalog.find((s) => s.id === songId);
-      if (!chosenSong) {
-        const nextIdx = (st.currentSongIndex + 1) % st.songCatalog.length;
-        st.currentSongIndex = nextIdx;
-        chosenSong = st.songCatalog[nextIdx] || st.songCatalog[0];
-      }
-      st.currentSong = chosenSong;
-      st.roundNumber = roundNum;
-      st.isFinalRound = isFinal;
-      st.durationSec = isFinal ? 15 : 10;
-      st.startingPoints = isFinal ? 15000 : 5000;
-      st.decayPerSecond = isFinal ? 1000 : 500;
-
-      // Start with Song Title question first
-      st.currentQuestionType = 'song_title';
-      st.currentQuestionOptions = [...chosenSong.songTitleOptions];
-      st.correctAnswer = chosenSong.songTitle;
-      st.startedAt = Date.now();
-      st.endsAt = Date.now() + st.durationSec * 1000;
-      st.status = 'question_active';
-      st.submissions = [];
-      st.lastUpdated = Date.now();
-
-      currentRoomState.activeMode = 'speed_trap';
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-      triggerVirtualHostSpeech(
-        isFinal
-          ? `SPEED TRAP GRAND FINALE! 15 seconds on the clock, 15,000 points on the line! Name this song title as fast as you can!`
-          : `SPEED TRAP ROUND ${roundNum}! 5,000 points counting down by 500 per second! Identify the song title now!`,
-        'speed_trap_start',
-        { force: true }
-      );
-      break;
-    }
-
-    case 'START_SPEED_TRAP_QUESTION': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      const song = st.currentSong;
-      if (!song) break;
-      const qType = msg.payload.questionType;
-
-      st.currentQuestionType = qType;
-      st.submissions = [];
-
-      if (qType === 'song_title') {
-        st.currentQuestionOptions = [...song.songTitleOptions];
-        st.correctAnswer = song.songTitle;
-      } else if (qType === 'artist') {
-        st.currentQuestionOptions = [...song.artistOptions];
-        st.correctAnswer = song.artist;
-      } else if (qType === 'release_year') {
-        st.currentQuestionOptions = [...song.yearOptions];
-        st.correctAnswer = song.releaseYear;
-      } else if (qType === 'country_of_origin') {
-        st.currentQuestionOptions = [...song.countryOptions];
-        st.correctAnswer = song.countryOfOrigin;
-      }
-
-      st.startedAt = Date.now();
-      st.endsAt = Date.now() + st.durationSec * 1000;
-      st.status = 'question_active';
-      st.lastUpdated = Date.now();
-
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-      const label =
-        qType === 'song_title'
-          ? 'Song Title'
-          : qType === 'artist'
-          ? 'Artist Name'
-          : qType === 'release_year'
-          ? 'Release Year'
-          : 'Country of Origin';
-
-      triggerVirtualHostSpeech(
-        `Next Speed Trap question: Name the ${label}! Clock is ticking!`,
-        'speed_trap_question',
-        { force: true }
-      );
-      break;
-    }
-
-    case 'SUBMIT_SPEED_TRAP_ANSWER': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      if (st.status !== 'question_active') break;
-
-      const { playerId, username, teamId, questionType, selectedOption, timeElapsedMs } = msg.payload;
-
-      // Prevent duplicate submissions from same player for this question
-      const alreadyAnswered = st.submissions.some((s) => s.playerId === playerId && s.questionType === questionType);
-      if (alreadyAnswered) break;
-
-      const isCorrect = String(selectedOption).trim().toLowerCase() === String(st.correctAnswer).trim().toLowerCase();
-
-      // Time-decay point calculation
-      let pointsAwarded = 0;
-      if (isCorrect) {
-        const elapsedSec = Math.min(st.durationSec, Math.max(0, timeElapsedMs / 1000));
-        // Starts at 5,000 (or 15,000) and loses decay points every 1 second
-        pointsAwarded = Math.max(250, Math.round(st.startingPoints - elapsedSec * st.decayPerSecond));
-      }
-
-      const submission: SpeedTrapAnswerSubmission = {
-        playerId,
-        username,
-        teamId,
-        questionType,
-        selectedOption,
-        isCorrect,
-        pointsAwarded,
-        timeElapsedMs,
-        timestamp: Date.now(),
-      };
-      st.submissions.push(submission);
-
-      // Update individual player scores
-      if (!st.playerScores[playerId]) {
-        st.playerScores[playerId] = {
-          username,
-          score: 0,
-          answersCount: 0,
-          correctCount: 0,
-          teamId,
-        };
-      }
-      st.playerScores[playerId].score += pointsAwarded;
-      st.playerScores[playerId].answersCount += 1;
-      if (isCorrect) {
-        st.playerScores[playerId].correctCount += 1;
-      }
-
-      // Add to universal leaderboard & monthly championship score
-      const player = currentRoomState.leaderboard.find((p) => p.playerId === playerId);
-      if (player && pointsAwarded > 0) {
-        player.score += pointsAwarded;
-        player.monthlyScore = (player.monthlyScore || 0) + pointsAwarded;
-      }
-
-      // Update team score if member of a team
-      const playerTeam = st.teams.find((t) => t.id === teamId || t.members.some((m) => m.playerId === playerId));
-      if (playerTeam && pointsAwarded > 0) {
-        playerTeam.totalScore += pointsAwarded;
-        const member = playerTeam.members.find((m) => m.playerId === playerId);
-        if (member) {
-          member.score += pointsAwarded;
-        }
-      }
-
-      st.lastUpdated = Date.now();
-      broadcastRoomState();
-      break;
-    }
-
-    case 'REVEAL_SPEED_TRAP_ANSWER': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      st.status = 'question_revealed';
-      st.lastUpdated = Date.now();
-
-      const correctSubmissions = st.submissions.filter((s) => s.isCorrect).sort((a, b) => b.pointsAwarded - a.pointsAwarded);
-      const fastest = correctSubmissions[0];
-
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      triggerVirtualHostSpeech(
-        fastest
-          ? `Time is up! The correct answer is: ${st.correctAnswer}! Fastest speed trigger goes to ${fastest.username} scoring ${fastest.pointsAwarded} points!`
-          : `Time is up! The correct answer is: ${st.correctAnswer}! Let's see who is ready for the next drop!`,
-        'speed_trap_reveal',
-        { force: true }
-      );
-      break;
-    }
-
-    case 'NEXT_SPEED_TRAP_QUESTION': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      const song = st.currentSong;
-      if (!song) break;
-
-      if (!st.isFinalRound) {
-        // Standard Round: song_title -> artist -> next song
-        if (st.currentQuestionType === 'song_title') {
-          st.currentQuestionType = 'artist';
-          st.currentQuestionOptions = [...song.artistOptions];
-          st.correctAnswer = song.artist;
-          st.startedAt = Date.now();
-          st.endsAt = Date.now() + st.durationSec * 1000;
-          st.status = 'question_active';
-          st.submissions = [];
-        } else {
-          // Advance to next song in catalog
-          const nextIdx = (st.currentSongIndex + 1) % st.songCatalog.length;
-          st.currentSongIndex = nextIdx;
-          const nextSong = st.songCatalog[nextIdx];
-          st.currentSong = nextSong;
-          st.currentQuestionType = 'song_title';
-          st.currentQuestionOptions = [...nextSong.songTitleOptions];
-          st.correctAnswer = nextSong.songTitle;
-          st.startedAt = Date.now();
-          st.endsAt = Date.now() + st.durationSec * 1000;
-          st.status = 'question_active';
-          st.submissions = [];
-        }
-      } else {
-        // Final Round: song_title -> artist -> release_year -> country_of_origin -> next song
-        if (st.currentQuestionType === 'song_title') {
-          st.currentQuestionType = 'artist';
-          st.currentQuestionOptions = [...song.artistOptions];
-          st.correctAnswer = song.artist;
-        } else if (st.currentQuestionType === 'artist') {
-          st.currentQuestionType = 'release_year';
-          st.currentQuestionOptions = [...song.yearOptions];
-          st.correctAnswer = song.releaseYear;
-        } else if (st.currentQuestionType === 'release_year') {
-          st.currentQuestionType = 'country_of_origin';
-          st.currentQuestionOptions = [...song.countryOptions];
-          st.correctAnswer = song.countryOfOrigin;
-        } else {
-          const nextIdx = (st.currentSongIndex + 1) % st.songCatalog.length;
-          st.currentSongIndex = nextIdx;
-          const nextSong = st.songCatalog[nextIdx];
-          st.currentSong = nextSong;
-          st.currentQuestionType = 'song_title';
-          st.currentQuestionOptions = [...nextSong.songTitleOptions];
-          st.correctAnswer = nextSong.songTitle;
-        }
-        st.startedAt = Date.now();
-        st.endsAt = Date.now() + st.durationSec * 1000;
-        st.status = 'question_active';
-        st.submissions = [];
-      }
-
-      st.lastUpdated = Date.now();
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-      break;
-    }
-
-    case 'ADVANCE_SPEED_TRAP_ROUND': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      const nextRound = msg.payload.nextRoundNumber || st.roundNumber + 1;
-      const isFinal = msg.payload.isFinalRound ?? (nextRound >= st.totalRounds);
-
-      st.roundNumber = nextRound;
-      st.isFinalRound = isFinal;
-      st.durationSec = isFinal ? 15 : 10;
-      st.startingPoints = isFinal ? 15000 : 5000;
-      st.decayPerSecond = isFinal ? 1000 : 500;
-      st.status = 'round_recap';
-      st.lastUpdated = Date.now();
-
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      triggerVirtualHostSpeech(
-        isFinal
-          ? `ADVANCING TO THE SPEED TRAP GRAND FINALE! All finalists, lock in! 15 seconds, 15,000 points, plus Year and Country questions!`
-          : `Advancing to Speed Trap Round ${nextRound}! High scorers are leading the pack!`,
-        'speed_trap_round_advance',
-        { force: true }
-      );
-      break;
-    }
-
-    case 'RESET_SPEED_TRAP_GAME': {
-      currentRoomState.speedTrapState = createInitialSpeedTrapState();
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'airhorn' } });
-      break;
-    }
-
-    case 'CREATE_SPEED_TRAP_TEAM': {
-      if (!currentRoomState.speedTrapState) {
-        currentRoomState.speedTrapState = createInitialSpeedTrapState();
-      }
-      const st = currentRoomState.speedTrapState;
-      const { teamName, creatorId, creatorName, tableNumber, color } = msg.payload;
-
-      // Remove creator from other teams
-      st.teams.forEach((t) => {
-        t.members = t.members.filter((m) => m.playerId !== creatorId);
-        t.totalScore = t.members.reduce((acc, m) => acc + m.score, 0);
-      });
-      st.teams = st.teams.filter((t) => t.members.length > 0);
-
-      const newTeam: SpeedTrapTeam = {
-        id: 'team_' + crypto.randomUUID().slice(0, 8),
-        name: teamName.trim() || `Table Squad #${st.teams.length + 1}`,
-        color: color || 'from-amber-500 to-orange-500',
-        creatorId,
-        members: [{ playerId: creatorId, username: creatorName || msg.payload.username || 'Table Captain', score: 0 }],
-        totalScore: 0,
-        tableNumber: tableNumber?.trim() || undefined,
-        createdAt: Date.now(),
-      };
-      st.teams.push(newTeam);
-      st.lastUpdated = Date.now();
-
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-      break;
-    }
-
-    case 'JOIN_SPEED_TRAP_TEAM': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      const { teamId, playerId, username } = msg.payload;
-
-      const targetTeam = st.teams.find((t) => t.id === teamId);
-      if (targetTeam && targetTeam.members.length < 4) {
-        // Remove from existing teams
-        st.teams.forEach((t) => {
-          t.members = t.members.filter((m) => m.playerId !== playerId);
-          t.totalScore = t.members.reduce((acc, m) => acc + m.score, 0);
-        });
-
-        targetTeam.members.push({ playerId, username, score: 0 });
-        targetTeam.totalScore = targetTeam.members.reduce((acc, m) => acc + m.score, 0);
-        st.teams = st.teams.filter((t) => t.members.length > 0);
-        st.lastUpdated = Date.now();
-
-        broadcastRoomState();
-        broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-      }
-      break;
-    }
-
-    case 'LEAVE_SPEED_TRAP_TEAM': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      const { teamId, playerId } = msg.payload;
-
-      const team = st.teams.find((t) => t.id === teamId);
-      if (team) {
-        team.members = team.members.filter((m) => m.playerId !== playerId);
-        team.totalScore = team.members.reduce((acc, m) => acc + m.score, 0);
-        st.teams = st.teams.filter((t) => t.members.length > 0);
-        st.lastUpdated = Date.now();
-
-        broadcastRoomState();
-      }
-      break;
-    }
-
-    case 'ADD_SPEED_TRAP_SONG': {
-      if (!currentRoomState.speedTrapState) break;
-      const st = currentRoomState.speedTrapState;
-      const newSong = msg.payload.song;
-      st.songCatalog.unshift(newSong);
-      st.lastUpdated = Date.now();
-      broadcastRoomState();
-      broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
       break;
     }
 
@@ -12341,12 +11813,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       currentRoomState.activeMode = 'music_bingo';
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      triggerVirtualHostSpeech(
-        `MUSIC BINGO ROUND ${roundNum} IS LIVE! Our theme is ${chosenTheme.name}! Every guest gets ONE FREE CARD in the mobile tab! Extra cards available for 200 points! Let's play Music Bingo!`,
-        'bingo_round_start',
-        { force: true }
-      );
       break;
     }
 
@@ -12385,12 +11851,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-      triggerVirtualHostSpeech(
-        `Music Bingo Call Number ${calledEntry.callNumber}! Under the letter ${chosenLetter}: "${song.title}" by ${song.artist}! Daub your cards if you've got it!`,
-        'bingo_song_called',
-        { force: true }
-      );
       break;
     }
 
@@ -12518,20 +11978,9 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
         broadcastRoomState();
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-        triggerVirtualHostSpeech(
-          `BINGO! BINGO! BINGO! We have an official verified winner! Give it up for ${claim.playerUsername} hitting an official ${claim.pattern.replace('_', ' ')}! 1,000 Venue Points awarded!`,
-          'bingo_winner_verified',
-          { force: true }
-        );
       } else {
         // Invalid claim notification
         broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'buzzer' } });
-        triggerVirtualHostSpeech(
-          `False alarm on the Bingo call by ${playerUsername}! Check your card; only called tracks count towards a valid line or blackout! Keep listening!`,
-          'bingo_false_alarm',
-          { force: true }
-        );
       }
       break;
     }
@@ -12584,12 +12033,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      triggerVirtualHostSpeech(
-        `ADVANCING TO MUSIC BINGO ROUND ${nextRound}! New genre spotlight: ${nextTheme.name}! Fresh cards are now available to generate in your guest tab!`,
-        'bingo_round_advanced',
-        { force: true }
-      );
       break;
     }
 
@@ -12613,13 +12056,7 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
     }
 
     case 'ANNOUNCE_SINGER_BINGO_JACKPOT_WINNER': {
-      const { winnerName, amountWon, patternName } = msg.payload || {};
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-      triggerVirtualHostSpeech(
-        `JACKPOT ALERT! Huge congratulations to ${winnerName || 'our superstar singer'} for winning the Singer Bingo Jackpot with a ${patternName || 'winning pattern'} and taking home $${amountWon || '450.00'}! Give it up for our champion!`,
-        'jackpot_winner_announced',
-        { force: true }
-      );
       break;
     }
 
@@ -12669,12 +12106,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-
-      triggerVirtualHostSpeech(
-        `MONTHLY BONUS REWARD! 500 Venue Points credited to ${username || 'your account'} for ${new Date().toLocaleString('default', { month: 'long', year: 'numeric' })}! Save them for 10% off food and drink deals!`,
-        'monthly_bonus_credited',
-        { force: true }
-      );
       break;
     }
 
@@ -12736,12 +12167,6 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
       broadcastRoomState();
       broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'ding' } });
-
-      triggerVirtualHostSpeech(
-        `DEAL VERIFIED! ${username} redeemed ${deal.pointsCost} points for "${deal.title}"! Digital receipt #${receipt.id} generated! Show to your server for discount!`,
-        'deal_redeemed',
-        { force: true }
-      );
       break;
     }
 
@@ -12907,6 +12332,10 @@ async function triggerVirtualHostSpeech(
   cueType: string,
   options?: { force?: boolean; singerName?: string; songTitle?: string }
 ) {
+  // Game show voices are intentionally disabled (keep SFX & live host mic only)
+  if (/^(trivia|wheel|balloon|bingo|jackpot|contest|poll|game|monthly_bonus)_/i.test(cueType)) {
+    return;
+  }
   const vHost = currentRoomState.autopilotConfig?.virtualHost;
   if (!vHost) return;
   if (!vHost.enabled && !options?.force) return;
@@ -12915,7 +12344,6 @@ async function triggerVirtualHostSpeech(
     if (cueType === 'singer_call' && !vHost.speakOnSingerCall) return;
     if (cueType === 'song_intro' && !vHost.speakOnSongStart) return;
     if (cueType === 'song_outro' && !vHost.speakOnSongEnd) return;
-    if (cueType === 'trivia_start' && !vHost.speakOnTriviaStart) return;
     if (cueType === 'venue_ad' && !vHost.speakOnAdBreak) return;
   }
 
@@ -12966,10 +12394,6 @@ function triggerAutopilotTriviaRound() {
   currentRoomState.autopilotConfig.statusMessage = `⚡ Autopilot: Live Crowd Trivia Contest round started!`;
   broadcastRoomState();
   broadcast({ type: 'TRIGGER_SOUND', payload: { sound: 'fanfare' } });
-  triggerVirtualHostSpeech(
-    `Get ready crowd! ShowDrive live trivia showdown starts now! Lock in your answers on your mobile screens!`,
-    'trivia_start'
-  );
 
   triviaTimerInterval = setInterval(() => {
     const remaining = Math.max(0, endsAt - Date.now());

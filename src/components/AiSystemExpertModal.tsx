@@ -502,7 +502,7 @@ Choose a quick prompt below or ask me any question!`,
               {
                 id: 'gameshow',
                 format: 'Game Show Only',
-                subtitle: 'Speed Trap, Fortune Wheel, 12 Balloons & Polls',
+                subtitle: 'Crowd Trivia, Fortune Wheel, 12 Balloons & Polls',
                 badge: 'Trivia & Prizes',
                 accent: 'from-emerald-600 to-teal-600',
               },

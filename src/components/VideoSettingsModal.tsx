@@ -61,7 +61,6 @@ const ROLE_ICON: Record<StageOutputRole, React.ComponentType<{ className?: strin
   games_only: Gamepad2,
   mixed_auto: Tv2,
   tab_trivia: Sparkles,
-  tab_speed_trap: Zap,
   tab_music_bingo: ListMusic,
   tab_balloons: Sparkles,
   tab_wheel: Sparkles,

@@ -1,6 +1,5 @@
 import type { RoomState, SongRequest, TriviaQuestion, WsMessage } from '../types';
 import { TRIVIA_DATABASE } from '../data/triviaPacks';
-import { INITIAL_SPEED_TRAP_SONGS } from '../data/speedTrapSongs';
 import {
   getVaultSummary,
   idbGetAllDatabases,
@@ -70,7 +69,6 @@ export interface PreGigReadinessReport {
   storageUsageMb: number;
   storageQuotaMb: number;
   triviaQuestionCount: number;
-  speedTrapSongCount: number;
   vaultTrackCount: number;
   songbookCount: number;
   steps: PreGigReadinessStep[];
@@ -290,8 +288,6 @@ export function describeMutationForUi(msg: WsMessage): string {
       return 'Live Poll Vote';
     case 'START_POLL':
       return `Start Poll: ${msg.payload.question}`;
-    case 'SUBMIT_SPEED_TRAP_ANSWER':
-      return `Speed Trap Answer (${msg.payload.username})`;
     case 'CLAIM_BINGO':
       return `Bingo Claim (${msg.payload.playerUsername})`;
     case 'SET_ANNOUNCEMENT':
@@ -478,10 +474,25 @@ export async function loadOfflineSongbook(): Promise<OfflineSongbookEntry[]> {
   return buildStarterSongbook();
 }
 
+const STARTER_KARAOKE_HITS: Array<{ id: string; title: string; artist: string; genre: string }> = [
+  { id: 'hit_1', title: "Don't Stop Believin'", artist: 'Journey', genre: 'Classic Rock' },
+  { id: 'hit_2', title: 'Sweet Caroline', artist: 'Neil Diamond', genre: 'Sing-Along' },
+  { id: 'hit_3', title: 'Bohemian Rhapsody', artist: 'Queen', genre: 'Classic Rock' },
+  { id: 'hit_4', title: 'Mr. Brightside', artist: 'The Killers', genre: '2000s Rock' },
+  { id: 'hit_5', title: 'I Wanna Dance with Somebody', artist: 'Whitney Houston', genre: '80s Pop' },
+  { id: 'hit_6', title: 'Livin’ on a Prayer', artist: 'Bon Jovi', genre: '80s Rock' },
+  { id: 'hit_7', title: 'Friends in Low Places', artist: 'Garth Brooks', genre: 'Country' },
+  { id: 'hit_8', title: 'Before He Cheats', artist: 'Carrie Underwood', genre: 'Country' },
+  { id: 'hit_9', title: 'Summer of ’69', artist: 'Bryan Adams', genre: 'Canadian Rock' },
+  { id: 'hit_10', title: 'Man! I Feel Like a Woman!', artist: 'Shania Twain', genre: 'Country Pop' },
+  { id: 'hit_11', title: 'Shallow', artist: 'Lady Gaga & Bradley Cooper', genre: 'Pop Duet' },
+  { id: 'hit_12', title: 'Uptown Funk', artist: 'Mark Ronson ft. Bruno Mars', genre: 'Pop / Funk' },
+];
+
 export function buildStarterSongbook(): OfflineSongbookEntry[] {
-  return INITIAL_SPEED_TRAP_SONGS.map((s) => ({
+  return STARTER_KARAOKE_HITS.map((s) => ({
     id: `starter_${s.id}`,
-    title: s.songTitle,
+    title: s.title,
     artist: s.artist,
     genre: s.genre,
     format: 'karaoke',
@@ -634,10 +645,8 @@ export async function runPreGigOfflinePrep(
   }
 
   // Step 3: Snapshot Built-In & Custom Offline Game Packs
-  const customSpeedTrap = roomState.speedTrapState?.songCatalog || INITIAL_SPEED_TRAP_SONGS;
   await putSnapshot('game_packs', {
     triviaQuestions: TRIVIA_DATABASE,
-    speedTrapSongs: customSpeedTrap,
     bingoState: roomState.singoBingoState || null,
     wheelPrizes: roomState.wheelGameState?.prizeLadder || [],
     savedAt: Date.now(),
@@ -680,8 +689,8 @@ export async function runPreGigOfflinePrep(
       id: 'game_packs',
       title: 'Offline Crowd Game Packs',
       status: 'ready',
-      metric: `${TRIVIA_DATABASE.length} trivia · ${customSpeedTrap.length} Speed Trap`,
-      detail: 'Trivia, Speed Trap, Music Bingo, 12 Balloons, Wheel, and Polls cached locally.',
+      metric: `${TRIVIA_DATABASE.length} trivia questions cached`,
+      detail: 'Trivia, Music Bingo, 12 Balloons, Wheel, and Polls cached locally.',
     },
     {
       id: 'media_songbook',
@@ -710,7 +719,6 @@ export async function runPreGigOfflinePrep(
     storageUsageMb,
     storageQuotaMb,
     triviaQuestionCount: TRIVIA_DATABASE.length,
-    speedTrapSongCount: customSpeedTrap.length,
     vaultTrackCount: vaultSummary.trackCount,
     songbookCount: songbook.length,
     steps,
