@@ -105,8 +105,10 @@ export const TriviaBoard: React.FC<TriviaBoardProps> = ({
     try {
       const res = await fetch('/api/gameshow/generate-questions', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
           ...(token && token !== 'demo_guest_token' ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({

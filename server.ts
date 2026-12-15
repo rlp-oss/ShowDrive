@@ -4270,9 +4270,10 @@ app.post('/api/gameshow/generate-questions', async (req: Request, res: Response)
       return;
     }
 
-    const sub = hostSubscriptionsDb.get(authUser.id);
+    const isMasterAdmin = isMasterAdminEmail(authUser.email);
+    const sub = getEffectiveHostSubscription(authUser);
     const access = getSubscriptionAccessStatus(sub);
-    if (!access.isPaidActive) {
+    if (!isMasterAdmin && !access.isPaidActive) {
       res.status(402).json({
         success: false,
         requiresUpgrade: true,
@@ -5194,8 +5195,9 @@ app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) =>
       });
       return;
     }
-    const access = getSubscriptionAccessStatus(hostSubscriptionsDb.get(authUser.id));
-    if (!access.isPaidActive) {
+    const isMasterAdmin = isMasterAdminEmail(authUser.email);
+    const access = getSubscriptionAccessStatus(getEffectiveHostSubscription(authUser));
+    if (!isMasterAdmin && !access.isPaidActive) {
       res.status(402).json({
         success: false,
         requiresUpgrade: true,
@@ -5248,8 +5250,10 @@ app.post('/api/streaming/parse-playlist', async (req: Request, res: Response) =>
   }
 
   // Cap imported playlist length per URL on 14-day free trial to limit API spend
-  const userSub = authUser ? hostSubscriptionsDb.get(authUser.id) : undefined;
+  const userSub = authUser ? getEffectiveHostSubscription(authUser) : undefined;
   if (
+    authUser &&
+    !isMasterAdminEmail(authUser.email) &&
     userSub?.tier === 'free_trial' &&
     Array.isArray(result.tracks) &&
     result.tracks.length > FREE_TRIAL_LIMITS.maxTracksPerTrialPlaylistImport
@@ -5274,8 +5278,9 @@ app.post('/api/streaming/populate-queue', (req: Request, res: Response) => {
       });
       return;
     }
-    const access = getSubscriptionAccessStatus(hostSubscriptionsDb.get(authUser.id));
-    if (!access.isPaidActive) {
+    const isMasterAdmin = isMasterAdminEmail(authUser.email);
+    const access = getSubscriptionAccessStatus(getEffectiveHostSubscription(authUser));
+    if (!isMasterAdmin && !access.isPaidActive) {
       res.status(402).json({
         success: false,
         requiresUpgrade: true,
@@ -5817,8 +5822,9 @@ app.get('/api/fx', (_req: Request, res: Response) => {
 app.post('/api/fx/upload', requireHostMutationAuth, (req: Request, res: Response) => {
   const authUser = getAuthenticatedUserFromRequest(req);
   if (authUser) {
-    const access = getSubscriptionAccessStatus(hostSubscriptionsDb.get(authUser.id));
-    if (!access.isPaidActive || !access.accessLimits.customAudioUploads) {
+    const isMasterAdmin = isMasterAdminEmail(authUser.email);
+    const access = getSubscriptionAccessStatus(getEffectiveHostSubscription(authUser));
+    if (!isMasterAdmin && (!access.isPaidActive || !access.accessLimits.customAudioUploads)) {
       res.status(402).json({
         requiresUpgrade: true,
         planExpired: access.isExpired,
@@ -6971,6 +6977,22 @@ function getEffectiveHostSubscription(authUser: User | null): HostSubscriptionSt
 }
 
 const hostSubscriptionsDb = new Map<string, HostSubscriptionStatus>();
+const SUBSCRIPTIONS_STORAGE_FILE = path.join(DATA_DIR, '.host_subscriptions_db.json');
+
+function savePersistedSubscriptions(): void {
+  if (isPostgresEnabled()) return;
+  try {
+    const entries = Array.from(hostSubscriptionsDb.entries()).map(([userId, subscription]) => ({
+      userId,
+      subscription,
+    }));
+    const tmpFile = `${SUBSCRIPTIONS_STORAGE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(entries, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(tmpFile, SUBSCRIPTIONS_STORAGE_FILE);
+  } catch (err) {
+    console.error('Failed to save persisted host subscriptions to local file:', err);
+  }
+}
 
 // Privacy Contact Form submission (keeps privacy officer email private on server)
 app.post('/api/privacy/contact', (req: Request, res: Response): void => {
@@ -7087,6 +7109,35 @@ app.get('/api/stripe/config', (_req: Request, res: Response) => {
 // Track emails that have already claimed the 14-day free trial (1 per account/email)
 const claimedFreeTrialEmails = new Set<string>();
 
+function loadPersistedSubscriptions(): void {
+  try {
+    if (!fs.existsSync(SUBSCRIPTIONS_STORAGE_FILE)) return;
+    const raw = fs.readFileSync(SUBSCRIPTIONS_STORAGE_FILE, 'utf-8');
+    const entries = JSON.parse(raw) as Array<{ userId?: string; subscription?: HostSubscriptionStatus }>;
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (!entry?.userId || !entry?.subscription) continue;
+      hostSubscriptionsDb.set(entry.userId, entry.subscription);
+      if (entry.subscription.trialEverClaimed || entry.subscription.tier === 'free_trial') {
+        if (entry.subscription.stripeEmail) {
+          claimedFreeTrialEmails.add(entry.subscription.stripeEmail.trim().toLowerCase());
+        }
+        const rec = usersDb.get(entry.userId);
+        if (rec) {
+          const decrypted = safeDecryptUserRecord(rec);
+          if (decrypted.email) {
+            claimedFreeTrialEmails.add(decrypted.email.trim().toLowerCase());
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Failed to load persisted host subscriptions:', err);
+  }
+}
+
+loadPersistedSubscriptions();
+
 function getTrialUsageForSub(sub: HostSubscriptionStatus | undefined) {
   return {
     youtubeUrlImportsUsed: sub?.trialUsage?.youtubeUrlImportsUsed || 0,
@@ -7099,6 +7150,13 @@ function checkAndConsumeTrialQuota(
   userId: string,
   metric: 'youtubeUrlImportsUsed' | 'youtubeSearchesUsed' | 'aiTroubleshootCallsUsed'
 ): { allowed: boolean; isTrial: boolean; used: number; limit: number | null } {
+  const userRec = usersDb.get(userId);
+  if (userRec) {
+    const decrypted = safeDecryptUserRecord(userRec);
+    if (isMasterAdminEmail(decrypted.email)) {
+      return { allowed: true, isTrial: false, used: 0, limit: null };
+    }
+  }
   const sub = hostSubscriptionsDb.get(userId);
   if (!sub || sub.tier !== 'free_trial') {
     return { allowed: true, isTrial: false, used: 0, limit: null };
@@ -7119,6 +7177,7 @@ function checkAndConsumeTrialQuota(
   usage[metric] += 1;
   sub.trialUsage = usage;
   hostSubscriptionsDb.set(userId, sub);
+  savePersistedSubscriptions();
   void upsertSubscriptionToPg(userId, sub).catch((err) => {
     console.warn('[Trial Quota] Could not persist trial usage update:', err instanceof Error ? err.message : err);
   });
@@ -7198,6 +7257,7 @@ app.post('/api/subscriptions/start-free-trial', async (req: Request, res: Respon
 
     claimedFreeTrialEmails.add(emailKey);
     hostSubscriptionsDb.set(authUser.id, trialSub);
+    savePersistedSubscriptions();
     await upsertSubscriptionToPg(authUser.id, trialSub);
 
     console.log(`[FREE TRIAL] Activated 14-day full-feature trial for ${authUser.email} (expires ${new Date(trialEndsAt).toISOString()})`);
@@ -7298,6 +7358,7 @@ app.post('/api/stripe/verify-session', async (req: Request, res: Response): Prom
 
     result.subscription.youtubeSearchEnabled = true;
     hostSubscriptionsDb.set(authUser.id, result.subscription);
+    savePersistedSubscriptions();
     await upsertSubscriptionToPg(authUser.id, result.subscription);
 
     res.json({
@@ -7372,6 +7433,7 @@ app.post('/api/stripe/activate-pass', async (req: Request, res: Response): Promi
     sub.youtubeSearchEnabled = planDef.accessLimits.youtubeSearch;
 
     hostSubscriptionsDb.set(authUser.id, sub);
+    savePersistedSubscriptions();
     await upsertSubscriptionToPg(authUser.id, sub);
 
     res.json({
@@ -7809,6 +7871,7 @@ app.delete('/api/privacy/account', async (req: Request, res: Response): Promise<
       usersDb.delete(authUser.id);
     }
     hostSubscriptionsDb.delete(authUser.id);
+    savePersistedSubscriptions();
 
     await deleteSubscriptionFromPg(authUser.id);
     await deleteUserFromPg(authUser.id);
@@ -8125,7 +8188,8 @@ app.post('/api/support/troubleshoot', async (req: Request, res: Response): Promi
         : {};
 
     const dbHealth = getDbHealthStatus();
-    const userSub = hostSubscriptionsDb.get(authUser.id);
+    const isMasterAdmin = isMasterAdminEmail(authUser.email);
+    const userSub = getEffectiveHostSubscription(authUser);
     const accessStatus = getSubscriptionAccessStatus(userSub);
 
     const serverHealth: ServerHealthSnapshot = {
@@ -8133,9 +8197,9 @@ app.post('/api/support/troubleshoot', async (req: Request, res: Response): Promi
       databaseMode: String(dbHealth.mode || 'local'),
       stripeConfigured: isStripeConfigured(),
       activeWebsocketClients: connectedSockets.size,
-      userHasPaidActivePlan: accessStatus.isPaidActive,
+      userHasPaidActivePlan: isMasterAdmin || accessStatus.isPaidActive,
       userPlanTier: userSub?.tier || 'none',
-      userPlanExpired: accessStatus.isExpired,
+      userPlanExpired: isMasterAdmin ? false : accessStatus.isExpired,
       serverUptimeSec: Math.round(process.uptime()),
     };
 

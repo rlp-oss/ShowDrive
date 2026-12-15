@@ -50,7 +50,8 @@ const ERA_DIRECTIVES: Record<EraTarget, string> = {
 };
 
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const rawKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  const apiKey = rawKey.replace(/^['"\s]+|['"\s]+$/g, '');
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
