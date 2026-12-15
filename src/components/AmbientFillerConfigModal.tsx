@@ -322,8 +322,8 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
 
   // Test Outro Stinger Sound
   const handleTestStinger = () => {
-    const sfx = settings.transitionRules.outroStingerSound || 'cheer';
-    soundEngine.play(sfx);
+    const sfxName = settings.transitionRules.outroStingerSound || 'cheer';
+    soundEngine.playSfx(sfxName);
   };
 
   // Run Live Transition Simulation
@@ -340,7 +340,7 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
 
     // Step 1: Outro Stinger
     if (rules.playOutroStinger) {
-      soundEngine.play(rules.outroStingerSound);
+      soundEngine.playSfx(rules.outroStingerSound);
     }
 
     setSimulationLog((prev) => [

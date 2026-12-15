@@ -130,9 +130,14 @@ export const GUEST_FREE_PLAN = {
 };
 
 export const MASTER_ADMIN_EMAIL = 'codygermain032@gmail.com';
+export const MASTER_ADMIN_EMAILS = [
+  'codygermain032@gmail.com',
+  'admin@showdrive.ca',
+] as const;
 
 export function isMasterAdminEmail(email?: string | null): boolean {
-  return String(email || '').trim().toLowerCase() === MASTER_ADMIN_EMAIL;
+  const normalized = String(email || '').trim().toLowerCase();
+  return (MASTER_ADMIN_EMAILS as readonly string[]).includes(normalized);
 }
 
 export function buildMasterAdminSubscription(email?: string | null): import('../types').HostSubscriptionStatus {
@@ -153,9 +158,11 @@ export function buildMasterAdminSubscription(email?: string | null): import('../
 
 export const PLATFORM_COMPLIANCE = {
   homeWebsite: 'https://showdrive.ca',
-  contactEmail: 'privacy@showdrive.ca',
+  adminEmail: 'admin@showdrive.ca',
+  contactEmail: 'contact@showdrive.ca',
   privacyOfficerEmail: 'privacy@showdrive.ca',
-  stripeRecipientEmail: 'contact@showdrive.ca',
+  salesEmail: 'sales@showdrive.ca',
+  stripeRecipientEmail: 'sales@showdrive.ca',
   publisher: 'ShowDrive',
   jurisdiction: 'Canada (PIPEDA · CASL · Quebec Law 25 · Canadian Copyright Act)',
   currency: 'CAD',

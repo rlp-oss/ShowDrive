@@ -90,11 +90,13 @@ import {
 } from '../utils/volumeNormalizationEngine';
 import {
   DeckStemsState,
+  StemId,
   WebAudioStemMatrix,
   applyStemPreset,
   createDefaultDeckStems,
   createWebAudioStemMatrix,
   isFullMixUnity,
+  toggleIsolateStem,
 } from '../utils/stemSeparationEngine';
 import {
   AiStemProgressState,
@@ -102,8 +104,19 @@ import {
   getCachedAiStems,
   separateTrackWithAiDemucs,
 } from '../utils/aiStemSeparator';
+import {
+  SavedStemCatalogEntry,
+  buildTrackStemKey,
+  deleteStemCatalogEntry,
+  listStemCatalogEntries,
+  loadSeparatedStemsFromCatalog,
+  saveSeparatedStemsToCatalog,
+  subscribeToStemCatalog,
+  updateStemCatalogMetadata,
+} from '../utils/stemCatalogDb';
 import { AiStemDeckPlayer } from '../utils/aiStemPlaybackEngine';
 import { DeckStemMixer } from './DeckStemMixer';
+import { StemVaultPanel } from './StemVaultPanel';
 import { Layers } from 'lucide-react';
 
 interface DjDualDeckStudioProps {
@@ -489,8 +502,49 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [fadeBanner, setFadeBanner] = useState<{ type: 'info' | 'success' | 'warn'; text: string } | null>(null);
   const [isAutoFading, setIsAutoFading] = useState(false);
 
-  // Crate / Import / Search UI state
-  const [crateTab, setCrateTab] = useState<'queue' | 'url_import' | 'search'>('queue');
+  // Crate / Saved Stems Vault / Import / Search UI state
+  const [crateTab, setCrateTab] = useState<'queue' | 'stems_vault' | 'url_import' | 'search'>('queue');
+  const [stemCatalogEntries, setStemCatalogEntries] = useState<SavedStemCatalogEntry[]>([]);
+  const [autoSaveAiSplits, setAutoSaveAiSplits] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const raw = window.localStorage.getItem('showdrive_autosave_ai_stems');
+    return raw === null ? true : raw === '1';
+  });
+  const autoSaveAiSplitsRef = useRef<boolean>(autoSaveAiSplits);
+  useEffect(() => {
+    autoSaveAiSplitsRef.current = autoSaveAiSplits;
+    try {
+      window.localStorage.setItem('showdrive_autosave_ai_stems', autoSaveAiSplits ? '1' : '0');
+    } catch {}
+  }, [autoSaveAiSplits]);
+  const [savingStemsDeck, setSavingStemsDeck] = useState<'A' | 'B' | null>(null);
+  const [loadingVaultKey, setLoadingVaultKey] = useState<string | null>(null);
+
+  const stemCatalogByKey = useMemo(() => {
+    const map = new Map<string, SavedStemCatalogEntry>();
+    for (const entry of stemCatalogEntries) {
+      map.set(entry.cacheKey, entry);
+    }
+    return map;
+  }, [stemCatalogEntries]);
+  const stemCatalogByKeyRef = useRef<Map<string, SavedStemCatalogEntry>>(stemCatalogByKey);
+  stemCatalogByKeyRef.current = stemCatalogByKey;
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      listStemCatalogEntries().then((list) => {
+        if (active) setStemCatalogEntries(list);
+      });
+    };
+    refresh();
+    const unsub = subscribeToStemCatalog(refresh);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
   const [urlInput, setUrlInput] = useState('');
   const [isImportingUrl, setIsImportingUrl] = useState(false);
   const [importFeedback, setImportFeedback] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -1178,10 +1232,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     }
   }, []);
 
-  // Check whether a local track either already has an active blob URL or a lazy file/handle in memory
+  // Check whether a local track has an active blob URL, lazy folder handle, or saved 5-stem audio in the local Stem Vault
   const hasLocalMediaSource = useCallback((track: DjDeckTrack | null): boolean => {
     if (!track || track.source !== 'local_file') return false;
     if (track.localObjectUrl) return true;
+    if (track.stemCatalogId) return true;
+    const stemKey = buildTrackStemKey(track);
+    if (getCachedAiStems(stemKey) || stemCatalogByKeyRef.current.has(stemKey)) return true;
     if (localMediaRegistryRef.current.has(track.id)) return true;
     if (track.localFileName && localNameRegistryRef.current.has(track.localFileName.toLowerCase())) {
       return true;
@@ -1251,10 +1308,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
       // Reset any active Studio AI stems from a previous track on this deck
       const existingNodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
-      const trackStemKey = track.localFileName
-        ? `${track.localFileName}::${track.durationSec || 0}`
-        : track.id;
+      const trackStemKey = buildTrackStemKey(track);
       const cachedAiStems = track.source === 'local_file' ? getCachedAiStems(trackStemKey) : null;
+      const savedVaultEntry =
+        track.source === 'local_file' && !cachedAiStems
+          ? stemCatalogByKeyRef.current.get(trackStemKey) || null
+          : null;
 
       if (existingNodes && (!cachedAiStems || existingNodes.aiStemPlayer.getCacheKey() !== trackStemKey)) {
         existingNodes.aiStemPlayer.clearStems();
@@ -1380,7 +1439,92 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           }
         };
 
-        if (track.localObjectUrl) {
+        if (cachedAiStems) {
+          // Already in memory LRU cache — attach immediately even if original local blob isn't mounted
+          ensureWebAudioGraph(deck);
+          const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
+          if (nodes) {
+            const currentAudio = deck === 'A' ? audioARef.current : audioBRef.current;
+            if (currentAudio) currentAudio.pause();
+            const stemsNow = deck === 'A' ? deckAStemsRef.current : deckBStemsRef.current;
+            const pitchNow = deck === 'A' ? deckAPitchRef.current : deckBPitchRef.current;
+            nodes.aiStemPlayer.loadStems(cachedAiStems, stemsNow, startSec);
+            nodes.aiStemPlayer.setPlaybackRate(pitchNow);
+            setDuration(Math.floor(cachedAiStems.duration));
+            if (autoplay) {
+              if (nodes.ctx.state === 'suspended') {
+                nodes.ctx.resume().catch(() => {});
+              }
+              applyLiveAudioGains();
+              nodes.aiStemPlayer.play(startSec);
+              setPlaying(true);
+            } else {
+              setPlaying(false);
+            }
+          }
+        } else if (savedVaultEntry) {
+          // Automatically recall saved 5-stem pack from local IndexedDB Stem Vault!
+          ensureWebAudioGraph(deck);
+          const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
+          if (nodes) {
+            if (deck === 'A') {
+              setDeckAAiStemStatus({
+                phase: 'decoding',
+                progress: 0.45,
+                message: `Loading saved stems ${savedVaultEntry.id} from Vault...`,
+              });
+            } else {
+              setDeckBAiStemStatus({
+                phase: 'decoding',
+                progress: 0.45,
+                message: `Loading saved stems ${savedVaultEntry.id} from Vault...`,
+              });
+            }
+            void loadSeparatedStemsFromCatalog(savedVaultEntry.id, nodes.ctx).then((loaded) => {
+              if (loadTokenRef.current !== myLoadToken) return;
+              if (!loaded) {
+                if (deck === 'A') setDeckAAiStemStatus({ phase: 'idle', progress: 0, message: '' });
+                else setDeckBAiStemStatus({ phase: 'idle', progress: 0, message: '' });
+                setPlaying(false);
+                return;
+              }
+              const currentAudio = deck === 'A' ? audioARef.current : audioBRef.current;
+              if (currentAudio) currentAudio.pause();
+              const stemsNow = deck === 'A' ? deckAStemsRef.current : deckBStemsRef.current;
+              const pitchNow = deck === 'A' ? deckAPitchRef.current : deckBPitchRef.current;
+              nodes.aiStemPlayer.loadStems(loaded.stems, stemsNow, startSec);
+              nodes.aiStemPlayer.setPlaybackRate(pitchNow);
+              setDuration(Math.floor(loaded.stems.duration));
+              if (deck === 'A') {
+                setDeckAAiStemsActive(true);
+                setDeckAAiStemStatus({
+                  phase: 'ready',
+                  progress: 1,
+                  backend: loaded.stems.backend,
+                  message: `Vault Stems Ready (${savedVaultEntry.id})`,
+                });
+              } else {
+                setDeckBAiStemsActive(true);
+                setDeckBAiStemStatus({
+                  phase: 'ready',
+                  progress: 1,
+                  backend: loaded.stems.backend,
+                  message: `Vault Stems Ready (${savedVaultEntry.id})`,
+                });
+              }
+              if (autoplay) {
+                if (nodes.ctx.state === 'suspended') {
+                  nodes.ctx.resume().catch(() => {});
+                }
+                applyLiveAudioGains();
+                nodes.aiStemPlayer.play(startSec);
+                setPlaying(true);
+              } else {
+                setPlaying(false);
+              }
+            });
+          }
+        } else if (track.localObjectUrl) {
           attachLocalUrl(track.localObjectUrl, track);
         } else {
           void resolveLocalTrackBlobUrl(deck, track).then((blobUrl) => {
@@ -1596,6 +1740,30 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             }
           }
         }
+
+        // Auto-save newly separated stems into the searchable local Stem Vault when enabled
+        if (autoSaveAiSplitsRef.current) {
+          setSavingStemsDeck(deck);
+          void saveSeparatedStemsToCatalog({
+            stems: result,
+            originalTrackId: track.id,
+            originalFileName: track.localFileName,
+            title: track.title,
+            artist: track.artist,
+            genre: track.genre,
+            bpm: track.bpm,
+          })
+            .then((saved) => {
+              setFadeBanner({
+                type: 'success',
+                text: `Cataloged 5 stems in Stem Vault as ${saved.id} (linked to "${track.title}").`,
+              });
+            })
+            .catch(() => {})
+            .finally(() => {
+              setSavingStemsDeck((prev) => (prev === deck ? null : prev));
+            });
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'AI stem separation failed.';
         if (msg.toLowerCase().includes('cancel')) {
@@ -1615,6 +1783,149 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     } else {
       setDeckBAiStemStatus({ phase: 'idle', progress: 0, message: '' });
     }
+  }, []);
+
+  // Manual 1-click Save Stems to Vault from Deck A / Deck B
+  const handleSaveDeckStemsToVault = useCallback(async (deck: 'A' | 'B') => {
+    const track = deck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
+    if (!track) return;
+    const key = buildTrackStemKey(track);
+    const cached = getCachedAiStems(key);
+    if (!cached) {
+      setFadeBanner({
+        type: 'warn',
+        text: 'Run AI Studio Split first to generate neural stems before saving to the Vault.',
+      });
+      return;
+    }
+
+    setSavingStemsDeck(deck);
+    try {
+      const saved = await saveSeparatedStemsToCatalog({
+        stems: cached,
+        originalTrackId: track.id,
+        originalFileName: track.localFileName,
+        title: track.title,
+        artist: track.artist,
+        genre: track.genre,
+        bpm: track.bpm,
+      });
+      setFadeBanner({
+        type: 'success',
+        text: `Saved 5-stem pack ${saved.id} to Stem Vault (linked to "${track.title}").`,
+      });
+    } catch (err) {
+      setFadeBanner({
+        type: 'warn',
+        text: err instanceof Error ? err.message : 'Could not save stems to local storage.',
+      });
+    } finally {
+      setSavingStemsDeck((prev) => (prev === deck ? null : prev));
+    }
+  }, []);
+
+  // Load any saved stem pack (or isolated single stem / instrumental) from Stem Vault straight onto Deck A or B
+  const handleLoadStemPackToDeck = useCallback(
+    async (
+      deck: 'A' | 'B',
+      entry: SavedStemCatalogEntry,
+      isolateStemId?: StemId | 'instrumental'
+    ) => {
+      const loadKey = `${entry.id}:${deck}:${isolateStemId || 'full'}`;
+      setLoadingVaultKey(loadKey);
+
+      // Unlock Web Audio synchronously inside user click gesture
+      ensureWebAudioGraph(deck);
+      const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
+      if (!nodes) {
+        setLoadingVaultKey(null);
+        return;
+      }
+
+      try {
+        const loaded = await loadSeparatedStemsFromCatalog(entry.id, nodes.ctx);
+        if (!loaded) {
+          setFadeBanner({
+            type: 'warn',
+            text: `Could not read saved stem audio for ${entry.id}.`,
+          });
+          return;
+        }
+
+        // Configure desired stem isolation BEFORE attaching stems
+        let nextStemsState = createDefaultDeckStems();
+        let modeBadge = 'Full 5-Stem Pack';
+        if (isolateStemId === 'instrumental') {
+          nextStemsState = applyStemPreset('instrumental');
+          modeBadge = 'Instrumental (No Vocals)';
+        } else if (isolateStemId) {
+          nextStemsState = toggleIsolateStem(createDefaultDeckStems(), isolateStemId);
+          const stemInfo = entry.stems.find((s) => s.stemId === isolateStemId);
+          modeBadge = stemInfo ? `${stemInfo.label} (${stemInfo.stemRecordId})` : isolateStemId;
+        }
+
+        if (deck === 'A') {
+          deckAStemsRef.current = nextStemsState;
+          setDeckAStems(nextStemsState);
+        } else {
+          deckBStemsRef.current = nextStemsState;
+          setDeckBStems(nextStemsState);
+        }
+
+        // Reuse the original track from crate if present, or synthesize a linked DjDeckTrack from the catalog record
+        const matchingOriginal =
+          stateRef.current.playlist.find(
+            (t) => t.id === entry.originalTrackId || buildTrackStemKey(t) === entry.cacheKey
+          ) || null;
+
+        const linkedTrack: DjDeckTrack = matchingOriginal
+          ? {
+              ...matchingOriginal,
+              stemCatalogId: entry.id,
+              stemCacheKey: entry.cacheKey,
+            }
+          : {
+              id: entry.originalTrackId,
+              title: entry.title,
+              artist: entry.artist,
+              durationSec: entry.durationSec,
+              source: 'local_file',
+              localFileName: entry.originalFileName || `${entry.artist} - ${entry.title}`,
+              genre: entry.genre,
+              bpm: entry.bpm,
+              stemCatalogId: entry.id,
+              stemCacheKey: entry.cacheKey,
+              addedAt: entry.createdAt,
+            };
+
+        loadTrackToDeck(deck, linkedTrack, { autoplay: true, startSec: 0 });
+        setFadeBanner({
+          type: 'success',
+          text: `Loaded ${modeBadge} from "${entry.title}" onto Deck ${deck}.`,
+        });
+      } finally {
+        setLoadingVaultKey(null);
+      }
+    },
+    [ensureWebAudioGraph, loadTrackToDeck]
+  );
+
+  const handleUpdateStemVaultMetadata = useCallback(
+    async (
+      id: string,
+      patch: Partial<Pick<SavedStemCatalogEntry, 'tags' | 'notes' | 'musicalKey' | 'bpm'>>
+    ) => {
+      await updateStemCatalogMetadata(id, patch);
+    },
+    []
+  );
+
+  const handleDeleteStemVaultEntry = useCallback(async (id: string) => {
+    await deleteStemCatalogEntry(id);
+    setFadeBanner({
+      type: 'info',
+      text: `Removed ${id} from Saved Stems Vault.`,
+    });
   }, []);
 
   // Initialize YouTube Player for Deck A when Deck A holds a YouTube track
@@ -2528,28 +2839,28 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           }
           break;
         case 'pad_1_airhorn':
-          if (value > 0) { soundEngine.play('airhorn'); onTriggerSound('airhorn'); }
+          if (value > 0) { soundEngine.playSfx('airhorn'); onTriggerSound('airhorn'); }
           break;
         case 'pad_2_scratch':
-          if (value > 0) { soundEngine.play('scratch'); onTriggerSound('scratch'); }
+          if (value > 0) { soundEngine.playSfx('scratch'); onTriggerSound('scratch'); }
           break;
         case 'pad_3_cheer':
-          if (value > 0) { soundEngine.play('cheer'); onTriggerSound('cheer'); }
+          if (value > 0) { soundEngine.playSfx('cheer'); onTriggerSound('cheer'); }
           break;
         case 'pad_4_buzzer':
-          if (value > 0) { soundEngine.play('buzzer'); onTriggerSound('buzzer'); }
+          if (value > 0) { soundEngine.playSfx('buzzer'); onTriggerSound('buzzer'); }
           break;
         case 'pad_5_ding':
-          if (value > 0) { soundEngine.play('ding'); onTriggerSound('ding'); }
+          if (value > 0) { soundEngine.playSfx('ding'); onTriggerSound('ding'); }
           break;
         case 'pad_6_drumroll':
-          if (value > 0) { soundEngine.play('drumroll'); onTriggerSound('drumroll'); }
+          if (value > 0) { soundEngine.playSfx('drumroll'); onTriggerSound('drumroll'); }
           break;
         case 'pad_7_fanfare':
-          if (value > 0) { soundEngine.play('fanfare'); onTriggerSound('fanfare'); }
+          if (value > 0) { soundEngine.playSfx('fanfare'); onTriggerSound('fanfare'); }
           break;
         case 'pad_8_clock':
-          if (value > 0) { soundEngine.play('clock'); onTriggerSound('clock'); }
+          if (value > 0) { soundEngine.playSfx('clock'); onTriggerSound('clock'); }
           break;
         case 'deck_a_eq_high':
           setDeckAEq((prev) => ({ ...prev, high: Math.round((value - 0.5) * 24) }));
@@ -4005,8 +4316,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           hasTrackLoaded={Boolean(track)}
           aiStemStatus={isA ? deckAAiStemStatus : deckBAiStemStatus}
           isAiStemsActive={isA ? deckAAiStemsActive : deckBAiStemsActive}
+          savedCatalogEntry={track ? stemCatalogByKey.get(buildTrackStemKey(track)) || null : null}
+          isSavingStems={savingStemsDeck === deck}
           onRunAiStemSplit={() => handleRunAiStemSplit(deck)}
           onCancelAiStemSplit={() => handleCancelAiStemSplit(deck)}
+          onSaveStemsToVault={() => handleSaveDeckStemsToVault(deck)}
+          onOpenStemVault={() => setCrateTab('stems_vault')}
           onLoadLocalForStems={() => {
             pendingStemUploadDeckRef.current = deck;
             fileInputRef.current?.click();
@@ -5060,7 +5375,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       {/* DJ CRATE: LOCAL LIBRARY, MULTI-PLATFORM URL IMPORTER & YOUTUBE MUSIC SEARCH */}
       <div className="rounded-2xl bg-neutral-900/90 border border-neutral-800 p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-neutral-950 border border-neutral-800">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-neutral-950 border border-neutral-800 overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={() => setCrateTab('queue')}
@@ -5070,6 +5385,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             >
               <ListMusic className="w-3.5 h-3.5" />
               <span>DJ Playlist Crate ({playlist.length.toLocaleString()})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCrateTab('stems_vault')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                crateTab === 'stems_vault' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Saved Stems Vault ({stemCatalogEntries.length})</span>
             </button>
             <button
               type="button"
@@ -5306,6 +5631,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           </div>
         )}
 
+        {/* TAB: SAVED STEMS VAULT (Searchable On-Device Catalog Linked to Original Tracks) */}
+        {crateTab === 'stems_vault' && (
+          <StemVaultPanel
+            entries={stemCatalogEntries}
+            loadingEntryKey={loadingVaultKey}
+            autoSaveAiSplits={autoSaveAiSplits}
+            onToggleAutoSave={setAutoSaveAiSplits}
+            onLoadStemPackToDeck={handleLoadStemPackToDeck}
+            onUpdateEntryMetadata={handleUpdateStemVaultMetadata}
+            onDeleteEntry={handleDeleteStemVaultEntry}
+            deckAActiveCacheKey={deckATrack ? buildTrackStemKey(deckATrack) : null}
+            deckBActiveCacheKey={deckBTrack ? buildTrackStemKey(deckBTrack) : null}
+          />
+        )}
+
         {/* TAB 3: DJ PLAYLIST QUEUE / CRATE LIST (Paginated & Instant-Searchable for 50,000+ Tracks) */}
         {crateTab === 'queue' && (
           <div className="space-y-3">
@@ -5401,6 +5741,20 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                             <span className={`px-1.5 py-0.2 rounded border text-[9px] font-bold shrink-0 ${getSourceAccent(track.source)}`}>
                               {getSourceLabel(track.source)}
                             </span>
+                            {(() => {
+                              const linkedStemPack = stemCatalogByKey.get(buildTrackStemKey(track));
+                              return linkedStemPack ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setCrateTab('stems_vault')}
+                                  className="px-1.5 py-0.5 rounded bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 font-mono text-[9px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                                  title={`Saved 5-Stem Pack ${linkedStemPack.id} linked to this track. Click to open Saved Stems Vault.`}
+                                >
+                                  <Layers className="w-2.5 h-2.5" />
+                                  <span>{linkedStemPack.id}</span>
+                                </button>
+                              ) : null;
+                            })()}
                             {isBookmarked && cueBookmark && (
                               <span className="text-[10px] font-mono text-amber-300 shrink-0 tabular-nums">
                                 Cue {formatClock(cueBookmark.positionSec)}

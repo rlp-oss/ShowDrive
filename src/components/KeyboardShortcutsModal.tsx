@@ -117,9 +117,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   // Execute test action
   const handleTestAction = (rule: KeyboardShortcutRule) => {
     if (rule.soundFxName) {
-      soundEngine.play(rule.soundFxName as any);
-    } else {
-      soundEngine.play('ding');
+      soundEngine.playSfx(rule.soundFxName as any);
     }
 
     if (onExecuteShortcutAction) {

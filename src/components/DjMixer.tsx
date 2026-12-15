@@ -331,20 +331,7 @@ export const DjMixer: React.FC<DjMixerProps> = ({
 
   // Sound FX Quick Trigger
   const triggerMixerEffect = (type: 'airhorn' | 'scratch' | 'cheer' | 'buzzer') => {
-    switch (type) {
-      case 'airhorn':
-        soundEngine.play('airhorn');
-        break;
-      case 'scratch':
-        soundEngine.play('scratch');
-        break;
-      case 'cheer':
-        soundEngine.play('cheer');
-        break;
-      case 'buzzer':
-        soundEngine.play('buzzer');
-        break;
-    }
+    soundEngine.playSfx(type);
   };
 
   return (

@@ -1285,7 +1285,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       // 1. Play outro stinger (applause/fanfare) if enabled
       if (librarySettings.transitionRules.playOutroStinger) {
         const soundKey = librarySettings.transitionRules.outroStingerSound === 'cheer' ? 'cheer' : 'fanfare';
-        soundEngine.play(soundKey);
+        soundEngine.playSfx(soundKey);
       }
 
       // 2. Auto-play Ambient Filler music to prevent dead air
@@ -1384,28 +1384,28 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         onStartTriviaQuestion();
         break;
       case 'pad_1_airhorn':
-        soundEngine.play('airhorn');
+        soundEngine.playSfx('airhorn');
         break;
       case 'pad_2_scratch':
-        soundEngine.play('vinyl_scratch');
+        soundEngine.playSfx('scratch');
         break;
       case 'pad_3_cheer':
-        soundEngine.play('cheer');
+        soundEngine.playSfx('cheer');
         break;
       case 'pad_4_buzzer':
-        soundEngine.play('buzzer');
+        soundEngine.playSfx('buzzer');
         break;
       case 'pad_5_ding':
-        soundEngine.play('ding');
+        soundEngine.playSfx('ding');
         break;
       case 'pad_6_drumroll':
-        soundEngine.play('drumroll');
+        soundEngine.playSfx('drumroll');
         break;
       case 'pad_7_fanfare':
-        soundEngine.play('fanfare');
+        soundEngine.playSfx('fanfare');
         break;
       case 'pad_8_clock':
-        soundEngine.play('applause');
+        soundEngine.playSfx('clock');
         break;
       case 'emergency_fade_dj':
         if (value > 0) {
@@ -1908,7 +1908,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           <StreamDeckPowerhouse
             roomState={roomState}
             currentUser={currentUser}
-            onTriggerSound={(s) => soundEngine.play(s)}
+            onTriggerSound={(s) => soundEngine.playSfx(s)}
             onTriggerCustomFx={onTriggerCustomFx}
             onSetMicTalkover={(active) => onSetMicTalkover && onSetMicTalkover(active)}
             onPlayPauseKaraoke={() => masterDeckRef.current?.togglePlayPause()}

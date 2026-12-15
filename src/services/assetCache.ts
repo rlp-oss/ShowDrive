@@ -85,14 +85,14 @@ export const STATIC_TRIVIA_ERAS_META: TriviaEraMeta[] = [
 ];
 
 export const DEFAULT_SOUND_PAD_METADATA: SoundPadAssignment[] = [
-  { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: 0 },
-  { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: 0 },
-  { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: 0 },
-  { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: 0 },
-  { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: 0 },
-  { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: 0 },
-  { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: 0 },
-  { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: 0 },
+  { id: 'pad_1', label: 'Hype Airhorn', icon: '📯', color: 'from-amber-500 to-orange-600', description: 'Triple-Blast Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: 0 },
+  { id: 'pad_2', label: 'Record Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Needle Friction', soundType: 'synth', synthSoundId: 'scratch', assignedAt: 0 },
+  { id: 'pad_3', label: 'Crowd Applause', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Clap Transients & Wash', soundType: 'synth', synthSoundId: 'cheer', assignedAt: 0 },
+  { id: 'pad_4', label: 'Wrong Buzzer', icon: '🚨', color: 'from-red-600 to-rose-700', description: 'Game Show Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: 0 },
+  { id: 'pad_5', label: 'Correct Ding', icon: '🔔', color: 'from-cyan-500 to-blue-600', description: 'Trivia Chime', soundType: 'synth', synthSoundId: 'ding', assignedAt: 0 },
+  { id: 'pad_6', label: 'Drumroll Suspense', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Snare Roll & Crash', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: 0 },
+  { id: 'pad_7', label: 'Winner Fanfare', icon: '🎺', color: 'from-yellow-400 to-amber-600', description: 'Brass Harmony Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: 0 },
+  { id: 'pad_8', label: 'Countdown Clock', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: '4 Ticks & Final Chime', soundType: 'synth', synthSoundId: 'clock', assignedAt: 0 },
 ];
 
 const FREQUENT_UI_ICONS: Array<Omit<CachedUiIconEntry, 'version' | 'cachedAt' | 'ttlMs'>> = [

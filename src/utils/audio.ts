@@ -9,286 +9,85 @@ import {
   subscribeToNormalizationPrefs,
 } from './volumeNormalizationEngine';
 
-class SoundEngine {
-  private ctx: AudioContext | null = null;
-  private isMuted: boolean = true;
-  private volume: number = 0;
+import { sfx, SFX_PAD, ShowDriveSFX } from './showdriveSfx';
 
-  private getContext(): AudioContext | null {
-    return null;
+export { sfx, SFX_PAD, ShowDriveSFX };
+
+class SoundEngine {
+  private wheelTickCtx: AudioContext | null = null;
+
+  public unlock() {
+    sfx.unlock();
   }
 
-  public setMuted(_muted: boolean) {
-    // UI button confirmations and synthesized Sound FX are disabled for live venue silence
-    this.isMuted = true;
+  public setMuted(muted: boolean) {
+    sfx.setMuted(muted);
   }
 
   public getMuted(): boolean {
-    return true;
+    return sfx.getMuted();
   }
 
   public setVolume(vol: number) {
-    this.volume = Math.max(0, Math.min(1, vol));
+    sfx.setVolume(vol);
   }
 
   public getVolume(): number {
-    return this.volume;
+    return sfx.getVolume();
   }
 
-  public playCustomAudio(_audioUrl: string): HTMLAudioElement | null {
-    // Disabled until pro-quality Sound FX sample system is implemented
-    return null;
+  public playCustomAudio(audioUrl: string): HTMLAudioElement | null {
+    if (sfx.getMuted() || !audioUrl || typeof Audio === 'undefined') {
+      return null;
+    }
+    try {
+      const audio = new Audio(audioUrl);
+      const roomScalar = computeUniversalRoomScalar(loadNormalizationPrefs(), 'local').linear;
+      audio.volume = Math.max(0, Math.min(1, sfx.getVolume() * roomScalar));
+      audio.play().catch(() => {});
+      return audio;
+    } catch {
+      return null;
+    }
   }
 
+  /**
+   * Intentional Live SFX playback (Soundboard Pads, Game Show Drops, MIDI / StreamDeck Pads, Room Broadcasts).
+   * Synthesized in real time via ShowDriveSFX with a master PA dynamics compressor/limiter.
+   */
+  public playSfx(name: string, customAudioUrl?: string) {
+    if (sfx.getMuted()) return;
+    if (customAudioUrl) {
+      this.playCustomAudio(customAudioUrl);
+      return;
+    }
+    sfx.playByName(name);
+  }
+
+  /**
+   * Legacy UI click confirmation hook — kept silent by design so routine menu clicks
+   * never bleed accidental beeps over venue PA speakers. Use playSfx() for real SFX drops.
+   */
   public play(_name: string, _customAudioUrl?: string) {
-    // Silent by design: button clicks and UI actions must never fire audible cues over venue PA speakers
     return;
-  }
-
-  // Classic DJ Reggaeton Air Horn (staccato triple burst of layered detuned saw waves)
-  private playAirHorn(ctx: AudioContext) {
-    const freqs = [466.16, 523.25, 587.33, 700.0]; // Bb4, C5, D5 blend
-    const bursts = [0, 0.16, 0.32, 0.52]; // rhythm of the horns
-    const burstLengths = [0.12, 0.12, 0.12, 0.45];
-
-    bursts.forEach((burstTime, idx) => {
-      const duration = burstLengths[idx];
-      const startTime = ctx.currentTime + burstTime;
-
-      freqs.forEach((baseFreq) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(baseFreq, startTime);
-        // Slight pitch drop characteristic of horn pressure
-        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.96, startTime + duration);
-
-        gain.gain.setValueAtTime(0, startTime);
-        gain.gain.linearRampToValueAtTime(0.22 * this.volume, startTime + 0.02);
-        gain.gain.setValueAtTime(0.22 * this.volume, startTime + duration - 0.02);
-        gain.gain.linearRampToValueAtTime(0.0001, startTime + duration);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.start(startTime);
-        osc.stop(startTime + duration + 0.05);
-      });
-    });
-  }
-
-  // DJ Vinyl Scratch Sweep
-  private playVinylScratch(ctx: AudioContext) {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-
-    osc.type = 'triangle';
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1200, now);
-    filter.Q.setValueAtTime(4, now);
-
-    // Scratch back and forth
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(980, now + 0.08);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.16);
-    osc.frequency.exponentialRampToValueAtTime(840, now + 0.24);
-    osc.frequency.exponentialRampToValueAtTime(60, now + 0.32);
-
-    gain.gain.setValueAtTime(0.01, now);
-    gain.gain.linearRampToValueAtTime(0.35 * this.volume, now + 0.05);
-    gain.gain.linearRampToValueAtTime(0.25 * this.volume, now + 0.22);
-    gain.gain.linearRampToValueAtTime(0.001, now + 0.35);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(now);
-    osc.stop(now + 0.38);
-  }
-
-  // Bright Correct Answer Ding / Chime
-  private playDing(ctx: AudioContext) {
-    const now = ctx.currentTime;
-    const notes = [1046.5, 1318.51, 1567.98]; // C6, E6, G6
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const startTime = now + i * 0.06;
-
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, startTime);
-
-      gain.gain.setValueAtTime(0, startTime);
-      gain.gain.linearRampToValueAtTime(0.28 * this.volume, startTime + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.6);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(startTime);
-      osc.stop(startTime + 0.65);
-    });
-  }
-
-  // Dissonant Wrong Answer Buzzer
-  private playBuzzer(ctx: AudioContext) {
-    const now = ctx.currentTime;
-    const freqs = [150, 158]; // slight tritone beat
-
-    freqs.forEach((freq) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-
-      gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(0.3 * this.volume, now + 0.03);
-      gain.gain.setValueAtTime(0.3 * this.volume, now + 0.28);
-      gain.gain.linearRampToValueAtTime(0.0001, now + 0.38);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(now);
-      osc.stop(now + 0.4);
-    });
-  }
-
-  // Crowd Roar / Applause Swell using filtered noise
-  private playCrowdCheer(ctx: AudioContext) {
-    const bufferSize = ctx.sampleRate * 2.5;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const output = buffer.getChannelData(0);
-
-    for (let i = 0; i < bufferSize; i++) {
-      output[i] = Math.random() * 2 - 1;
-    }
-
-    const whiteNoise = ctx.createBufferSource();
-    whiteNoise.buffer = buffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1000, ctx.currentTime);
-    filter.Q.setValueAtTime(1.2, ctx.currentTime);
-
-    const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.38 * this.volume, now + 0.5);
-    gain.gain.setValueAtTime(0.35 * this.volume, now + 1.2);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
-
-    whiteNoise.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-
-    whiteNoise.start(now);
-    whiteNoise.stop(now + 2.5);
-  }
-
-  // Drumroll to build intense game tension
-  private playDrumroll(ctx: AudioContext) {
-    const now = ctx.currentTime;
-    const duration = 1.6;
-    const steps = 30;
-
-    for (let i = 0; i < steps; i++) {
-      const stepTime = now + (i / steps) * duration;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(130 + Math.random() * 30, stepTime);
-
-      const amp = (0.05 + (i / steps) * 0.25) * this.volume;
-      gain.gain.setValueAtTime(amp, stepTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, stepTime + 0.06);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(stepTime);
-      osc.stop(stepTime + 0.07);
-    }
-
-    // Final crash accent at end
-    const crashTime = now + duration;
-    const crashOsc = ctx.createOscillator();
-    const crashGain = ctx.createGain();
-    crashOsc.type = 'sine';
-    crashOsc.frequency.setValueAtTime(350, crashTime);
-    crashGain.gain.setValueAtTime(0.35 * this.volume, crashTime);
-    crashGain.gain.exponentialRampToValueAtTime(0.0001, crashTime + 0.7);
-
-    crashOsc.connect(crashGain);
-    crashGain.connect(ctx.destination);
-    crashOsc.start(crashTime);
-    crashOsc.stop(crashTime + 0.75);
-  }
-
-  // Victory Fanfare Chord
-  private playFanfare(ctx: AudioContext) {
-    const now = ctx.currentTime;
-    const notes = [
-      { f: 523.25, t: 0.0, d: 0.14 }, // C5
-      { f: 523.25, t: 0.16, d: 0.14 }, // C5
-      { f: 523.25, t: 0.32, d: 0.14 }, // C5
-      { f: 659.25, t: 0.48, d: 0.22 }, // E5
-      { f: 783.99, t: 0.72, d: 0.22 }, // G5
-      { f: 1046.5, t: 0.98, d: 0.75 }, // C6
-    ];
-
-    notes.forEach(({ f, t, d }) => {
-      const startTime = now + t;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, startTime);
-
-      gain.gain.setValueAtTime(0, startTime);
-      gain.gain.linearRampToValueAtTime(0.24 * this.volume, startTime + 0.02);
-      gain.gain.setValueAtTime(0.24 * this.volume, startTime + d - 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + d);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(startTime);
-      osc.stop(startTime + d + 0.05);
-    });
-  }
-
-  // High-tension Countdown Clock Tick
-  private playTick(ctx: AudioContext) {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, now);
-    osc.frequency.exponentialRampToValueAtTime(440, now + 0.04);
-
-    gain.gain.setValueAtTime(0.25 * this.volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(now);
-    osc.stop(now + 0.06);
   }
 
   // Realistic Wheel Peg Flapper Mechanical Click
   public playWheelTick(ctx?: AudioContext) {
-    const audioCtx = ctx || this.getContext();
-    if (!audioCtx || this.isMuted) return;
+    if (sfx.getMuted() || typeof window === 'undefined') return;
+
+    let audioCtx = ctx || this.wheelTickCtx;
+    if (!audioCtx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      this.wheelTickCtx = new AudioCtx();
+      audioCtx = this.wheelTickCtx;
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
 
     try {
       const now = audioCtx.currentTime;
@@ -300,7 +99,7 @@ class SoundEngine {
       osc.frequency.setValueAtTime(1100 + Math.random() * 200, now);
       osc.frequency.exponentialRampToValueAtTime(240, now + 0.025);
 
-      gain.gain.setValueAtTime(0.3 * this.volume, now);
+      gain.gain.setValueAtTime(0.25 * sfx.getVolume(), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
 
       osc.connect(gain);

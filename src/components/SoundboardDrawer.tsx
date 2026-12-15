@@ -40,7 +40,7 @@ export const SoundboardDrawer: React.FC<SoundboardDrawerProps> = ({
         payload: { padId: pad.id, audioUrl: pad.audioUrl, label: pad.label },
       });
     } else if (pad.synthSoundId) {
-      soundEngine.play(pad.synthSoundId);
+      soundEngine.playSfx(pad.synthSoundId);
       socketClient.send({
         type: 'TRIGGER_SOUND',
         payload: { sound: pad.synthSoundId as SoundEffectTrigger['name'] },
@@ -96,7 +96,6 @@ export const SoundboardDrawer: React.FC<SoundboardDrawerProps> = ({
         payload: {},
       });
     }
-    soundEngine.play('ding');
   };
 
   return (

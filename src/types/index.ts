@@ -359,6 +359,8 @@ export interface DjDeckTrack {
   genre?: string;
   bpm?: number;
   videoOffsetSec?: number;
+  stemCatalogId?: string;
+  stemCacheKey?: string;
   addedAt: number;
 }
 

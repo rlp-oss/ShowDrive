@@ -425,7 +425,7 @@ class AmbientAudioService {
         if (!stingerFired && this.crossfadeProgress >= 0.3) {
           stingerFired = true;
           if (config.playOutroStinger) {
-            soundEngine.play(config.stingerSound || 'cheer');
+            soundEngine.playSfx(config.stingerSound || 'cheer');
           }
         }
       }

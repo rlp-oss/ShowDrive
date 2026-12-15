@@ -164,7 +164,7 @@ class SocketClient {
               fn(data.payload.emoji, data.payload.sender)
             );
           } else if (data.type === 'OFFLINE_LOCAL_SOUND' && data.payload) {
-            soundEngine.play(data.payload.sound);
+            soundEngine.playSfx(data.payload.sound);
             this.soundListeners.forEach((fn) => fn(data.payload.sound));
           }
         };
@@ -477,16 +477,16 @@ class SocketClient {
         this.acceptRemoteRoomState(msg.payload);
         break;
       case 'TRIGGER_SOUND':
-        soundEngine.play(msg.payload.sound);
+        soundEngine.playSfx(msg.payload.sound);
         this.soundListeners.forEach((fn) => fn(msg.payload.sound));
         break;
       case 'TRIGGER_SOUND_PAD':
         if (msg.payload.audioUrl) {
           soundEngine.playCustomAudio(msg.payload.audioUrl);
         } else if (msg.payload.synthSoundId) {
-          soundEngine.play(msg.payload.synthSoundId);
+          soundEngine.playSfx(msg.payload.synthSoundId);
         } else if (msg.payload.sound) {
-          soundEngine.play(msg.payload.sound);
+          soundEngine.playSfx(msg.payload.sound);
         }
         break;
       case 'VIRTUAL_HOST_SPEAK':
@@ -556,7 +556,7 @@ class SocketClient {
 
       // 2. Local instant feedback for sounds & reactions even when offline
       if (cleanedMsg.type === 'TRIGGER_SOUND') {
-        soundEngine.play(cleanedMsg.payload.sound);
+        soundEngine.playSfx(cleanedMsg.payload.sound);
         this.soundListeners.forEach((fn) => fn(cleanedMsg.payload.sound));
         try {
           this.localSyncChannel?.postMessage({

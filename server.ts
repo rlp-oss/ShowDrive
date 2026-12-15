@@ -50,6 +50,11 @@ import {
   generateFactCheckedGameShowQuestions,
   type GameShowDifficulty,
 } from './src/server/gameShowEngine.js';
+import {
+  SHOWDRIVE_EMAILS,
+  sendShowDriveEmail,
+  resolveInboundMailboxForTopic,
+} from './src/server/emailService.js';
 
 import {
   RoomState,
@@ -693,14 +698,14 @@ const initialRoomState: RoomState = {
     },
   },
   soundPads: [
-    { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
-    { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
-    { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
-    { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
-    { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
-    { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
-    { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
-    { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
+    { id: 'pad_1', label: 'Hype Airhorn', icon: '📯', color: 'from-amber-500 to-orange-600', description: 'Triple-Blast Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
+    { id: 'pad_2', label: 'Record Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Needle Friction', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
+    { id: 'pad_3', label: 'Crowd Applause', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Clap Transients & Wash', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
+    { id: 'pad_4', label: 'Wrong Buzzer', icon: '🚨', color: 'from-red-600 to-rose-700', description: 'Game Show Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
+    { id: 'pad_5', label: 'Correct Ding', icon: '🔔', color: 'from-cyan-500 to-blue-600', description: 'Trivia Chime', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
+    { id: 'pad_6', label: 'Drumroll Suspense', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Snare Roll & Crash', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
+    { id: 'pad_7', label: 'Winner Fanfare', icon: '🎺', color: 'from-yellow-400 to-amber-600', description: 'Brass Harmony Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
+    { id: 'pad_8', label: 'Countdown Clock', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: '4 Ticks & Final Chime', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
   ],
   wheelGameState: {
     status: 'idle',
@@ -5819,14 +5824,14 @@ app.post('/api/soundpads/assign', requireHostMutationAuth, (req: Request, res: R
 
 app.post('/api/soundpads/reset', requireHostMutationAuth, (_req: Request, res: Response) => {
   currentRoomState.soundPads = [
-    { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
-    { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
-    { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
-    { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
-    { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
-    { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
-    { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
-    { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
+    { id: 'pad_1', label: 'Hype Airhorn', icon: '📯', color: 'from-amber-500 to-orange-600', description: 'Triple-Blast Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
+    { id: 'pad_2', label: 'Record Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Needle Friction', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
+    { id: 'pad_3', label: 'Crowd Applause', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Clap Transients & Wash', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
+    { id: 'pad_4', label: 'Wrong Buzzer', icon: '🚨', color: 'from-red-600 to-rose-700', description: 'Game Show Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
+    { id: 'pad_5', label: 'Correct Ding', icon: '🔔', color: 'from-cyan-500 to-blue-600', description: 'Trivia Chime', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
+    { id: 'pad_6', label: 'Drumroll Suspense', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Snare Roll & Crash', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
+    { id: 'pad_7', label: 'Winner Fanfare', icon: '🎺', color: 'from-yellow-400 to-amber-600', description: 'Brass Harmony Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
+    { id: 'pad_8', label: 'Countdown Clock', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: '4 Ticks & Final Chime', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
   ];
   broadcastRoomState();
   res.json({ success: true, soundPads: currentRoomState.soundPads });
@@ -6817,13 +6822,19 @@ app.get('/api/singers/export', (_req: Request, res: Response) => {
 });
 
 // --- STRIPE & HOST SUBSCRIPTION SYSTEM (SERVER-AUTHORITATIVE) ---
-const STRIPE_RECIPIENT_EMAIL = 'contact@showdrive.ca';
-const COMPLIANCE_CONTACT_EMAIL = 'privacy@showdrive.ca';
+const STRIPE_RECIPIENT_EMAIL = SHOWDRIVE_EMAILS.sales;
+const SALES_CONTACT_EMAIL = SHOWDRIVE_EMAILS.sales;
+const COMPLIANCE_CONTACT_EMAIL = SHOWDRIVE_EMAILS.privacy;
+const SUPPORT_CONTACT_EMAIL = SHOWDRIVE_EMAILS.contact;
+const ADMIN_NOTIFICATION_EMAIL = SHOWDRIVE_EMAILS.admin;
 const COMPLIANCE_HOME_WEBSITE = 'https://showdrive.ca';
-const MASTER_ADMIN_EMAIL = 'codygermain032@gmail.com';
+const MASTER_ADMIN_EMAILS = new Set([
+  'codygermain032@gmail.com',
+  SHOWDRIVE_EMAILS.admin,
+]);
 
 function isMasterAdminEmail(email?: string | null): boolean {
-  return typeof email === 'string' && email.trim().toLowerCase() === MASTER_ADMIN_EMAIL;
+  return typeof email === 'string' && MASTER_ADMIN_EMAILS.has(email.trim().toLowerCase());
 }
 
 function buildMasterAdminSubscription(email: string): HostSubscriptionStatus {
@@ -6879,26 +6890,40 @@ function savePersistedSubscriptions(): void {
   }
 }
 
-// Privacy Contact Form submission (keeps privacy officer email private on server)
-app.post('/api/privacy/contact', (req: Request, res: Response): void => {
+// Privacy & General Contact Form submission (routes internally to privacy/sales/contact/admin mailboxes without exposing addresses)
+app.post('/api/privacy/contact', async (req: Request, res: Response): Promise<void> => {
   const { name = '', email = '', topic = 'Privacy Inquiry', message = '' } = req.body || {};
   const cleanMsg = String(message || '').trim().slice(0, 2000);
   const cleanEmail = String(email || '').trim().slice(0, 160);
+  const cleanName = String(name || 'User').trim().slice(0, 80);
+  const cleanTopic = String(topic || 'Privacy Inquiry').trim().slice(0, 100);
   if (!cleanMsg) {
     res.status(400).json({ error: 'Please enter a message before sending.' });
     return;
   }
-  console.log('[Privacy Contact] Received inquiry for Privacy Officer:', {
-    to: COMPLIANCE_CONTACT_EMAIL,
-    fromName: String(name || 'User').trim().slice(0, 80),
-    fromEmail: cleanEmail || 'not-provided',
-    topic: String(topic || 'Privacy Inquiry').trim().slice(0, 100),
-    messageLength: cleanMsg.length,
-    receivedAt: new Date().toISOString(),
+
+  const targetRole = resolveInboundMailboxForTopic(cleanTopic);
+  const targetAddress = SHOWDRIVE_EMAILS[targetRole];
+  const ccList = targetAddress !== ADMIN_NOTIFICATION_EMAIL ? [ADMIN_NOTIFICATION_EMAIL] : undefined;
+
+  await sendShowDriveEmail({
+    fromRole: targetRole,
+    to: targetAddress,
+    cc: ccList,
+    replyTo: cleanEmail || SUPPORT_CONTACT_EMAIL,
+    subject: `[ShowDrive · ${cleanTopic}] Message from ${cleanName}`,
+    text: [
+      `Topic: ${cleanTopic}`,
+      `From: ${cleanName} <${cleanEmail || 'not-provided'}>`,
+      `Received: ${new Date().toISOString()}`,
+      '',
+      cleanMsg,
+    ].join('\n'),
   });
+
   res.json({
     success: true,
-    message: 'Your message has been delivered to the Privacy Officer.',
+    message: 'Your message has been delivered to the ShowDrive team.',
   });
 });
 
@@ -7762,12 +7787,18 @@ app.delete('/api/privacy/account', async (req: Request, res: Response): Promise<
     await deleteUserFromPg(authUser.id);
     savePersistedUsers();
 
-    console.log(`[Privacy Erasure] Permanently deleted account ${authUser.id} per PIPEDA/Law 25 request.`);
+    void sendShowDriveEmail({
+      fromRole: 'privacy',
+      to: COMPLIANCE_CONTACT_EMAIL,
+      cc: [ADMIN_NOTIFICATION_EMAIL],
+      subject: `[ShowDrive PIPEDA Erasure] Account Deleted (${authUser.id})`,
+      text: `Account ${authUser.id} (${authUser.email || 'unknown'}) completed permanent PIPEDA / Law 25 deletion at ${new Date().toISOString()}.`,
+    });
 
     res.json({
       success: true,
       deletedUserId: authUser.id,
-      message: `Your ShowDrive account and stored personal data have been permanently deleted. For any billing archive inquiries required under Canadian tax law, contact ${COMPLIANCE_CONTACT_EMAIL}.`,
+      message: 'Your ShowDrive account and stored personal data have been permanently deleted.',
     });
   } catch (err) {
     console.error('[Privacy Delete Account] Error:', err);
@@ -7949,13 +7980,22 @@ app.post('/api/subscriptions/unsubscribe', async (req: Request, res: Response): 
     hostSubscriptionsDb.set(authUser.id, updatedSub);
     await upsertSubscriptionToPg(authUser.id, updatedSub);
 
-    console.log(`[SUBSCRIPTION EXIT REVIEW] Unsubscribe processed for ${authUser.email} (notifying ${COMPLIANCE_CONTACT_EMAIL}):`, {
-      id: reviewId,
-      tier: activeTier,
-      stripeCancelled,
-      keepAccessUntilPeriodEnd,
-      reasons: reviewRecord.reasons,
-      date: new Date().toISOString(),
+    void sendShowDriveEmail({
+      fromRole: 'sales',
+      to: SALES_CONTACT_EMAIL,
+      cc: [ADMIN_NOTIFICATION_EMAIL],
+      replyTo: authUser.email || SUPPORT_CONTACT_EMAIL,
+      subject: `[ShowDrive Exit Feedback] Subscription Unsubscribe (${activeTier})`,
+      text: [
+        `Review ID: ${reviewId}`,
+        `Host Email: ${authUser.email}`,
+        `Tier: ${activeTier}`,
+        `Stripe Cancelled: ${stripeCancelled ? 'Yes' : 'No'}`,
+        `Keep Access Until Period End: ${keepAccessUntilPeriodEnd ? 'Yes' : 'No'}`,
+        `Reasons: ${reviewRecord.reasons.join('; ')}`,
+        `Feedback: ${reviewRecord.feedback || '(none)'}`,
+        `Date: ${new Date().toISOString()}`,
+      ].join('\n'),
     });
 
     const periodEndText = keepAccessUntilPeriodEnd
@@ -7968,8 +8008,7 @@ app.post('/api/subscriptions/unsubscribe', async (req: Request, res: Response): 
       stripeCancelled,
       cancelAtPeriodEnd: keepAccessUntilPeriodEnd,
       stripeWarning,
-      recipientEmail: COMPLIANCE_CONTACT_EMAIL,
-      message: `Unsubscribe confirmed.${periodEndText} Exit feedback has been logged to ${COMPLIANCE_CONTACT_EMAIL}.`,
+      message: `Unsubscribe confirmed.${periodEndText} Your exit feedback has been received by our billing team.`,
       subscription: updatedSub,
     });
   } catch (err: unknown) {
@@ -8321,11 +8360,22 @@ app.post('/api/subscriptions/refund-request', async (req: Request, res: Response
       await upsertSubscriptionToPg(authUser.id, updatedSub);
     }
 
-    console.log(`[REFUND REQUEST] ${ticketId} (${record.status}) for ${authUser.email} -> ${COMPLIANCE_CONTACT_EMAIL}:`, {
-      reasonType,
-      faultClassification: record.faultClassification,
-      stripeRefundId: record.stripeRefundId,
-      amountCents: record.amountCents,
+    void sendShowDriveEmail({
+      fromRole: 'sales',
+      to: SALES_CONTACT_EMAIL,
+      cc: [ADMIN_NOTIFICATION_EMAIL],
+      replyTo: authUser.email || SUPPORT_CONTACT_EMAIL,
+      subject: `[ShowDrive Refund · ${ticketId}] ${record.status} (${authUser.email})`,
+      text: [
+        `Ticket ID: ${ticketId}`,
+        `Status: ${record.status}`,
+        `Host Email: ${authUser.email}`,
+        `Reason Type: ${reasonType}`,
+        `Fault Classification: ${record.faultClassification}`,
+        `Stripe Refund ID: ${record.stripeRefundId || 'N/A'}`,
+        `Amount (cents): ${record.amountCents ?? 'N/A'}`,
+        `Date: ${new Date().toISOString()}`,
+      ].join('\n'),
     });
 
     const formattedAmount =
@@ -8693,16 +8743,19 @@ app.post('/api/subscriptions/winback/trigger', (req: Request, res: Response) => 
 
     const emailContent = generatePersonalizedWinBackContent(targetStage, targetEmail, targetCampaign.reasons, targetCampaign.feedback || '');
 
-    console.log(`[WIN-BACK SEQUENCE DISPATCH] Touch ${targetStage} triggered for ${targetEmail} (CC: ${COMPLIANCE_CONTACT_EMAIL}):`, {
+    void sendShowDriveEmail({
+      fromRole: 'sales',
+      to: targetEmail,
+      bcc: [ADMIN_NOTIFICATION_EMAIL],
+      replyTo: SUPPORT_CONTACT_EMAIL,
       subject: emailContent.subject,
-      reasons: targetCampaign.reasons,
-      discount: '3 months @ $24.99/mo',
-      date: new Date().toISOString(),
+      text: emailContent.bodySnippet,
+      html: emailContent.fullBodyHtml,
     });
 
     res.json({
       success: true,
-      message: `Touch ${targetStage} personalized win-back email dispatched to ${targetEmail} and logged to ${COMPLIANCE_CONTACT_EMAIL}.`,
+      message: `Touch ${targetStage} personalized win-back email dispatched to ${targetEmail}.`,
       campaign: targetCampaign,
       emailPreview: emailContent,
     });
@@ -8878,11 +8931,20 @@ app.post('/api/referrals/invite', (req: Request, res: Response): void => {
 
     referralsDb.set(referralId, newRecord);
 
-    console.log(`[REFERRAL INVITATION DISPATCH] Referral invitation sent to ${cleanReferredEmail} from ${cleanReferrerEmail} (CC: ${COMPLIANCE_CONTACT_EMAIL}):`, {
-      referralId,
-      referralCode: newRecord.referralCode,
-      rewardRule: '1 Free Month awarded after email verification + subscription activation',
-      date: new Date().toISOString(),
+    void sendShowDriveEmail({
+      fromRole: 'sales',
+      to: cleanReferredEmail,
+      bcc: [ADMIN_NOTIFICATION_EMAIL],
+      replyTo: SUPPORT_CONTACT_EMAIL,
+      subject: `${cleanReferrerEmail} invited you to ShowDrive Live`,
+      text: [
+        `Hi ${newRecord.referredName || 'there'},`,
+        '',
+        `${cleanReferrerEmail} invited you to try ShowDrive Live (Karaoke, Dual-Deck DJ & Live Crowd Games).`,
+        `Use referral code: ${newRecord.referralCode}`,
+        customMessage ? `\nNote from host: "${customMessage}"` : '',
+        `\nSign up at ${COMPLIANCE_HOME_WEBSITE}`,
+      ].join('\n'),
     });
 
     res.json({
@@ -10032,14 +10094,14 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
 
     case 'RESET_SOUND_PADS': {
       currentRoomState.soundPads = [
-        { id: 'pad_1', label: 'Air Horn', icon: '🎺', color: 'from-amber-500 to-orange-600', description: 'DJ Reggaeton Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
-        { id: 'pad_2', label: 'Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Rewind', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
-        { id: 'pad_3', label: 'Crowd Roar', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Applause Swell', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
-        { id: 'pad_4', label: 'Wrong Buzz', icon: '❌', color: 'from-red-600 to-rose-700', description: 'Game Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
-        { id: 'pad_5', label: 'Correct Ding', icon: '✨', color: 'from-cyan-500 to-blue-600', description: 'Trivia Point', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
-        { id: 'pad_6', label: 'Drumroll', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Suspense Build', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
-        { id: 'pad_7', label: 'Fanfare', icon: '🏆', color: 'from-yellow-400 to-amber-600', description: 'Winner Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
-        { id: 'pad_8', label: 'Urgent Tick', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: 'Countdown Beat', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
+        { id: 'pad_1', label: 'Hype Airhorn', icon: '📯', color: 'from-amber-500 to-orange-600', description: 'Triple-Blast Drop', soundType: 'synth', synthSoundId: 'airhorn', assignedAt: Date.now() },
+        { id: 'pad_2', label: 'Record Scratch', icon: '💿', color: 'from-fuchsia-600 to-pink-600', description: 'Vinyl Needle Friction', soundType: 'synth', synthSoundId: 'scratch', assignedAt: Date.now() },
+        { id: 'pad_3', label: 'Crowd Applause', icon: '👏', color: 'from-emerald-500 to-teal-600', description: 'Clap Transients & Wash', soundType: 'synth', synthSoundId: 'cheer', assignedAt: Date.now() },
+        { id: 'pad_4', label: 'Wrong Buzzer', icon: '🚨', color: 'from-red-600 to-rose-700', description: 'Game Show Buzzer', soundType: 'synth', synthSoundId: 'buzzer', assignedAt: Date.now() },
+        { id: 'pad_5', label: 'Correct Ding', icon: '🔔', color: 'from-cyan-500 to-blue-600', description: 'Trivia Chime', soundType: 'synth', synthSoundId: 'ding', assignedAt: Date.now() },
+        { id: 'pad_6', label: 'Drumroll Suspense', icon: '🥁', color: 'from-purple-600 to-indigo-600', description: 'Snare Roll & Crash', soundType: 'synth', synthSoundId: 'drumroll', assignedAt: Date.now() },
+        { id: 'pad_7', label: 'Winner Fanfare', icon: '🎺', color: 'from-yellow-400 to-amber-600', description: 'Brass Harmony Anthem', soundType: 'synth', synthSoundId: 'fanfare', assignedAt: Date.now() },
+        { id: 'pad_8', label: 'Countdown Clock', icon: '⏱️', color: 'from-violet-600 to-purple-800', description: '4 Ticks & Final Chime', soundType: 'synth', synthSoundId: 'clock', assignedAt: Date.now() },
       ];
       broadcastRoomState();
       break;

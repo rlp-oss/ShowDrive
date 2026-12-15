@@ -71,7 +71,7 @@ export function getCachedAiStems(cacheKey: string): SeparatedAiStemBuffers | nul
   return hit;
 }
 
-function putCachedAiStems(entry: SeparatedAiStemBuffers) {
+export function primeCachedAiStems(entry: SeparatedAiStemBuffers) {
   if (stemBufferCache.has(entry.cacheKey)) {
     stemBufferCache.delete(entry.cacheKey);
   }
@@ -81,6 +81,10 @@ function putCachedAiStems(entry: SeparatedAiStemBuffers) {
     if (oldestKey) stemBufferCache.delete(oldestKey);
     else break;
   }
+}
+
+function putCachedAiStems(entry: SeparatedAiStemBuffers) {
+  primeCachedAiStems(entry);
 }
 
 /**

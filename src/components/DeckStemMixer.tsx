@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   X,
   Loader2,
+  BookmarkCheck,
+  HardDriveDownload,
 } from 'lucide-react';
 import {
   DeckStemsState,
@@ -33,6 +35,7 @@ import {
   toggleMuteStem,
 } from '../utils/stemSeparationEngine';
 import { AiStemProgressState } from '../utils/aiStemSeparator';
+import { SavedStemCatalogEntry } from '../utils/stemCatalogDb';
 
 interface DeckStemMixerProps {
   deck: 'A' | 'B';
@@ -42,8 +45,12 @@ interface DeckStemMixerProps {
   hasTrackLoaded: boolean;
   aiStemStatus?: AiStemProgressState;
   isAiStemsActive?: boolean;
+  savedCatalogEntry?: SavedStemCatalogEntry | null;
+  isSavingStems?: boolean;
   onRunAiStemSplit?: () => void;
   onCancelAiStemSplit?: () => void;
+  onSaveStemsToVault?: () => void;
+  onOpenStemVault?: () => void;
   onLoadLocalForStems: () => void;
   onCloneToOppositeDeck: () => void;
 }
@@ -64,8 +71,12 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
   hasTrackLoaded,
   aiStemStatus,
   isAiStemsActive = false,
+  savedCatalogEntry = null,
+  isSavingStems = false,
   onRunAiStemSplit,
   onCancelAiStemSplit,
+  onSaveStemsToVault,
+  onOpenStemVault,
   onLoadLocalForStems,
   onCloneToOppositeDeck,
 }) => {
@@ -152,6 +163,36 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
               <CheckCircle2 className="w-3 h-3 text-emerald-400" />
               <span>HTDemucs {aiStemStatus?.backend ? aiStemStatus.backend.toUpperCase() : 'AI'}</span>
             </span>
+          )}
+
+          {/* Save Separated Stems to Local Stem Vault / Show Cataloged Pack ID */}
+          {isLocalWebAudioTrack && isAiStemsActive && savedCatalogEntry && onOpenStemVault && (
+            <button
+              type="button"
+              onClick={onOpenStemVault}
+              className="px-2 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/45 text-[10px] font-mono font-bold text-emerald-300 flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
+              title={`Saved in Stem Vault as ${savedCatalogEntry.id}. Click to open Saved Stems Vault.`}
+            >
+              <BookmarkCheck className="w-3 h-3 text-emerald-400" />
+              <span>{savedCatalogEntry.id}</span>
+            </button>
+          )}
+
+          {isLocalWebAudioTrack && isAiStemsActive && !savedCatalogEntry && onSaveStemsToVault && (
+            <button
+              type="button"
+              disabled={isSavingStems}
+              onClick={onSaveStemsToVault}
+              className="px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/50 text-[10px] font-bold text-emerald-200 flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              title="Save separated 5-stem audio into the searchable local Stem Vault linked to this track"
+            >
+              {isSavingStems ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <HardDriveDownload className="w-3 h-3" />
+              )}
+              <span>{isSavingStems ? 'Saving...' : 'Save Stems'}</span>
+            </button>
           )}
 
           {isLocalWebAudioTrack && hasTrackLoaded && (
