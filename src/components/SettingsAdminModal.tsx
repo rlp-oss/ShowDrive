@@ -201,7 +201,6 @@ const STAGE_MODES: { id: RoomState['activeMode']; label: string }[] = [
   { id: 'mixed', label: 'Mixed / Auto' },
   { id: 'karaoke', label: 'Karaoke Stage' },
   { id: 'trivia', label: 'Crowd Trivia' },
-  { id: 'balloons', label: '12 Balloons' },
   { id: 'music_bingo', label: 'Singer Bingo' },
   { id: 'competition', label: 'Vocal Contest' },
 ];

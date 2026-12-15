@@ -244,7 +244,7 @@ I am your **AI System Expert & Venue Operations Copilot**. I can walk you step b
 2. **🎛️ Performance Rack Builder**: Select your show format (Karaoke Only, Karaoke + Game Show, DJ Only, DJ + Game Show, Game Show Only) with 1-click presets and add/remove rack management.
 3. **🥁 FX & DJ Soundboard**: Configure 8 pads, synth drops, and generate custom Lyria AI sound effects.
 4. **📚 Media Vault**: Connect karaoke drives, CDG+MP3 / MP4 video stems, and the 3-month AI Wishlist auto-search engine.
-5. **🎯 Game Shows**: Host Speed Trivia battles, 12 Virtual Balloons, Singer Fortune Wheel & Vocal Championship.
+5. **🎯 Game Shows**: Host Speed Trivia battles, Singer Fortune Wheel, Music Bingo & Vocal Championship.
 6. **🍹 Promotions**: Create and broadcast drink specials, performer perks, and discount codes across Stage and Mobile.
 
 Choose a quick prompt below or ask me any question!`,
@@ -502,7 +502,7 @@ Choose a quick prompt below or ask me any question!`,
               {
                 id: 'gameshow',
                 format: 'Game Show Only',
-                subtitle: 'Crowd Trivia, Fortune Wheel, 12 Balloons & Polls',
+                subtitle: 'Crowd Trivia, Fortune Wheel, Music Bingo & Polls',
                 badge: 'Trivia & Prizes',
                 accent: 'from-emerald-600 to-teal-600',
               },

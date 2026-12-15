@@ -28,7 +28,6 @@ import {
   HostSubscriptionTier,
   ComplianceModalTab,
   HostSubscriptionStatus,
-  BalloonPrize,
   HostWebcamConfig,
   LiveStreamMasterMode,
   SoundEffectTrigger,
@@ -390,44 +389,6 @@ const defaultRoomState: RoomState = {
       sharedWithEntrants: true,
       version: 1,
     },
-    lastUpdated: Date.now(),
-  },
-  balloonGameState: {
-    id: 'balloon_game_active',
-    status: 'idle',
-    contestantId: null,
-    contestantName: '',
-    chosenBalloonId: null,
-    tradedBalloonId: null,
-    tradedBalloonPrize: null,
-    currentPointOffer: 0,
-    barterCount: 0,
-    keepCount: 0,
-    tradeCount: 0,
-    maxBarters: 3,
-    maxKeeps: 3,
-    maxTrades: 1,
-    finalPrize: null,
-    finalPointsWon: null,
-    acceptedOffer: false,
-    crowdRevealedPrize: null,
-    showAnswerKeyToHost: false,
-    balloons: [
-      { id: 'b_1', number: 1, colorId: 'red', colorName: 'Ruby Red', colorHex: '#EF4444', hexColor: '#EF4444', glowHex: '#EF444488', prizeName: 'Free House Cocktail / Craft Beer Ticket', prizeValueEstimate: '$10 Value', pointEquivalent: 200, points: 200, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_2', number: 2, colorId: 'blue', colorName: 'Electric Blue', colorHex: '#3B82F6', hexColor: '#3B82F6', glowHex: '#3B82F688', prizeName: 'Loaded Kitchen Appetizer Platter', prizeValueEstimate: '$18 Value', pointEquivalent: 350, points: 350, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_3', number: 3, colorId: 'gold', colorName: 'Sunburst Gold', colorHex: '#EAB308', hexColor: '#EAB308', glowHex: '#EAB30888', prizeName: '👑 $100 Venue Bar Tab & VIP Pass', prizeValueEstimate: '$120 Value', pointEquivalent: 2000, points: 2000, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_4', number: 4, colorId: 'green', colorName: 'Emerald Green', colorHex: '#10B981', hexColor: '#10B981', glowHex: '#10B98188', prizeName: 'VIP Priority Song Queue Pass', prizeValueEstimate: '$15 Value', pointEquivalent: 250, points: 250, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_5', number: 5, colorId: 'pink', colorName: 'Hot Pink', colorHex: '#EC4899', hexColor: '#EC4899', glowHex: '#EC489988', prizeName: 'ShowDrive Official Live Performer Hoodie', prizeValueEstimate: '$40 Value', pointEquivalent: 600, points: 600, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_6', number: 6, colorId: 'purple', colorName: 'Royal Purple', colorHex: '#8B5CF6', hexColor: '#8B5CF6', glowHex: '#8B5CF688', prizeName: 'Guest DJ Sound FX Booth Takeover', prizeValueEstimate: '$30 Value', pointEquivalent: 500, points: 500, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_7', number: 7, colorId: 'teal', colorName: 'Cyan Teal', colorHex: '#06B6D4', hexColor: '#06B6D4', glowHex: '#06B6D488', prizeName: '$25 Venue Food & Drink Voucher', prizeValueEstimate: '$25 Value', pointEquivalent: 400, points: 400, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_8', number: 8, colorId: 'orange', colorName: 'Sunset Orange', colorHex: '#F97316', hexColor: '#F97316', glowHex: '#F9731688', prizeName: 'Two Free Shot Glasses & Glow Lanyard', prizeValueEstimate: '$12 Value', pointEquivalent: 150, points: 150, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_9', number: 9, colorId: 'lime', colorName: 'Neon Lime', colorHex: '#84CC16', hexColor: '#84CC16', glowHex: '#84CC1688', prizeName: 'Reserved VIP Table & Champagne Bucket', prizeValueEstimate: '$75 Value', pointEquivalent: 1200, points: 1200, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_10', number: 10, colorId: 'silver', colorName: 'Pearl Silver', colorHex: '#CBD5E1', hexColor: '#CBD5E1', glowHex: '#CBD5E188', prizeName: 'Double Points Multiplier for Entire Month', prizeValueEstimate: '$50 Value', pointEquivalent: 800, points: 800, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_11', number: 11, colorId: 'magenta', colorName: 'Electric Magenta', colorHex: '#D946EF', hexColor: '#D946EF', glowHex: '#D946EF88', prizeName: '$50 Cold Cash DJ Handshake Payout', prizeValueEstimate: '$50 Cash', pointEquivalent: 1500, points: 1500, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-      { id: 'b_12', number: 12, colorId: 'amber', colorName: 'Amber Bronze', colorHex: '#D97706', hexColor: '#D97706', glowHex: '#D9770688', prizeName: 'Mystery Venue Prize Box & Signed Mic', prizeValueEstimate: '$45 Value', pointEquivalent: 700, points: 700, isRevealedToCrowd: false, isPopped: false, isChosen: false, isTraded: false },
-    ],
-    lastActionMessage: 'Game ready to start! Choose a contestant to select their lucky balloon!',
-    actionHistory: [],
     lastUpdated: Date.now(),
   },
   musicBingoState: {
@@ -1513,77 +1474,6 @@ export default function App() {
     });
   };
 
-  // --- 12 VIRTUAL BALLOONS GAME HANDLERS ---
-  const handleStartBalloonGame = (contestantId?: string, contestantName?: string) => {
-    socketClient.send({
-      type: 'START_BALLOON_GAME',
-      payload: { contestantId, contestantName },
-    });
-  };
-
-  const handleSelectBalloonContestant = (contestantId: string, contestantName: string) => {
-    socketClient.send({
-      type: 'SELECT_BALLOON_CONTESTANT',
-      payload: { contestantId, contestantName },
-    });
-  };
-
-  const handleChooseBalloon = (balloonId: string) => {
-    socketClient.send({
-      type: 'CHOOSE_BALLOON',
-      payload: { balloonId },
-    });
-  };
-
-  const handleOfferBalloonBarter = (points: number) => {
-    socketClient.send({
-      type: 'OFFER_BALLOON_BARTER',
-      payload: { points },
-    });
-  };
-
-  const handleAcceptBalloonBarter = () => {
-    socketClient.send({
-      type: 'ACCEPT_BALLOON_BARTER',
-      payload: {},
-    });
-  };
-
-  const handleKeepBalloon = () => {
-    socketClient.send({
-      type: 'KEEP_BALLOON',
-      payload: {},
-    });
-  };
-
-  const handleTradeBalloon = (newBalloonId: string) => {
-    socketClient.send({
-      type: 'TRADE_BALLOON',
-      payload: { newBalloonId },
-    });
-  };
-
-  const handleRevealFinalBalloon = () => {
-    socketClient.send({
-      type: 'REVEAL_FINAL_BALLOON',
-      payload: {},
-    });
-  };
-
-  const handleUpdateBalloonPrizes = (prizes: BalloonPrize[]) => {
-    socketClient.send({
-      type: 'UPDATE_BALLOON_PRIZES',
-      payload: { prizes },
-    });
-  };
-
-  const handleResetBalloonGame = () => {
-    socketClient.send({
-      type: 'RESET_BALLOON_GAME',
-      payload: {},
-    });
-  };
-
   // --- MUSIC BINGO & PROMOTIONS ACTIONS ---
   const handleStartBingoRound = (roundNumber?: number, themeId?: string) => {
     socketClient.send({
@@ -2581,16 +2471,6 @@ export default function App() {
                         onNextTriviaRound={handleNextTriviaRound}
                         onResetTrivia={handleResetTrivia}
                         onSelectTriviaAnswer={handleSelectTriviaAnswer}
-                        onStartBalloonGame={handleStartBalloonGame}
-                        onSelectBalloonContestant={handleSelectBalloonContestant}
-                        onChooseBalloon={handleChooseBalloon}
-                        onOfferBalloonBarter={handleOfferBalloonBarter}
-                        onAcceptBalloonBarter={handleAcceptBalloonBarter}
-                        onKeepBalloon={handleKeepBalloon}
-                        onTradeBalloon={handleTradeBalloon}
-                        onRevealFinalBalloon={handleRevealFinalBalloon}
-                        onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
-                        onResetBalloonGame={handleResetBalloonGame}
                         onStartWheelGame={handleStartWheelGame}
                         onChooseWheelSpinner={handleChooseWheelSpinner}
                         onSpinWheel={handleSpinWheel}
@@ -2690,16 +2570,6 @@ export default function App() {
               onAddCompetitionContestant={handleAddCompetitionContestant}
               onUpdateMonthlyPrizes={handleUpdateMonthlyPrizes}
               onResetMonthlySeason={handleResetMonthlySeason}
-              onStartBalloonGame={handleStartBalloonGame}
-              onSelectBalloonContestant={handleSelectBalloonContestant}
-              onChooseBalloon={handleChooseBalloon}
-              onOfferBalloonBarter={handleOfferBalloonBarter}
-              onAcceptBalloonBarter={handleAcceptBalloonBarter}
-              onKeepBalloon={handleKeepBalloon}
-              onTradeBalloon={handleTradeBalloon}
-              onRevealFinalBalloon={handleRevealFinalBalloon}
-              onUpdateBalloonPrizes={handleUpdateBalloonPrizes}
-              onResetBalloonGame={handleResetBalloonGame}
               onStartBingoRound={handleStartBingoRound}
               onCallBingoSong={handleCallBingoSong}
               onVerifyBingo={handleVerifyBingo}
@@ -2867,10 +2737,6 @@ export default function App() {
               onSpinWheel={handleSpinWheel}
               onSubmitCrowdRating={handleSubmitCrowdRating}
               onSubmitJudgeScore={handleSubmitJudgeScore}
-              onChooseBalloon={handleChooseBalloon}
-              onAcceptBalloonBarter={handleAcceptBalloonBarter}
-              onKeepBalloon={handleKeepBalloon}
-              onTradeBalloon={handleTradeBalloon}
               onGenerateBingoCard={handleGenerateBingoCard}
               onDaubBingoCell={handleDaubBingoCell}
               onClaimBingo={handleClaimBingo}
@@ -2993,7 +2859,7 @@ export default function App() {
               else if (tab === 'wishlist') targetTab = 'wishlist';
               else if (['games', 'competition'].includes(tab)) targetTab = 'competition';
               else if (['rack', 'rack_builder'].includes(tab)) targetTab = 'karaoke';
-              else if (['trivia', 'wheel', 'balloons', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
+              else if (['trivia', 'wheel', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
 
               setHostConsoleTab(targetTab);
               setCurrentView('host');

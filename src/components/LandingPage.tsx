@@ -722,8 +722,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
               <span>Live Karaoke</span>
               <span aria-hidden="true">·</span>
-              <span>TikTok Live Studio</span>
-              <span aria-hidden="true">·</span>
               <span>Fact-Checked Trivia</span>
               <span aria-hidden="true">·</span>
               <span>Dual-Deck DJ</span>
@@ -742,7 +740,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
-              Run live karaoke nights, dual-deck DJ sets with 5-stem isolation, and interactive crowd game shows from one console. Built for working DJs, KJs, and venues—flip seamlessly between Venue Karaoke, Dual-Deck DJ Mode, and 7 Crowd Game Shows while driving multi-screen stage displays.
+              Run live karaoke nights, dual-deck DJ sets with 5-stem isolation, and interactive crowd game shows from one console. Built for working DJs, KJs, and venues—flip seamlessly between Venue Karaoke, Dual-Deck DJ Mode, and 5 Crowd Game Shows while driving multi-screen stage displays.
             </p>
 
             {/* Active Session Bar OR Clear Primary Entry Actions */}
@@ -1065,7 +1063,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Generate randomized, search-verified trivia for any crowd topic
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Type any topic—90s Hip-Hop, NHL Hockey, Star Wars, Classic Rock, or World Geography—to generate fresh, unseen rounds with Google Search-verified factual answers, shuffled options, and source citations on reveal. Paired with Music Bingo, 12 Balloons, Fortune Wheel, and 3-round vocal competitions.
+                Type any topic—90s Hip-Hop, NHL Hockey, Star Wars, Classic Rock, or World Geography—to generate fresh, unseen rounds with Google Search-verified factual answers, shuffled options, and source citations on reveal. Paired with Music Bingo, Fortune Wheel, and 3-round vocal competitions.
               </p>
             </div>
 

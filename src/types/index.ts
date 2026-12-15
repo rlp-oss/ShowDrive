@@ -1149,76 +1149,6 @@ export interface Venue {
   updatedAt: number;
 }
 
-// --- 12 VIRTUAL BALLOONS GAME TYPES ---
-export interface BalloonColor {
-  id: string;
-  name: string;
-  hex: string;
-  glowHex: string;
-  badge: string;
-}
-
-export interface BalloonPrize {
-  id: string;
-  number: number; // 1 to 12
-  colorId: string;
-  colorName: string;
-  colorHex: string;
-  hexColor?: string; // alias for colorHex
-  glowHex: string;
-  prizeName: string;
-  prizeValueEstimate: string;
-  pointEquivalent: number;
-  points?: number; // alias for pointEquivalent
-  isChosen: boolean;
-  isTraded: boolean;
-  isPopped: boolean;
-  isRevealedToCrowd: boolean;
-}
-
-export type BalloonGamePhase =
-  | 'idle'
-  | 'selecting_contestant'
-  | 'choosing_balloon'
-  | 'barter_round'
-  | 'traded_reveal'
-  | 'game_over';
-
-export interface BalloonGameState {
-  id: string;
-  status: BalloonGamePhase;
-  contestantId: string | null;
-  contestantName: string;
-  balloons: BalloonPrize[]; // 12 unique balloons
-  chosenBalloonId: string | null;
-  tradedBalloonId: string | null;
-  tradedBalloonPrize: BalloonPrize | null;
-  currentPointOffer: number;
-  barterCount: number; // 0 to 3
-  maxBarters: number; // 3
-  keepCount: number; // 0 to 3
-  maxKeeps: number; // 3
-  tradeCount: number; // 0 to 1
-  maxTrades: number; // 1
-  lastActionMessage: string;
-  actionHistory: Array<{
-    timestamp: number;
-    action: string;
-    description: string;
-  }>;
-  finalPrize: BalloonPrize | null;
-  finalPointsWon: number | null;
-  acceptedOffer: boolean;
-  crowdRevealedPrize: {
-    prizeName: string;
-    points: number;
-    colorName: string;
-    wasTraded: boolean;
-  } | null;
-  showAnswerKeyToHost: boolean;
-  lastUpdated?: number;
-}
-
 // --- MUSIC BINGO GAME ENGINE & PROMOTIONS AUDIT TYPES ---
 export interface MusicBingoTrack {
   id: string;
@@ -1513,7 +1443,7 @@ export interface LiveStreamStudioState {
 export interface RoomState {
   roomCode: string;
   hostName: string;
-  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'balloons' | 'music_bingo' | 'singo_bingo';
+  activeMode: 'mixed' | 'karaoke' | 'trivia' | 'competition' | 'music_bingo' | 'singo_bingo';
   currentSong: SongRequest | null;
   songQueue: SongRequest[];
   triviaState: TriviaState;
@@ -1532,7 +1462,6 @@ export interface RoomState {
   wheelGameState: WheelGameState;
   monthlyChampionship: MonthlyChampionshipState;
   karaokeCompetition: KaraokeCompetition;
-  balloonGameState?: BalloonGameState;
   musicBingoState?: MusicBingoGameState;
   singoBingoState?: SingoBingoGameState;
   singerBingoJackpotState?: SingerBingoJackpotGameState;
@@ -1660,16 +1589,6 @@ export type WsMessage =
   | { type: 'ADD_VENUE_CATALOG_SONG'; payload: { venueId: string; song: Omit<VenueSong, 'id'> } }
   | { type: 'REMOVE_VENUE_CATALOG_SONG'; payload: { venueId: string; songId: string } }
   | { type: 'ADD_VENUE_SINGER'; payload: { venueId: string; singer: Omit<VenueSinger, 'id' | 'lastVisit'> } }
-  | { type: 'START_BALLOON_GAME'; payload: { contestantId?: string; contestantName?: string } }
-  | { type: 'SELECT_BALLOON_CONTESTANT'; payload: { contestantId: string; contestantName: string } }
-  | { type: 'CHOOSE_BALLOON'; payload: { balloonId: string } }
-  | { type: 'OFFER_BALLOON_BARTER'; payload: { points: number } }
-  | { type: 'ACCEPT_BALLOON_BARTER'; payload: {} }
-  | { type: 'KEEP_BALLOON'; payload: {} }
-  | { type: 'TRADE_BALLOON'; payload: { newBalloonId: string } }
-  | { type: 'REVEAL_FINAL_BALLOON'; payload: {} }
-  | { type: 'UPDATE_BALLOON_PRIZES'; payload: { prizes: BalloonPrize[] } }
-  | { type: 'RESET_BALLOON_GAME'; payload: {} }
   | { type: 'START_BINGO_ROUND'; payload: { roundNumber?: number; themeId?: string } }
   | { type: 'CALL_BINGO_SONG'; payload: { songId: string; letter?: 'B' | 'I' | 'N' | 'G' | 'O' } }
   | { type: 'GENERATE_BINGO_CARD'; payload: { playerId: string; playerUsername: string; isExtraCard?: boolean } }
@@ -1797,7 +1716,6 @@ export interface StreamDeckKeyDefinition {
     | 'SKIP_SONG'
     | 'START_TRIVIA'
     | 'SPIN_WHEEL'
-    | 'START_BALLOONS'
     | 'START_BINGO'
     | 'ANNOUNCEMENT'
     | 'VIRTUAL_HOST_CUE'

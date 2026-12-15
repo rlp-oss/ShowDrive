@@ -144,7 +144,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   const roleMeta = getOutputRoleMeta(effectiveRole);
   const allowVideoFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'karaoke_video';
   const allowBingoFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_music_bingo';
-  const allowBalloonsFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_balloons';
   const allowWheelFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_wheel';
   const allowPollFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_polls';
   const allowTriviaFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'games_only' || effectiveRole === 'tab_trivia';
@@ -154,7 +153,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     effectiveRole === 'games_only' ||
     effectiveRole === 'tab_trivia' ||
     effectiveRole === 'tab_music_bingo' ||
-    effectiveRole === 'tab_balloons' ||
     effectiveRole === 'tab_wheel' ||
     effectiveRole === 'tab_polls';
 
@@ -511,13 +509,12 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     }
   }, [recentReactions]);
 
-  // Fire celebratory confetti when trivia answer is revealed, poll closes, wheel winner declared, or balloon/bingo ends
+  // Fire celebratory confetti when trivia answer is revealed, poll closes, wheel winner declared, or bingo ends
   useEffect(() => {
     if (
       triviaState.status === 'revealed' ||
       (activePoll && activePoll.status === 'closed') ||
       roomState.wheelGameState?.status === 'winner_declared' ||
-      roomState.balloonGameState?.status === 'game_over' ||
       roomState.musicBingoState?.status === 'winner_declared'
     ) {
       confetti({
@@ -531,7 +528,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     triviaState.status,
     activePoll?.status,
     roomState.wheelGameState?.status,
-    roomState.balloonGameState?.status,
     roomState.musicBingoState?.status,
   ]);
 
@@ -1065,7 +1061,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                   </div>
                   <div>
                     <h2 className="text-xl md:text-2xl font-black text-white font-display">TONIGHT&apos;S LEADERS</h2>
-                    <p className="text-xs text-neutral-400">Trivia, Bingo, 12 Balloons &amp; Stage Points</p>
+                    <p className="text-xs text-neutral-400">Trivia, Bingo &amp; Stage Points</p>
                   </div>
                 </div>
               </div>
@@ -1119,7 +1115,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                     TONIGHT&apos;S VENUE LEADERBOARD
                   </h2>
                   <p className="text-xs md:text-sm text-neutral-300">
-                    Live rankings across Crowd Trivia, Singer Bingo, 12 Balloons &amp; Stage Points
+                    Live rankings across Crowd Trivia, Singer Bingo &amp; Stage Points
                   </p>
                 </div>
               </div>
@@ -1458,215 +1454,6 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                 </div>
               );
             })()}
-          </div>
-        ) : allowBalloonsFeed && roomState.balloonGameState && (roomState.balloonGameState.status !== 'idle' || activeMode === 'balloons' || effectiveRole === 'tab_balloons') ? (
-          <div className="max-w-6xl mx-auto space-y-6 animate-fadeIn">
-            {/* STAGE HEADER & CONTESTANT SPOTLIGHT */}
-            <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-3xl bg-neutral-900/90 border border-neutral-800 shadow-xl">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-red-500 via-pink-500 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-pink-500/30 text-2xl animate-pulse">
-                  🎈
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-xl md:text-2xl font-black text-white font-display">
-                      12 VIRTUAL BALLOONS GAME
-                    </h2>
-                    <span className="px-2.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/40 text-[10px] font-black uppercase tracking-wider animate-pulse">
-                      VENUE POINTS BARTER
-                    </span>
-                  </div>
-                  <p className="text-xs text-neutral-400">
-                    Contestant: <strong className="text-amber-400">{roomState.balloonGameState.contestantName || 'Selecting Contestant...'}</strong>
-                    {roomState.balloonGameState.chosenBalloonId && (
-                      <span> • Locked In: <strong className="text-pink-400">{roomState.balloonGameState.balloons.find(b => b.id === roomState.balloonGameState?.chosenBalloonId)?.colorName} Balloon</strong></span>
-                    )}
-                  </p>
-                </div>
-              </div>
-
-              {/* GAME LIMITS TRACKER */}
-              <div className="flex items-center gap-2">
-                <div className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-center">
-                  <span className="text-[9px] uppercase font-bold text-neutral-500 block">Barter Offers</span>
-                  <span className={`text-xs font-mono font-black ${roomState.balloonGameState.barterCount >= 3 ? 'text-red-400' : 'text-amber-400'}`}>
-                    {roomState.balloonGameState.barterCount} / {roomState.balloonGameState.maxBarters}
-                  </span>
-                </div>
-                <div className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-center">
-                  <span className="text-[9px] uppercase font-bold text-neutral-500 block">Keeps</span>
-                  <span className={`text-xs font-mono font-black ${roomState.balloonGameState.keepCount >= 3 ? 'text-red-400' : 'text-cyan-400'}`}>
-                    {roomState.balloonGameState.keepCount} / {roomState.balloonGameState.maxKeeps}
-                  </span>
-                </div>
-                <div className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-center">
-                  <span className="text-[9px] uppercase font-bold text-neutral-500 block">Trade</span>
-                  <span className={`text-xs font-mono font-black ${roomState.balloonGameState.tradeCount >= 1 ? 'text-neutral-500' : 'text-emerald-400'}`}>
-                    {roomState.balloonGameState.tradeCount >= 1 ? 'USED (1/1)' : 'READY (0/1)'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* LIVE BARTER OFFER DISPLAY */}
-            {roomState.balloonGameState.status !== 'game_over' && roomState.balloonGameState.currentPointOffer > 0 && (
-              <div className="relative overflow-hidden p-6 rounded-3xl bg-gradient-to-r from-amber-950/80 via-neutral-900 to-amber-950/80 border-2 border-amber-500/70 shadow-2xl text-center space-y-2">
-                <span className="text-xs font-black uppercase tracking-widest text-amber-400 flex items-center justify-center gap-2">
-                  <Coins className="w-4 h-4 animate-bounce" /> CURRENT HOST VENUE POINTS BARTER OFFER
-                </span>
-                <div className="text-4xl md:text-6xl font-black font-mono text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-400 drop-shadow-lg">
-                  {roomState.balloonGameState.currentPointOffer.toLocaleString()} PTS
-                </div>
-                <p className="text-sm font-bold text-amber-200">
-                  {roomState.balloonGameState.lastActionMessage || 'Will you KEEP your balloon, TRADE it, or TAKE THE DEAL?'}
-                </p>
-              </div>
-            )}
-
-            {/* TRADED BALLOON REVEAL BANNER (If a trade took place) */}
-            {roomState.balloonGameState.tradedBalloonPrize && (
-              <div className="p-4 rounded-3xl bg-rose-950/70 border-2 border-rose-500/60 shadow-xl flex items-center justify-between gap-4 animate-fadeIn">
-                <div className="flex items-center gap-3">
-                  <span className="text-3xl">💥</span>
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-rose-300 block">
-                      TRADED AWAY &amp; REVEALED TO THE CROWD!
-                    </span>
-                    <h3 className="text-base md:text-lg font-black text-white">
-                      Left Behind in the {roomState.balloonGameState.tradedBalloonPrize.colorName} Balloon:{' '}
-                      <span className="text-rose-400 underline">{roomState.balloonGameState.tradedBalloonPrize.prizeName}</span>
-                    </h3>
-                  </div>
-                </div>
-                <span className="px-3 py-1 rounded-xl bg-rose-500/20 text-rose-300 font-mono text-xs font-bold border border-rose-500/30 shrink-0">
-                  {(roomState.balloonGameState.tradedBalloonPrize.pointEquivalent || roomState.balloonGameState.tradedBalloonPrize.points || 0).toLocaleString()} Points Value
-                </span>
-              </div>
-            )}
-
-            {/* FINAL WINNER CELEBRATION OVERLAY */}
-            {roomState.balloonGameState.status === 'game_over' && (
-              <div className="relative overflow-hidden p-8 rounded-3xl bg-gradient-to-b from-amber-900/90 via-neutral-900 to-fuchsia-950/80 border-2 border-amber-400 shadow-[0_0_80px_rgba(251,191,36,0.4)] text-center space-y-4 animate-fadeIn">
-                <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-amber-400 to-yellow-500 mx-auto flex items-center justify-center text-black text-3xl shadow-xl shadow-amber-500/40 animate-bounce">
-                  🏆
-                </div>
-                <div className="space-y-1">
-                  <span className="text-xs font-black uppercase tracking-widest text-amber-300">
-                    GAME OVER • FINAL RESULTS
-                  </span>
-                  <h2 className="text-3xl md:text-5xl font-black text-white font-display">
-                    {roomState.balloonGameState.acceptedOffer
-                      ? `${roomState.balloonGameState.contestantName} TOOK THE DEAL!`
-                      : `${roomState.balloonGameState.contestantName} KEPT UNTIL THE END!`}
-                  </h2>
-                </div>
-
-                <div className="inline-block p-4 rounded-2xl bg-black/60 border border-amber-400/40">
-                  <span className="text-xs uppercase font-bold text-neutral-400 block mb-1">Prize Awarded</span>
-                  <span className="text-2xl md:text-4xl font-mono font-black text-amber-300">
-                    {roomState.balloonGameState.acceptedOffer
-                      ? `${roomState.balloonGameState.finalPointsWon?.toLocaleString()} VENUE POINTS`
-                      : roomState.balloonGameState.finalPrize?.prizeName || `${roomState.balloonGameState.finalPointsWon?.toLocaleString()} PTS`}
-                  </span>
-                </div>
-
-                {roomState.balloonGameState.crowdRevealedPrize && roomState.balloonGameState.acceptedOffer && (
-                  <p className="text-xs md:text-sm text-neutral-300">
-                    Inside their {roomState.balloonGameState.crowdRevealedPrize.colorName} balloon was:{' '}
-                    <strong className="text-amber-400">{roomState.balloonGameState.crowdRevealedPrize.prizeName}</strong>
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* 12 VIRTUAL BALLOONS STAGE DISPLAY GRID (Strict Crowd Privacy - Hidden Sealed Prizes) */}
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3 md:gap-4 pt-2">
-              {roomState.balloonGameState.balloons.map((balloon) => {
-                const isChosen = balloon.id === roomState.balloonGameState?.chosenBalloonId;
-                const isTraded = balloon.isTraded && balloon.isRevealedToCrowd;
-                const isFinalRevealed = balloon.isRevealedToCrowd && roomState.balloonGameState?.status === 'game_over';
-
-                return (
-                  <div
-                    key={balloon.id}
-                    className={`relative flex flex-col items-center justify-center p-3 rounded-3xl transition-all duration-300 ${
-                      isChosen
-                        ? 'bg-neutral-900 border-2 border-amber-400 shadow-[0_0_35px_rgba(251,191,36,0.5)] scale-105 z-10'
-                        : isTraded
-                        ? 'bg-neutral-950/80 border border-rose-500/40 opacity-75'
-                        : 'bg-neutral-900/60 border border-neutral-800'
-                    }`}
-                  >
-                    {/* Chosen Spotlight Badge */}
-                    {isChosen && (
-                      <span className="absolute -top-3 px-2 py-0.5 rounded-full bg-amber-400 text-black text-[9px] font-black uppercase tracking-wider shadow-md animate-pulse">
-                        ⭐ YOUR PICK
-                      </span>
-                    )}
-
-                    {/* Balloon 3D Sphere Element */}
-                    <div className="relative mt-2 mb-1">
-                      <div
-                        className={`w-16 h-20 md:w-20 md:h-24 rounded-[50%_50%_50%_50%/60%_60%_40%_40%] shadow-xl flex flex-col items-center justify-center transition-all ${
-                          isChosen ? 'animate-bounce' : ''
-                        } ${balloon.isPopped ? 'opacity-40 scale-90' : ''}`}
-                        style={{
-                          backgroundColor: balloon.colorHex || balloon.hexColor || '#EF4444',
-                          boxShadow: `0 10px 25px -5px ${(balloon.colorHex || balloon.hexColor || '#EF4444')}66, inset -4px -6px 12px rgba(0,0,0,0.45), inset 4px 6px 12px rgba(255,255,255,0.4)`,
-                        }}
-                      >
-                        {/* Shine reflection */}
-                        <div className="absolute top-2 left-2.5 w-2.5 h-6 bg-white/40 rounded-full blur-[0.5px] -rotate-12 pointer-events-none" />
-
-                        {/* Balloon Number */}
-                        <span className="text-xl md:text-2xl font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] font-mono">
-                          {balloon.number}
-                        </span>
-                      </div>
-
-                      {/* Knot & String */}
-                      <div
-                        className="w-2.5 h-1.5 mx-auto rounded-b -mt-0.5"
-                        style={{ backgroundColor: balloon.colorHex || balloon.hexColor || '#EF4444' }}
-                      />
-                      <div className="w-0.5 h-4 bg-neutral-600 mx-auto" />
-                    </div>
-
-                    {/* Color Label */}
-                    <span className="text-[11px] font-black text-white text-center mt-1">
-                      {balloon.colorName}
-                    </span>
-
-                    {/* STATUS OR REVEALED PRIZE (CROWD PRIVACY SAFE) */}
-                    <div className="mt-1 text-center w-full">
-                      {isTraded ? (
-                        <div className="space-y-0.5">
-                          <span className="text-[9px] font-bold text-rose-400 block uppercase">Traded Away:</span>
-                          <span className="text-[10px] font-bold text-white truncate block">
-                            {balloon.prizeName}
-                          </span>
-                        </div>
-                      ) : isFinalRevealed ? (
-                        <div className="space-y-0.5">
-                          <span className="text-[9px] font-bold text-amber-400 block uppercase">Final Prize:</span>
-                          <span className="text-[10px] font-black text-amber-200 truncate block">
-                            {balloon.prizeName}
-                          </span>
-                        </div>
-                      ) : isChosen ? (
-                        <span className="text-[10px] font-bold text-amber-300 block">
-                          Locked In
-                        </span>
-                      ) : (
-                        <span className="text-[9px] font-semibold text-neutral-500 flex items-center justify-center gap-1">
-                          <Lock className="w-2.5 h-2.5" /> Sealed
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         ) : allowWheelFeed && roomState.wheelGameState && (roomState.wheelGameState.status !== 'idle' || effectiveRole === 'tab_wheel') ? (
           <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn text-center">
@@ -2172,13 +1959,12 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
               </h2>
               <p className="text-sm md:text-base text-neutral-300 max-w-2xl mx-auto">
                 {effectiveRole === 'games_only'
-                  ? 'This display stays locked on Crowd Trivia, Singer Bingo Jackpot, 12 Balloons, Fortune Wheel, and Live Audience Polls while Karaoke & Music Videos run on the main stage screen.'
+                  ? 'This display stays locked on Crowd Trivia, Singer Bingo Jackpot, Fortune Wheel, and Live Audience Polls while Karaoke & Music Videos run on the main stage screen.'
                   : `This display is assigned to ${roleMeta.label}. Start a round from the Host Deck to display it live on this screen without interrupting Karaoke or Video feeds.`}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-xs font-bold text-neutral-200">
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Crowd Trivia</span>
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Singer Bingo</span>
-                <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">12 Balloons</span>
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Fortune Wheel</span>
                 <span className="px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800">Live Polls</span>
               </div>

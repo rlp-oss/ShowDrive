@@ -65,17 +65,6 @@ const VENUE_GAMES: GameOption[] = [
     },
   },
   {
-    id: 'balloons',
-    name: '12 Virtual Balloons',
-    icon: '🎈',
-    description: 'High-stakes venue points barter & balloon pop game',
-    modeKey: 'balloons',
-    launchAction: (_t, _w, onSetMode, setActiveTab) => {
-      onSetMode('balloons');
-      setActiveTab('balloons');
-    },
-  },
-  {
     id: 'music_bingo',
     name: 'Singer Bingo Jackpot',
     icon: '🎵',

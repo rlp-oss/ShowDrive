@@ -690,7 +690,7 @@ export async function runPreGigOfflinePrep(
       title: 'Offline Crowd Game Packs',
       status: 'ready',
       metric: `${TRIVIA_DATABASE.length} trivia questions cached`,
-      detail: 'Trivia, Music Bingo, 12 Balloons, Wheel, and Polls cached locally.',
+      detail: 'Trivia, Music Bingo, Wheel, and Polls cached locally.',
     },
     {
       id: 'media_songbook',

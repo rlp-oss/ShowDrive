@@ -62,7 +62,6 @@ const ROLE_ICON: Record<StageOutputRole, React.ComponentType<{ className?: strin
   mixed_auto: Tv2,
   tab_trivia: Sparkles,
   tab_music_bingo: ListMusic,
-  tab_balloons: Sparkles,
   tab_wheel: Sparkles,
   tab_polls: BarChart3,
   tab_competition: Award,

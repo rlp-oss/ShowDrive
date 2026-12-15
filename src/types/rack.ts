@@ -13,7 +13,6 @@ export type RackModuleId =
   | 'streaming'
   | 'dj_mixer'
   | 'custom_fx'
-  | 'balloons'
   | 'trivia'
   | 'music_bingo'
   | 'wheel'
@@ -132,16 +131,6 @@ export const RACK_MODULES: RackModuleDefinition[] = [
   },
 
   // 3. Game Show & Entertainment
-  {
-    id: 'balloons',
-    name: '12 Virtual Balloons Game Deck',
-    shortName: '12 Balloons',
-    iconName: 'Sparkles',
-    emoji: '🎈',
-    category: 'gameshow',
-    badge: 'Barter Game',
-    description: 'Interactive prize elimination with point barters, keep/trade mechanics and host secrets',
-  },
   {
     id: 'trivia',
     name: 'Crowd Trivia Battle Board',
@@ -378,7 +367,7 @@ export const PRESET_RACKS: Record<
     shortName: 'Karaoke + Games',
     emoji: '🎤🏆',
     description: 'The ultimate party combo: live singer rotation mixed with trivia battles, Fortune Wheel & vocal tournaments',
-    moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'trivia', 'competition', 'balloons'],
+    moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'trivia', 'competition'],
     modalIds: ['request_song', 'monthly_prizes', 'ambient_filler', 'venues'],
   },
   dj: {
@@ -393,16 +382,16 @@ export const PRESET_RACKS: Record<
     name: 'DJ + Game Show',
     shortName: 'DJ + Games',
     emoji: '🎧🏆',
-    description: 'High-energy DJ performance plus interactive crowd game shows (12 Balloons, Singer Bingo Jackpot, Fortune Wheel & Trivia)',
-    moduleIds: ['dj_mixer', 'stream_deck', 'balloons', 'trivia', 'music_bingo', 'wheel', 'polls'],
+    description: 'High-energy DJ performance plus interactive crowd game shows (Singer Bingo Jackpot, Fortune Wheel & Trivia)',
+    moduleIds: ['dj_mixer', 'stream_deck', 'trivia', 'music_bingo', 'wheel', 'polls'],
     modalIds: ['midi_gear', 'ambient_filler', 'monthly_prizes', 'venues'],
   },
   gameshow: {
     name: 'Game Show Only',
     shortName: 'Game Show',
     emoji: '🏆',
-    description: 'Pure crowd competition night: 12 Virtual Balloons, Singer Bingo Jackpot, Crowd Trivia, Fortune Wheel & Polls',
-    moduleIds: ['balloons', 'trivia', 'music_bingo', 'wheel', 'competition', 'polls', 'monthly_prizes'],
+    description: 'Pure crowd competition night: Singer Bingo Jackpot, Crowd Trivia, Fortune Wheel & Polls',
+    moduleIds: ['trivia', 'music_bingo', 'wheel', 'competition', 'polls', 'monthly_prizes'],
     modalIds: ['monthly_prizes', 'promotions', 'venues'],
   },
 };

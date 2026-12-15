@@ -7,14 +7,12 @@ import {
   TriviaState,
   TriviaTopic,
   EraTarget,
-  BalloonPrize,
   WheelPrizeTier,
   CompetitionStatus,
   CompetitionPrize,
   KaraokeCompetition,
 } from '../types';
 import { SingerBingoJackpotHost } from './SingerBingoJackpotHost';
-import { BalloonGameHost } from './BalloonGameHost';
 import { TriviaBoard } from './TriviaBoard';
 import { WheelHostManager } from './WheelHostManager';
 import { KaraokeCompetitionHost } from './KaraokeCompetitionHost';
@@ -31,7 +29,6 @@ import {
 
 export type GameSubTab =
   | 'bingo'
-  | 'balloons'
   | 'trivia'
   | 'wheel'
   | 'competition'
@@ -55,16 +52,6 @@ interface GamesHubProps {
   onResetTrivia: () => void;
   onSelectTriviaAnswer?: (optionIndex: number, timeElapsedMs: number) => void;
   onEraFilterChange: (era: EraTarget) => void;
-  onStartBalloonGame?: () => void;
-  onSelectBalloonContestant?: (contestantId: string, contestantName: string) => void;
-  onChooseBalloon?: (balloonId: string) => void;
-  onOfferBalloonBarter?: (points: number) => void;
-  onAcceptBalloonBarter?: () => void;
-  onKeepBalloon?: () => void;
-  onTradeBalloon?: (newBalloonId: string) => void;
-  onRevealFinalBalloon?: () => void;
-  onUpdateBalloonPrizes?: (prizes: BalloonPrize[]) => void;
-  onResetBalloonGame?: () => void;
   onStartWheelGame?: (roundNumber?: number) => void;
   onChooseWheelSpinner?: (singerId?: string) => void;
   onSpinWheel?: (initiatedBy: string) => void;
@@ -102,16 +89,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onResetTrivia,
   onSelectTriviaAnswer,
   onEraFilterChange,
-  onStartBalloonGame,
-  onSelectBalloonContestant,
-  onChooseBalloon,
-  onOfferBalloonBarter,
-  onAcceptBalloonBarter,
-  onKeepBalloon,
-  onTradeBalloon,
-  onRevealFinalBalloon,
-  onUpdateBalloonPrizes,
-  onResetBalloonGame,
   onStartWheelGame,
   onChooseWheelSpinner,
   onSpinWheel,
@@ -134,7 +111,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
   const gameNavItems: { id: GameSubTab; label: string; icon: string; badge?: string; modeKey?: any }[] = [
     { id: 'bingo', label: 'Singer Bingo Jackpot', icon: '🎰', badge: 'Active Pool', modeKey: 'music_bingo' },
-    { id: 'balloons', label: '12 Balloons', icon: '🎈', badge: 'Barter', modeKey: 'balloons' },
     { id: 'trivia', label: 'Trivia Show', icon: '🎯', badge: 'Live Q&A', modeKey: 'trivia' },
     { id: 'wheel', label: 'Prize Wheel', icon: '🎡', badge: 'Spin', modeKey: 'wheel' },
     { id: 'competition', label: 'Vocal Contest', icon: '🏆', badge: 'Judged', modeKey: 'competition' },
@@ -218,24 +194,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   payload: { winnerName, songTitle, amount },
                 });
               }}
-            />
-          </div>
-        )}
-
-        {activeGame === 'balloons' && roomState.balloonGameState && (
-          <div className="w-full">
-            <BalloonGameHost
-              balloonGameState={roomState.balloonGameState}
-              roomState={roomState}
-              onSelectContestant={onSelectBalloonContestant || (() => {})}
-              onChooseBalloon={onChooseBalloon || (() => {})}
-              onOfferBarter={onOfferBalloonBarter || (() => {})}
-              onAcceptBarter={onAcceptBalloonBarter || (() => {})}
-              onKeepBalloon={onKeepBalloon || (() => {})}
-              onTradeBalloon={onTradeBalloon || (() => {})}
-              onRevealFinalBalloon={onRevealFinalBalloon || (() => {})}
-              onUpdatePrizes={onUpdateBalloonPrizes || (() => {})}
-              onResetGame={onResetBalloonGame || (() => {})}
             />
           </div>
         )}

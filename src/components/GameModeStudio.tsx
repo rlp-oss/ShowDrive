@@ -7,7 +7,6 @@ import {
   TriviaState,
   TriviaTopic,
   EraTarget,
-  BalloonPrize,
   WheelPrizeTier,
   CompetitionStatus,
   CompetitionPrize,
@@ -17,7 +16,6 @@ import {
   HostAnnouncement,
 } from '../types';
 import { SingerBingoJackpotHost } from './SingerBingoJackpotHost';
-import { BalloonGameHost } from './BalloonGameHost';
 import { TriviaBoard } from './TriviaBoard';
 import { WheelHostManager } from './WheelHostManager';
 import { KaraokeCompetitionHost } from './KaraokeCompetitionHost';
@@ -47,7 +45,6 @@ import {
 export type GameModeScreen =
   | 'overview'
   | 'bingo'
-  | 'balloons'
   | 'trivia'
   | 'wheel'
   | 'competition'
@@ -84,16 +81,6 @@ const GAME_SCREENS: GameScreenMeta[] = [
     description: 'Monthly promotional bingo card, song blotting, winner verification & Hall of Fame',
     stageMode: 'music_bingo',
     accent: 'from-amber-500 to-yellow-500',
-  },
-  {
-    id: 'balloons',
-    label: '12 Virtual Balloons',
-    shortLabel: '12 Balloons',
-    icon: '🎈',
-    category: 'gameshow',
-    description: 'High-stakes elimination & barter deal stage game',
-    stageMode: 'balloons',
-    accent: 'from-rose-500 to-pink-600',
   },
   {
     id: 'trivia',
@@ -147,7 +134,6 @@ const GAME_SCREENS: GameScreenMeta[] = [
 const STAGE_MODE_OPTIONS: { id: RoomState['activeMode']; label: string; icon: string }[] = [
   { id: 'mixed', label: 'Mixed / Auto Stage', icon: '✨' },
   { id: 'trivia', label: 'Crowd Trivia Stage', icon: '🎯' },
-  { id: 'balloons', label: '12 Balloons Stage', icon: '🎈' },
   { id: 'music_bingo', label: 'Singer Bingo Stage', icon: '🎰' },
   { id: 'competition', label: 'Vocal Contest Stage', icon: '🏆' },
   { id: 'karaoke', label: 'Karaoke Stage', icon: '🎤' },
@@ -188,16 +174,6 @@ interface GameModeStudioProps {
   onNextTriviaRound: () => void;
   onResetTrivia: () => void;
   onSelectTriviaAnswer?: (optionIndex: number, timeElapsedMs: number) => void;
-  onStartBalloonGame?: () => void;
-  onSelectBalloonContestant?: (contestantId: string, contestantName: string) => void;
-  onChooseBalloon?: (balloonId: string) => void;
-  onOfferBalloonBarter?: (points: number) => void;
-  onAcceptBalloonBarter?: () => void;
-  onKeepBalloon?: () => void;
-  onTradeBalloon?: (newBalloonId: string) => void;
-  onRevealFinalBalloon?: () => void;
-  onUpdateBalloonPrizes?: (prizes: BalloonPrize[]) => void;
-  onResetBalloonGame?: () => void;
   onStartWheelGame?: (roundNumber?: number) => void;
   onChooseWheelSpinner?: (singerId?: string) => void;
   onSpinWheel?: (initiatedBy: string) => void;
@@ -240,16 +216,6 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
   onNextTriviaRound,
   onResetTrivia,
   onSelectTriviaAnswer,
-  onStartBalloonGame,
-  onSelectBalloonContestant,
-  onChooseBalloon,
-  onOfferBalloonBarter,
-  onAcceptBalloonBarter,
-  onKeepBalloon,
-  onTradeBalloon,
-  onRevealFinalBalloon,
-  onUpdateBalloonPrizes,
-  onResetBalloonGame,
   onStartWheelGame,
   onChooseWheelSpinner,
   onSpinWheel,
@@ -330,14 +296,6 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
             ? 'Prize Claimed'
             : `Pool ${curr}${amount.toFixed(0)}`,
           isLive: roomState.activeMode === 'music_bingo' || bingoState?.status === 'active',
-        };
-      }
-      case 'balloons': {
-        const bg = roomState.balloonGameState;
-        const isLive = Boolean(bg && bg.status !== 'idle');
-        return {
-          label: isLive ? `${bg?.status.replace('_', ' ')}` : '12 Balloons Ready',
-          isLive,
         };
       }
       case 'trivia': {
@@ -956,7 +914,7 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
               </div>
               {leaderboard.length === 0 ? (
                 <p className="text-xs text-neutral-500 py-4 text-center">
-                  No player scores yet. Launch Trivia, 12 Balloons, or Singer Bingo to start scoring.
+                  No player scores yet. Launch Trivia or Singer Bingo to start scoring.
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -999,22 +957,6 @@ export const GameModeStudio: React.FC<GameModeStudioProps> = ({
               payload: { winnerName, songTitle, amount },
             });
           }}
-        />
-      )}
-
-      {activeScreen === 'balloons' && roomState.balloonGameState && (
-        <BalloonGameHost
-          balloonGameState={roomState.balloonGameState}
-          roomState={roomState}
-          onSelectContestant={onSelectBalloonContestant || (() => {})}
-          onChooseBalloon={onChooseBalloon || (() => {})}
-          onOfferBarter={onOfferBalloonBarter || (() => {})}
-          onAcceptBarter={onAcceptBalloonBarter || (() => {})}
-          onKeepBalloon={onKeepBalloon || (() => {})}
-          onTradeBalloon={onTradeBalloon || (() => {})}
-          onRevealFinalBalloon={onRevealFinalBalloon || (() => {})}
-          onUpdatePrizes={onUpdateBalloonPrizes || (() => {})}
-          onResetGame={onResetBalloonGame || (() => {})}
         />
       )}
 

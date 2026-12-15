@@ -41,10 +41,6 @@ interface GuestMobileConsoleProps {
   onSpinWheel?: (initiatedBy: string) => void;
   onSubmitCrowdRating?: (contestantId: string, rating: number) => void;
   onSubmitJudgeScore?: (contestantId: string, judgeId: string, pitch: number, tone: number, stagePresence: number, songChoice: number, comments?: string) => void;
-  onChooseBalloon?: (balloonId: string) => void;
-  onAcceptBalloonBarter?: () => void;
-  onKeepBalloon?: () => void;
-  onTradeBalloon?: (newBalloonId: string) => void;
   onGenerateBingoCard?: (isExtraCard?: boolean) => void;
   onDaubBingoCell?: (cardId: string, cellId: string) => void;
   onClaimBingo?: (cardId: string) => void;
@@ -86,17 +82,13 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onSpinWheel,
   onSubmitCrowdRating,
   onSubmitJudgeScore,
-  onChooseBalloon,
-  onAcceptBalloonBarter,
-  onKeepBalloon,
-  onTradeBalloon,
   onGenerateBingoCard,
   onDaubBingoCell,
   onClaimBingo,
   onOpenPromotionsModal,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'music_bingo' | 'trivia' | 'balloons' | 'contest' | 'songs' | 'my_songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
+    'music_bingo' | 'trivia' | 'contest' | 'songs' | 'my_songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
   >('songs');
 
   // Automatic Game Screen Opening: When the host activates a game mode or question,
@@ -113,13 +105,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
     ) {
       setActiveTab('trivia');
     } else if (
-      roomState.activeMode === 'balloons' ||
-      (roomState.balloonGameState &&
-        roomState.balloonGameState.status !== 'idle' &&
-        roomState.balloonGameState.status !== 'game_over')
-    ) {
-      setActiveTab('balloons');
-    } else if (
       roomState.activeMode === 'competition' ||
       (roomState.karaokeCompetition && roomState.karaokeCompetition.status === 'judging_open')
     ) {
@@ -129,7 +114,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
     roomState.activeMode,
     roomState.musicBingoState?.status,
     roomState.triviaState?.status,
-    roomState.balloonGameState?.status,
     roomState.karaokeCompetition?.status,
   ]);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -631,103 +615,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         </div>
       )}
 
-      {/* 12 VIRTUAL BALLOONS GAME LIVE SPECTATOR & CONTESTANT CARD */}
-      {roomState.balloonGameState && roomState.balloonGameState.status !== 'idle' && (
-        <div className="bg-neutral-900 border-2 border-pink-500/60 rounded-3xl p-5 shadow-2xl space-y-4 animate-fadeIn">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-pink-500 animate-ping" />
-              <span className="text-xs font-black uppercase tracking-wider text-pink-400 flex items-center gap-1.5">
-                🎈 12 Balloons Barter Game
-              </span>
-            </div>
-            <span className="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/40 text-[10px] font-bold uppercase">
-              {roomState.balloonGameState.status === 'game_over' ? 'Finished' : 'Live On Stage'}
-            </span>
-          </div>
-
-          {/* Contestant spotlight */}
-          <div className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-3">
-            <div>
-              <span className="text-[10px] uppercase font-bold text-neutral-500 block">Contestant On Stage</span>
-              <span className="text-sm font-extrabold text-white">
-                {roomState.balloonGameState.contestantName || 'Selecting Contestant...'}
-              </span>
-              {roomState.balloonGameState.contestantId === guestPlayerId && (
-                <span className="ml-2 px-2 py-0.5 rounded bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider">
-                  ⭐ IT'S YOU!
-                </span>
-              )}
-            </div>
-
-            {roomState.balloonGameState.chosenBalloonId && (() => {
-              const b = roomState.balloonGameState.balloons.find(x => x.id === roomState.balloonGameState?.chosenBalloonId);
-              if (!b) return null;
-              const color = b.colorHex || b.hexColor || '#EF4444';
-              return (
-                <div className="flex items-center gap-2 text-right">
-                  <div
-                    className="w-7 h-9 rounded-full shadow-md flex items-center justify-center text-[11px] font-mono font-bold text-white"
-                    style={{ backgroundColor: color }}
-                  >
-                    #{b.number}
-                  </div>
-                  <div className="text-left">
-                    <span className="text-[9px] uppercase font-bold text-neutral-500 block">Balloon</span>
-                    <span className="text-xs font-bold text-pink-300">{b.colorName}</span>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* Current offer banner */}
-          {roomState.balloonGameState.currentPointOffer > 0 && roomState.balloonGameState.status !== 'game_over' && (
-            <div className="p-4 rounded-2xl bg-amber-950/40 border border-amber-500/50 text-center space-y-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center justify-center gap-1.5">
-                <Coins className="w-3.5 h-3.5" /> Current Host Barter Offer
-              </span>
-              <div className="text-2xl md:text-3xl font-mono font-black text-amber-300">
-                {roomState.balloonGameState.currentPointOffer.toLocaleString()} Venue Points
-              </div>
-              <div className="flex items-center justify-center gap-3 text-[10px] font-mono text-neutral-400 pt-1">
-                <span>Barter #{roomState.balloonGameState.barterCount}/3</span>
-                <span>•</span>
-                <span>Keeps: {roomState.balloonGameState.keepCount}/3</span>
-                <span>•</span>
-                <span>Trade: {roomState.balloonGameState.tradeCount > 0 ? 'Used' : 'Ready'}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Traded Away Alert */}
-          {roomState.balloonGameState.tradedBalloonPrize && (
-            <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs">
-              <span className="text-rose-400 font-bold block text-[10px] uppercase">💥 Traded Away to the Crowd:</span>
-              <span className="text-white font-bold">
-                {roomState.balloonGameState.tradedBalloonPrize.prizeName} ({roomState.balloonGameState.tradedBalloonPrize.pointEquivalent || roomState.balloonGameState.tradedBalloonPrize.points || 0} pts)
-              </span>
-            </div>
-          )}
-
-          {/* Game Over Result */}
-          {roomState.balloonGameState.status === 'game_over' && (
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 to-pink-500/20 border border-amber-500/50 text-center space-y-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">🏆 Final Result</span>
-              <div className="text-lg font-black text-white">
-                {roomState.balloonGameState.acceptedOffer
-                  ? `${roomState.balloonGameState.contestantName} won ${roomState.balloonGameState.finalPointsWon?.toLocaleString()} Points!`
-                  : `${roomState.balloonGameState.contestantName} won: ${roomState.balloonGameState.finalPrize?.prizeName || 'Grand Prize'}!`}
-              </div>
-            </div>
-          )}
-
-          <p className="text-[11px] text-neutral-400 text-center italic">
-            "{roomState.balloonGameState.lastActionMessage}"
-          </p>
-        </div>
-      )}
-
       {/* REAL-TIME AUDIENCE POLL INTERACTIVE CARD */}
       {activePoll && (
         <div className="bg-neutral-900 border-2 border-fuchsia-500/60 rounded-3xl p-5 shadow-2xl space-y-4 animate-fadeIn">
@@ -935,20 +822,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           )}
         </button>
         <button
-          onClick={() => setActiveTab('balloons')}
-          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
-            activeTab === 'balloons'
-              ? 'bg-gradient-to-r from-red-500 via-pink-500 to-amber-500 text-white font-black shadow-md'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <span>🎈</span>
-          <span className="text-xs">Balloons</span>
-          {roomState.balloonGameState && roomState.balloonGameState.status !== 'idle' && (
-            <span className="w-2 h-2 rounded-full bg-pink-400 animate-ping ml-0.5" />
-          )}
-        </button>
-        <button
           onClick={() => setActiveTab('trivia')}
           className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
             activeTab === 'trivia'
@@ -1073,116 +946,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         </div>
       )}
 
-      {/* 12 VIRTUAL BALLOONS GAME SCREEN */}
-      {activeTab === 'balloons' && roomState.balloonGameState && (
-        <div className="space-y-4">
-          <div className="p-5 rounded-3xl bg-neutral-900 border border-neutral-800 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="text-2xl">🎈</span>
-                <div>
-                  <h3 className="text-sm font-bold text-white">12 Virtual Balloons Game</h3>
-                  <p className="text-[11px] text-neutral-400">
-                    Contestant: <strong className="text-amber-400">{roomState.balloonGameState.contestantName || 'Selecting...'}</strong>
-                  </p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-full bg-pink-500/20 text-pink-300 text-[10px] font-black uppercase">
-                {roomState.balloonGameState.status}
-              </span>
-            </div>
-
-            {/* If Current Guest is Contestant and hasn't picked balloon yet */}
-            {roomState.balloonGameState.contestantId === guestPlayerId && !roomState.balloonGameState.chosenBalloonId && (
-              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-3">
-                <span className="text-xs font-bold text-amber-300 block">
-                  👉 It's your turn! Tap a balloon below to choose your lucky prize:
-                </span>
-                <div className="grid grid-cols-4 gap-2">
-                  {roomState.balloonGameState.balloons.map((b) => (
-                    <button
-                      key={b.id}
-                      onClick={() => onChooseBalloon && onChooseBalloon(b.id)}
-                      className="p-3 rounded-2xl flex flex-col items-center gap-1 transition cursor-pointer active:scale-95 border border-white/10"
-                      style={{ backgroundColor: b.colorHex || b.hexColor || '#EF4444' }}
-                    >
-                      <span className="text-lg">🎈</span>
-                      <span className="text-[10px] font-black text-white">#{b.number}</span>
-                      <span className="text-[9px] font-bold text-white/90 truncate w-full text-center">
-                        {b.colorName}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Contestant Barter Actions */}
-            {roomState.balloonGameState.contestantId === guestPlayerId && roomState.balloonGameState.chosenBalloonId && roomState.balloonGameState.status !== 'game_over' && (
-              <div className="p-4 rounded-2xl bg-neutral-950 border border-amber-500/40 space-y-3">
-                <span className="text-xs font-bold text-white block">Contestant Decision Deck:</span>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    onClick={() => onAcceptBalloonBarter && onAcceptBalloonBarter()}
-                    disabled={roomState.balloonGameState.currentPointOffer <= 0}
-                    className="p-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs transition cursor-pointer disabled:opacity-50"
-                  >
-                    Accept Points
-                  </button>
-                  <button
-                    onClick={() => onKeepBalloon && onKeepBalloon()}
-                    disabled={roomState.balloonGameState.keepCount >= 3}
-                    className="p-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
-                  >
-                    Keep Balloon ({3 - roomState.balloonGameState.keepCount})
-                  </button>
-                  <button
-                    onClick={() => {
-                      const otherB = roomState.balloonGameState?.balloons.find(x => x.id !== roomState.balloonGameState?.chosenBalloonId && !x.isPopped);
-                      if (otherB && onTradeBalloon) onTradeBalloon(otherB.id);
-                    }}
-                    disabled={roomState.balloonGameState.tradeCount >= 1}
-                    className="p-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
-                  >
-                    Trade Balloon
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* General Audience View */}
-            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-              {roomState.balloonGameState.balloons.map((b) => {
-                const isChosen = b.id === roomState.balloonGameState?.chosenBalloonId;
-                const isTraded = b.id === roomState.balloonGameState?.tradedBalloonId;
-                return (
-                  <div
-                    key={b.id}
-                    className={`p-2.5 rounded-2xl text-center space-y-1 border ${
-                      isChosen
-                        ? 'border-amber-400 ring-2 ring-amber-400/50 bg-neutral-950'
-                        : isTraded
-                        ? 'border-rose-500 bg-rose-950/30'
-                        : 'border-neutral-800 bg-neutral-950'
-                    }`}
-                  >
-                    <div
-                      className="w-8 h-10 mx-auto rounded-full shadow-md flex items-center justify-center text-xs font-mono font-bold text-white"
-                      style={{ backgroundColor: b.colorHex || b.hexColor || '#EF4444' }}
-                    >
-                      #{b.number}
-                    </div>
-                    <span className="text-[10px] font-bold text-white block truncate">{b.colorName}</span>
-                    <span className="text-[9px] text-neutral-400 block">
-                      {isChosen ? 'Selected' : isTraded ? 'Traded' : 'Sealed'}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* TAB 1: INTERACTIVE TRIVIA PAD */}
       {activeTab === 'trivia' && (

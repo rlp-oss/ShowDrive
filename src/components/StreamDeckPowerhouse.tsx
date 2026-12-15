@@ -59,7 +59,6 @@ interface StreamDeckPowerhouseProps {
   onStartWheel?: () => void;
   onSpinWheel?: () => void;
   onStartTrivia?: () => void;
-  onStartBalloons?: () => void;
   onStartBingo?: () => void;
   onSetAnnouncement?: (text: string, category: 'specials' | 'karaoke' | 'trivia' | 'general') => void;
   onTriggerVirtualHostCue?: (cueType: string) => void;
@@ -82,7 +81,6 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
   onStartWheel,
   onSpinWheel,
   onStartTrivia,
-  onStartBalloons,
   onStartBingo,
   onSetAnnouncement,
   onTriggerVirtualHostCue,
@@ -631,16 +629,6 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
           actionType: 'START_TRIVIA',
         },
         {
-          id: 'game_balloons',
-          page: 'games',
-          label: '12 Virtual Balloons',
-          subLabel: 'Barter & Trade Game',
-          icon: '🎈',
-          color: 'from-pink-600 via-rose-500 to-amber-500',
-          badge: 'NEW GAME',
-          actionType: 'START_BALLOONS',
-        },
-        {
           id: 'game_music_bingo',
           page: 'games',
           label: 'Singer Bingo Jackpot',
@@ -658,7 +646,8 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
           icon: '🏆',
           color: 'from-rose-600 to-fuchsia-700',
           badge: '$200 CASH',
-          actionType: 'START_BALLOONS',
+          actionType: 'TRIGGER_SOUND',
+          payload: { sound: 'fanfare' },
         },
         {
           id: 'game_wheel_grand_finale',
@@ -987,10 +976,6 @@ export const StreamDeckPowerhouse: React.FC<StreamDeckPowerhouseProps> = ({
 
       case 'START_TRIVIA':
         if (onStartTrivia) onStartTrivia();
-        break;
-
-      case 'START_BALLOONS':
-        if (onStartBalloons) onStartBalloons();
         break;
 
       case 'START_BINGO':

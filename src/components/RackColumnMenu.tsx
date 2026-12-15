@@ -277,7 +277,7 @@ export const RackColumnMenu: React.FC<RackColumnMenuProps> = ({
                 ? 'bg-purple-950/60 border-purple-500 text-purple-200 shadow-sm'
                 : 'bg-neutral-900/60 border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-white'
             }`}
-            title="Singing Rotation + Trivia, Fortune Wheel & Balloons"
+            title="Singing Rotation + Trivia & Fortune Wheel"
           >
             <span className="block text-sm">🎤🏆</span>
             <span className="text-[10px] font-bold block truncate">Karaoke + Games</span>
@@ -305,7 +305,7 @@ export const RackColumnMenu: React.FC<RackColumnMenuProps> = ({
                 ? 'bg-blue-950/60 border-blue-500 text-blue-200 shadow-sm'
                 : 'bg-neutral-900/60 border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-white'
             }`}
-            title="DJ Audio Sets + 12 Balloons, Trivia & Singer Bingo Jackpot"
+            title="DJ Audio Sets + Trivia & Singer Bingo Jackpot"
           >
             <span className="block text-sm">🎧🏆</span>
             <span className="text-[10px] font-bold block truncate">DJ + Games</span>
@@ -319,7 +319,7 @@ export const RackColumnMenu: React.FC<RackColumnMenuProps> = ({
                 ? 'bg-amber-950/60 border-amber-500 text-amber-200 shadow-sm'
                 : 'bg-neutral-900/60 border-neutral-800 hover:border-neutral-700 text-neutral-400 hover:text-white'
             }`}
-            title="12 Balloons, Singer Bingo Jackpot, Fortune Wheel & Trivia"
+            title="Singer Bingo Jackpot, Fortune Wheel & Trivia"
           >
             <span className="block text-sm">🏆</span>
             <span className="text-[10px] font-bold block truncate">Game Show</span>

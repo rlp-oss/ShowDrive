@@ -50,7 +50,6 @@ export interface MasterLeftColumnMenuProps {
   onClearToMinimal: () => void;
   // Live indicators
   activeTriviaRunning?: boolean;
-  activeBalloonRunning?: boolean;
   activeBingoRunning?: boolean;
   activeWheelWaiting?: boolean;
   isFillerMusicActive?: boolean;
@@ -76,7 +75,6 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
   onMountAll,
   onClearToMinimal,
   activeTriviaRunning = false,
-  activeBalloonRunning = false,
   activeBingoRunning = false,
   activeWheelWaiting = false,
   isFillerMusicActive = false,
@@ -300,7 +298,7 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
                 {activePreset === 'dj_gameshow' && <Check className="w-3 h-3 text-blue-400" />}
               </div>
               <span className="text-[10px] text-neutral-400 line-clamp-1">
-                DJ Decks + Balloons, Bingo, Trivia
+                DJ Decks + Bingo, Wheel &amp; Trivia
               </span>
             </button>
 
@@ -315,7 +313,7 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-1 font-bold text-xs">
-                  <span>🏆</span> Game Show Night (Balloons &bull; Bingo &bull; Wheel &bull; Trivia)
+                  <span>🏆</span> Game Show Night (Bingo &bull; Wheel &bull; Trivia &bull; Polls)
                 </div>
                 <span className="text-[10px] text-neutral-400 block truncate">
                   Pure audience game competition, team battles and prize tournaments
@@ -348,7 +346,7 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
             <ul className="space-y-1 text-[10px] text-neutral-400">
               <li>&bull; <strong className="text-white">Karaoke Only:</strong> Live singer queue, media vault &amp; wishlist.</li>
               <li>&bull; <strong className="text-white">DJ Only:</strong> Dual-deck mixer, soundboard pads, 15-key macro pad &amp; MIDI gear.</li>
-              <li>&bull; <strong className="text-white">Game Show:</strong> 12 Balloons, Singer Bingo Jackpot, Fortune Wheel &amp; Crowd Trivia.</li>
+              <li>&bull; <strong className="text-white">Game Show:</strong> Singer Bingo Jackpot, Fortune Wheel &amp; Crowd Trivia.</li>
             </ul>
           </div>
         )}
@@ -488,7 +486,6 @@ export const MasterLeftColumnMenu: React.FC<MasterLeftColumnMenuProps> = ({
 
                 // Live status check
                 const isLive =
-                  (mod.id === 'balloons' && activeBalloonRunning) ||
                   (mod.id === 'trivia' && activeTriviaRunning) ||
                   (mod.id === 'music_bingo' && activeBingoRunning) ||
                   (mod.id === 'wheel' && activeWheelWaiting) ||

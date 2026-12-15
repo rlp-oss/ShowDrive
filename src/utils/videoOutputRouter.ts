@@ -11,7 +11,6 @@ export type StageOutputRole =
   | 'mixed_auto'
   | 'tab_trivia'
   | 'tab_music_bingo'
-  | 'tab_balloons'
   | 'tab_wheel'
   | 'tab_polls'
   | 'tab_competition'
@@ -82,7 +81,7 @@ export const STAGE_OUTPUT_ROLES: OutputRoleMeta[] = [
     group: 'Split & Auto Feeds',
     label: 'All Games & Trivia (Auto-Switch Active Game)',
     shortLabel: 'Games Screen',
-    description: 'Locked to Crowd Trivia, Singer Bingo, 12 Balloons, Fortune Wheel, and Live Polls. Never interrupted by karaoke videos.',
+    description: 'Locked to Crowd Trivia, Singer Bingo, Fortune Wheel, and Live Polls. Never interrupted by karaoke videos.',
     accentClass: 'border-amber-500/60 bg-amber-950/25 text-amber-200',
     badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
   },
@@ -114,15 +113,6 @@ export const STAGE_OUTPUT_ROLES: OutputRoleMeta[] = [
     description: 'Dedicated monitor for the 5-column B-I-N-G-O called tracks board, current track spotlight, and winner alerts.',
     accentClass: 'border-pink-500/60 bg-pink-950/25 text-pink-200',
     badgeClass: 'bg-pink-500/20 text-pink-300 border-pink-500/40',
-  },
-  {
-    id: 'tab_balloons',
-    group: 'Game Tabs',
-    label: 'Tab: 12 Virtual Balloons',
-    shortLabel: '12 Balloons',
-    description: 'Dedicated monitor for the 12 Virtual Balloons barter game, contestant spotlight, and live point offers.',
-    accentClass: 'border-rose-500/60 bg-rose-950/25 text-rose-200',
-    badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
   },
   {
     id: 'tab_wheel',
@@ -257,7 +247,6 @@ const GAME_ROLES: StageOutputRole[] = [
   'games_only',
   'tab_trivia',
   'tab_music_bingo',
-  'tab_balloons',
   'tab_wheel',
   'tab_polls',
 ];

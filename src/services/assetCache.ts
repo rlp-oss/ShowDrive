@@ -193,14 +193,6 @@ const FREQUENT_UI_ICONS: Array<Omit<CachedUiIconEntry, 'version' | 'cachedAt' | 
     svgPath: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 0v20M2 12h20',
   },
   {
-    id: 'balloon',
-    label: '12 Balloons Game',
-    category: 'games',
-    glyph: '🎈',
-    svgViewBox: '0 0 24 24',
-    svgPath: 'M12 2a6 6 0 0 0-6 6c0 4 3 7 6 9 3-2 6-5 6-9a6 6 0 0 0-6-6Zm0 15v5',
-  },
-  {
     id: 'airhorn',
     label: 'Air Horn Drop',
     category: 'soundpad',
