@@ -8,7 +8,7 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Managed_or_Local-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
-**ShowDrive** ([showdrive.ca](https://showdrive.ca))—built and operated by **Great Canadian Hub**—is a full-stack live entertainment operating system for karaoke hosts (KJs), mobile & club DJs, and hospitality venues. One browser-based booth drives dual-deck DJ mixing with 5-stem AI audio isolation, real-time QR singer queues, multi-screen venue stage displays, and live interactive crowd games—while guests join free from their phones with zero app downloads.
+**ShowDrive** ([showdrive.ca](https://showdrive.ca)) is a full-stack live entertainment operating system for karaoke hosts (KJs), mobile & club DJs, and hospitality venues. One browser-based booth drives dual-deck DJ mixing with 5-stem AI audio isolation, real-time QR singer queues, multi-screen venue stage displays, and live interactive crowd games—while guests join free from their phones with zero app downloads.
 
 ---
 
@@ -209,4 +209,4 @@ Quick checklist for Canner / Node.js hosts:
 - **Public Performance Licensing**: ShowDrive is a software console and does not grant blanket public performance licences or distribute copyrighted recordings. Commercial venues and hosts in Canada are responsible for maintaining active licences through **Entandem** (**SOCAN** & **Re:Sound**), or their respective local performing rights organizations outside Canada.
 - **Bring-Your-Own-Media (BYOM)**: Local folders and read-only Google Drive vaults are indexed strictly per account for the host's own session use. Hosts and venues are solely responsible for ensuring all local or cloud-stored media files were legally acquired and properly licensed for commercial playback.
 - **Real-Time AI Stem Separation**: Stem isolation processes audio transiently in real time solely for live DJ mixing and vocal-guide playback and does not grant permission to record, export, or distribute derivative works from copyrighted recordings.
-- **Trademarks**: **ShowDrive™** is a trademark of **Great Canadian Hub**. All third-party product names, services, hardware controllers, and licensing organizations referenced for compatibility remain the property of their respective owners with no implied affiliation or endorsement.
+- **Trademarks**: **ShowDrive™** and the ShowDrive logo are trademarks of **ShowDrive**. All third-party product names, services, hardware controllers, and licensing organizations referenced for compatibility remain the property of their respective owners with no implied affiliation or endorsement.

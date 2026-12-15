@@ -925,7 +925,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 focus:ring-0 focus:ring-offset-0 cursor-pointer shrink-0"
                     />
                     <span>
-                      Optional (CASL): Email me ShowDrive feature updates &amp; seasonal offers from Great Canadian Hub (unsubscribe anytime).
+                      Optional (CASL): Email me ShowDrive feature updates &amp; seasonal offers (unsubscribe anytime).
                     </span>
                   </label>
                 </>

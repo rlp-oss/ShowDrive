@@ -153,10 +153,10 @@ export function buildMasterAdminSubscription(email?: string | null): import('../
 
 export const PLATFORM_COMPLIANCE = {
   homeWebsite: 'https://showdrive.ca',
-  contactEmail: 'privacy@greatcanadianhub.ca',
-  privacyOfficerEmail: 'privacy@greatcanadianhub.ca',
-  stripeRecipientEmail: 'privacy@greatcanadianhub.ca',
-  publisher: 'Great Canadian Hub',
+  contactEmail: 'privacy@showdrive.ca',
+  privacyOfficerEmail: 'privacy@showdrive.ca',
+  stripeRecipientEmail: 'contact@showdrive.ca',
+  publisher: 'ShowDrive',
   jurisdiction: 'Canada (PIPEDA · CASL · Quebec Law 25 · Canadian Copyright Act)',
   currency: 'CAD',
   version: 'ShowDrive v3.5',

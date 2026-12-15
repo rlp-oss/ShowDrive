@@ -543,7 +543,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
                     className="mt-0.5 rounded border-neutral-700 bg-neutral-950 text-fuchsia-500 cursor-pointer shrink-0"
                   />
                   <span>
-                    Optional (CASL): Send me ShowDrive updates &amp; offers from Great Canadian Hub. Unsubscribe anytime.
+                    Optional (CASL): Send me ShowDrive updates &amp; offers. Unsubscribe anytime.
                   </span>
                 </label>
               </div>
@@ -1262,7 +1262,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             />
             <div className="space-y-1">
               <p className="text-neutral-300 font-medium">
-                ShowDrive · showdrive.ca · {PLATFORM_COMPLIANCE.publisher}
+                ShowDrive · showdrive.ca
               </p>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <PrivacyContactButton
@@ -1333,7 +1333,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 border-t border-neutral-900/80 pt-4 text-[11px] text-neutral-500 leading-relaxed text-center md:text-left">
-          ShowDrive&trade; is a trademark of {PLATFORM_COMPLIANCE.publisher}. YouTube&reg;, Google&reg;, Google Drive&reg;, Spotify&reg;, Apple Music&reg;, Amazon Music&reg;, Stripe&reg;, TikTok&reg;, Twitch&reg;, Pioneer DJ&reg;, rekordbox&reg;, Numark&reg;, Denon DJ&reg;, Hercules&reg;, KaraFun&reg;, VirtualDJ&reg;, CompuHost&reg;, Singa&reg;, Sunfly&reg;, Sound Choice&reg;, SOCAN&reg;, Re:Sound&reg;, and Entandem&reg; are registered trademarks of their respective owners. ShowDrive is an independent platform and is not affiliated with, sponsored by, or endorsed by any third-party brand.
+          ShowDrive&trade; and the ShowDrive logo are trademarks of ShowDrive. YouTube&reg;, Google&reg;, Google Drive&reg;, Spotify&reg;, Apple Music&reg;, Amazon Music&reg;, Stripe&reg;, TikTok&reg;, Twitch&reg;, Pioneer DJ&reg;, rekordbox&reg;, Numark&reg;, Denon DJ&reg;, Hercules&reg;, KaraFun&reg;, VirtualDJ&reg;, CompuHost&reg;, Singa&reg;, Sunfly&reg;, Sound Choice&reg;, SOCAN&reg;, Re:Sound&reg;, and Entandem&reg; are registered trademarks of their respective owners. ShowDrive is an independent platform and is not affiliated with, sponsored by, or endorsed by any third-party brand.
         </div>
       </footer>
     </div>

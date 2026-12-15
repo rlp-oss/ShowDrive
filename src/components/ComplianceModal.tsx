@@ -255,7 +255,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 <a href={PLATFORM_COMPLIANCE.homeWebsite} target="_blank" rel="noopener noreferrer" className="text-emerald-400 underline">
                   {PLATFORM_COMPLIANCE.homeWebsite}
                 </a>
-                ), operated by <strong>{PLATFORM_COMPLIANCE.publisher}</strong>. These Terms are governed by the federal laws of Canada and the applicable provincial laws of Canada where you reside, without limiting any non-waivable statutory rights under provincial Consumer Protection Acts (including Ontario, British Columbia, Alberta, and the Quebec Consumer Protection Act).
+                ). These Terms are governed by the federal laws of Canada and the applicable provincial laws of Canada where you reside, without limiting any non-waivable statutory rights under provincial Consumer Protection Acts (including Ontario, British Columbia, Alberta, and the Quebec Consumer Protection Act).
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">2. Free Player Access vs. Paid Host Plans (All-In CAD Pricing)</h4>
@@ -292,7 +292,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
 
               <h4 className="text-xs font-bold text-white pt-1">4. Third-Party Hardware, Software &amp; Registered Trademarks</h4>
               <p>
-                ShowDrive supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API, CSV/history migration from third-party karaoke/DJ software, and official embedded media players. All third-party brand names, product names, and controller models are registered trademarks or trademarks of their respective owners. ShowDrive and Great Canadian Hub are not affiliated with, sponsored by, or endorsed by any third-party brand. See the{' '}
+                ShowDrive supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API, CSV/history migration from third-party karaoke/DJ software, and official embedded media players. All third-party brand names, product names, and controller models are registered trademarks or trademarks of their respective owners. ShowDrive is not affiliated with, sponsored by, or endorsed by any third-party brand. See the{' '}
                 <button
                   type="button"
                   onClick={() => setActiveTab('trademarks')}
@@ -368,7 +368,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   <strong>Transactional Messages Exempt Under CASL:</strong> Essential service communications—such as Stripe payment receipts, security notices, and account-requested verifications—are sent solely to fulfill your requested service.
                 </li>
                 <li>
-                  <strong>Clear Sender Identification:</strong> Every message identifies <strong>Great Canadian Hub / ShowDrive</strong>, our website ({PLATFORM_COMPLIANCE.homeWebsite}), and our designated Privacy &amp; Compliance Officer contact channel.
+                  <strong>Clear Sender Identification:</strong> Every message identifies <strong>ShowDrive</strong>, our website ({PLATFORM_COMPLIANCE.homeWebsite}), and our designated Privacy &amp; Compliance Officer contact channel.
                 </li>
                 <li>
                   <strong>Instant, Zero-Cost Unsubscribe:</strong> You may withdraw marketing consent at any time inside the{' '}
@@ -436,7 +436,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                   Nominative Fair Use &amp; Independent Platform Declaration (Trademarks Act, R.S.C., 1985, c. T-13)
                 </p>
                 <p className="text-[11px] text-neutral-300 leading-relaxed">
-                  <strong>ShowDrive&trade;</strong> is a trademark of <strong>{PLATFORM_COMPLIANCE.publisher}</strong>. All third-party product names, software titles, streaming services, hardware controller models, and licensing organizations referenced in ShowDrive for compatibility, CSV history migration, official embedded playback, or legal education remain the exclusive property of their respective trademark owners. Their mention is strictly descriptive/nominative and does <strong>not</strong> imply any affiliation with, sponsorship by, or endorsement of ShowDrive.
+                  <strong>ShowDrive&trade;</strong> and the ShowDrive logo are trademarks of <strong>ShowDrive</strong>. All third-party product names, software titles, streaming services, hardware controller models, and licensing organizations referenced in ShowDrive for compatibility, CSV history migration, official embedded playback, or legal education remain the exclusive property of their respective trademark owners. Their mention is strictly descriptive/nominative and does <strong>not</strong> imply any affiliation with, sponsorship by, or endorsement of ShowDrive.
                 </p>
               </div>
 

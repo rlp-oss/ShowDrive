@@ -1,6 +1,6 @@
 const SITE_URL = 'https://showdrive.ca';
-const SUPPORT_EMAIL = 'contact@greatcanadianhub.ca';
-const PRIVACY_EMAIL = 'privacy@greatcanadianhub.ca';
+const SUPPORT_EMAIL = 'contact@showdrive.ca';
+const PRIVACY_EMAIL = 'privacy@showdrive.ca';
 const SUPPORT_PHONE = '+1 (587) 859-7208';
 const SUPPORT_PHONE_HREF = 'tel:+15878597208';
 const MAILING_ADDRESS = '5919 61 Avenue, Red Deer, Alberta, T4N 4W9, Canada';
@@ -178,7 +178,7 @@ function renderLegalShell(params: {
   <main>
     ${params.bodyHtml}
     <footer>
-      <div>&copy; 2026 ShowDrive &middot; Operated by Great Canadian Hub &middot; Red Deer, Alberta, Canada</div>
+      <div>&copy; 2026 ShowDrive &middot; Red Deer, Alberta, Canada</div>
       <div style="display:flex;gap:14px;">
         <a href="/support">Support</a>
         <a href="/privacy-policy">Privacy</a>
@@ -194,12 +194,12 @@ export function renderSupportPageHtml(): string {
   return renderLegalShell({
     title: 'Customer Support',
     description:
-      'Get billing, account, subscription, and technical support for ShowDrive (operated by Great Canadian Hub in Red Deer, Alberta, Canada).',
+      'Get billing, account, subscription, and technical support for ShowDrive (Red Deer, Alberta, Canada).',
     canonicalPath: '/support',
     activeNav: 'support',
     bodyHtml: `
       <h1>ShowDrive Customer Support</h1>
-      <p class="meta">Operated by Great Canadian Hub &middot; Last updated ${LAST_UPDATED}</p>
+      <p class="meta">ShowDrive &middot; Last updated ${LAST_UPDATED}</p>
 
       <p>Need help with your ShowDrive account, subscription billing, live DJ/karaoke booth setup, or a charge on your statement? Reach our Canadian support team directly using any method below.</p>
 
@@ -223,7 +223,7 @@ export function renderSupportPageHtml(): string {
 
       <div class="panel">
         <div class="label">Mailing Address</div>
-        <div class="value">Great Canadian Hub (ShowDrive)</div>
+        <div class="value">ShowDrive</div>
         <p style="margin:4px 0 0;">${MAILING_ADDRESS}</p>
       </div>
 
@@ -255,9 +255,9 @@ export function renderPrivacyPolicyPageHtml(): string {
     activeNav: 'privacy',
     bodyHtml: `
       <h1>Privacy Policy</h1>
-      <p class="meta">ShowDrive (operated by Great Canadian Hub) &middot; Effective ${LAST_UPDATED}</p>
+      <p class="meta">ShowDrive &middot; Effective ${LAST_UPDATED}</p>
 
-      <p>Great Canadian Hub (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) operates the <strong>ShowDrive</strong> platform at <a href="${SITE_URL}">${SITE_URL}</a>. This Privacy Policy explains what personal information we collect, how we use it, the parties to whom it may be disclosed, the method of disclosure, and the technical and organizational security practices we maintain to safeguard your information in accordance with Canada&rsquo;s <strong>PIPEDA</strong>, Alberta&rsquo;s <strong>PIPA</strong>, <strong>CASL</strong>, and Quebec&rsquo;s <strong>Law 25</strong>.</p>
+      <p><strong>ShowDrive</strong> (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) operates the ShowDrive platform at <a href="${SITE_URL}">${SITE_URL}</a>. This Privacy Policy explains what personal information we collect, how we use it, the parties to whom it may be disclosed, the method of disclosure, and the technical and organizational security practices we maintain to safeguard your information in accordance with Canada&rsquo;s <strong>PIPEDA</strong>, Alberta&rsquo;s <strong>PIPA</strong>, <strong>CASL</strong>, and Quebec&rsquo;s <strong>Law 25</strong>.</p>
 
       <h2>1. Information We Collect</h2>
       <ul>
@@ -303,7 +303,7 @@ export function renderPrivacyPolicyPageHtml(): string {
 
       <h2>6. Privacy Officer Contact</h2>
       <div class="panel">
-        <p style="margin:0 0 6px;"><strong>Privacy Officer &mdash; Great Canadian Hub (ShowDrive)</strong></p>
+        <p style="margin:0 0 6px;"><strong>Privacy Officer &mdash; ShowDrive</strong></p>
         <p style="margin:0 0 4px;">Email: <a href="mailto:${PRIVACY_EMAIL}">${PRIVACY_EMAIL}</a> &middot; Support: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
         <p style="margin:0 0 4px;">Phone: <a href="${SUPPORT_PHONE_HREF}">${SUPPORT_PHONE}</a></p>
         <p style="margin:0;">Address: ${MAILING_ADDRESS}</p>
@@ -316,14 +316,14 @@ export function renderTermsOfServicePageHtml(): string {
   return renderLegalShell({
     title: 'Terms of Service',
     description:
-      'Terms of Service for ShowDrive live DJ, karaoke, and crowd trivia hosting software operated by Great Canadian Hub in Alberta, Canada.',
+      'Terms of Service for ShowDrive live DJ, karaoke, and crowd trivia hosting software in Alberta, Canada.',
     canonicalPath: '/terms-of-service',
     activeNav: 'terms',
     bodyHtml: `
       <h1>Terms of Service</h1>
-      <p class="meta">ShowDrive (operated by Great Canadian Hub) &middot; Effective ${LAST_UPDATED}</p>
+      <p class="meta">ShowDrive &middot; Effective ${LAST_UPDATED}</p>
 
-      <p>Welcome to <strong>ShowDrive</strong> (<a href="${SITE_URL}">${SITE_URL}</a>), operated by <strong>Great Canadian Hub</strong> in Red Deer, Alberta, Canada. By creating an account, subscribing, or using ShowDrive, you agree to these Terms of Service and our <a href="/privacy-policy">Privacy Policy</a>.</p>
+      <p>Welcome to <strong>ShowDrive</strong> (<a href="${SITE_URL}">${SITE_URL}</a>), based in Red Deer, Alberta, Canada. By creating an account, subscribing, or using ShowDrive, you agree to these Terms of Service and our <a href="/privacy-policy">Privacy Policy</a>.</p>
 
       <h2>1. Description of Service</h2>
       <p>ShowDrive is a web-based live entertainment hosting platform providing karaoke queue management, dual-deck DJ playback, real-time stem isolation, interactive trivia and crowd games, stage screen routing, venue promotions, and host scheduling tools for DJs, KJs, hosts, and venues.</p>
@@ -350,17 +350,17 @@ export function renderTermsOfServicePageHtml(): string {
       </ul>
 
       <h2>5. Intellectual Property</h2>
-      <p>All ShowDrive software, user interfaces, graphics, logos, trivia question sets, and trademarks are the property of Great Canadian Hub or its licensors. You retain full ownership of your own venue branding, media libraries, and customer data.</p>
+      <p>All ShowDrive software, user interfaces, graphics, logos, trivia question sets, and trademarks are the property of ShowDrive or its licensors. You retain full ownership of your own venue branding, media libraries, and customer data.</p>
 
       <h2>6. Disclaimer &amp; Limitation of Liability</h2>
-      <p>ShowDrive is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. While we design ShowDrive for live booth stability (including offline caching), we cannot guarantee uninterrupted internet connectivity or zero hardware/browser defects at live venues. To the maximum extent permitted by Canadian law, Great Canadian Hub&rsquo;s aggregate liability for any claim arising out of or relating to ShowDrive is limited to the subscription fees you paid to us during the three (3) months preceding the claim.</p>
+      <p>ShowDrive is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. While we design ShowDrive for live booth stability (including offline caching), we cannot guarantee uninterrupted internet connectivity or zero hardware/browser defects at live venues. To the maximum extent permitted by Canadian law, ShowDrive&rsquo;s aggregate liability for any claim arising out of or relating to ShowDrive is limited to the subscription fees you paid to us during the three (3) months preceding the claim.</p>
 
       <h2>7. Governing Law</h2>
       <p>These Terms are governed by the laws of the <strong>Province of Alberta</strong> and the federal laws of <strong>Canada</strong> applicable therein, without regard to conflict-of-law principles.</p>
 
       <h2>8. Contact Us</h2>
       <div class="panel">
-        <p style="margin:0 0 6px;"><strong>Great Canadian Hub (ShowDrive)</strong></p>
+        <p style="margin:0 0 6px;"><strong>ShowDrive</strong></p>
         <p style="margin:0 0 4px;">Support: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> &middot; Phone: <a href="${SUPPORT_PHONE_HREF}">${SUPPORT_PHONE}</a></p>
         <p style="margin:0;">Address: ${MAILING_ADDRESS}</p>
       </div>

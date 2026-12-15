@@ -6932,8 +6932,8 @@ app.get('/api/singers/export', (_req: Request, res: Response) => {
 });
 
 // --- STRIPE & HOST SUBSCRIPTION SYSTEM (SERVER-AUTHORITATIVE) ---
-const STRIPE_RECIPIENT_EMAIL = 'contact@greatcanadianhub.ca';
-const COMPLIANCE_CONTACT_EMAIL = 'privacy@greatcanadianhub.ca';
+const STRIPE_RECIPIENT_EMAIL = 'contact@showdrive.ca';
+const COMPLIANCE_CONTACT_EMAIL = 'privacy@showdrive.ca';
 const COMPLIANCE_HOME_WEBSITE = 'https://showdrive.ca';
 const MASTER_ADMIN_EMAIL = 'codygermain032@gmail.com';
 
@@ -8662,8 +8662,8 @@ function generatePersonalizedWinBackContent(
             </p>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 16px; font-size: 11px; color: #71717a; text-align: center;">
-            Sent by Great Canadian Hub / ShowDrive (<a href="https://showdrive.ca" style="color: #c084fc;">showdrive.ca</a>) • Contact: <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a><br/>
-            CASL Notice: You may withdraw promotional email consent at any time inside Legal &amp; Privacy &rarr; Your Data &amp; Rights or by replying UNSUBSCRIBE to contact@greatcanadianhub.ca.
+            Sent by ShowDrive (<a href="https://showdrive.ca" style="color: #c084fc;">showdrive.ca</a>) • Contact: <a href="mailto:contact@showdrive.ca" style="color: #c084fc;">contact@showdrive.ca</a><br/>
+            CASL Notice: You may withdraw promotional email consent at any time inside Legal &amp; Privacy &rarr; Your Data &amp; Rights or by replying UNSUBSCRIBE to contact@showdrive.ca.
           </div>
         </div>
       `,
@@ -8696,7 +8696,7 @@ function generatePersonalizedWinBackContent(
             </a>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
-            Great Canadian Hub / ShowDrive • showdrive.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
+            ShowDrive • showdrive.ca • <a href="mailto:contact@showdrive.ca" style="color: #c084fc;">contact@showdrive.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
@@ -8724,7 +8724,7 @@ function generatePersonalizedWinBackContent(
             </a>
           </div>
           <div style="border-top: 1px solid #27272a; padding-top: 12px; font-size: 11px; color: #71717a; text-align: center;">
-            Great Canadian Hub / ShowDrive • showdrive.ca • <a href="mailto:contact@greatcanadianhub.ca" style="color: #c084fc;">contact@greatcanadianhub.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
+            ShowDrive • showdrive.ca • <a href="mailto:contact@showdrive.ca" style="color: #c084fc;">contact@showdrive.ca</a> • Reply UNSUBSCRIBE anytime under CASL.
           </div>
         </div>
       `,
