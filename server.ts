@@ -2282,11 +2282,16 @@ app.post('/api/auth/logout', (req: Request, res: Response): void => {
 
 // Public browser-safe OAuth configuration loaded at runtime so Canner env vars work without rebuilds
 app.get('/api/auth/public-config', (_req: Request, res: Response): void => {
-  const googleOAuthClientId = (
+  const rawGoogleClientId = (
     process.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
     process.env.GOOGLE_OAUTH_CLIENT_ID ||
     ''
   ).replace(/['"\s]+/g, '');
+  // Never expose an accidentally pasted Client Secret (GOCSPX-...) — only public Web Client IDs
+  const googleOAuthClientId =
+    rawGoogleClientId.endsWith('.apps.googleusercontent.com') && !rawGoogleClientId.startsWith('GOCSPX-')
+      ? rawGoogleClientId
+      : '';
   const googleDriveApiKey = (
     process.env.VITE_GOOGLE_DRIVE_API_KEY ||
     process.env.GOOGLE_DRIVE_API_KEY ||

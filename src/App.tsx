@@ -683,23 +683,11 @@ export default function App() {
   const [isPromotionsModalOpen, setIsPromotionsModalOpen] = useState(false);
   const [complianceModalTab, setComplianceModalTab] = useState<ComplianceModalTab | null>(null);
 
-  // Persistent Host Sidebar & Preset State
-  const [isHostSidebarVisible, setIsHostSidebarVisible] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('crowdpilot_host_sidebar_visible');
-      if (saved !== null) return saved === 'true';
-    } catch {}
-    return true; // Default visible for instant access
-  });
+  // Master Side Menu visibility (defaults hidden so the UI stays clean until opened)
+  const [isHostSidebarVisible, setIsHostSidebarVisible] = useState<boolean>(false);
 
   const handleToggleHostSidebar = () => {
-    setIsHostSidebarVisible((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('crowdpilot_host_sidebar_visible', String(next));
-      } catch {}
-      return next;
-    });
+    setIsHostSidebarVisible((prev) => !prev);
   };
 
   const [activeHostPreset, setActiveHostPreset] = useState<RackPresetId>(() => {
@@ -2634,6 +2622,7 @@ export default function App() {
         currentSubscription={currentSubscription}
         isHostSidebarVisible={isHostSidebarVisible}
         onToggleHostSidebar={handleToggleHostSidebar}
+        onSetHostSidebarVisible={setIsHostSidebarVisible}
         onOpenAuthModal={() => openAuthModal(currentView === 'host' ? 'host' : 'player', 'login')}
         onLogout={handleLogout}
         onOpenVenueManager={() => setIsVenueModalOpen(true)}

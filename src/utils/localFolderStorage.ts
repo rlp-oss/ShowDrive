@@ -5,8 +5,9 @@
 
 /**
  * Persistent Local Music Folder Storage using the File System Access API + IndexedDB.
- * Allows DJs to mount a local music directory once and restore all local audio/video
- * blob URLs across browser refreshes (F5) with a single click, avoiding dead object URLs.
+ * Designed for massive DJ libraries (50,000–500,000+ local tracks) on older PCs:
+ * scans directory entries lazily WITHOUT calling handle.getFile() or creating blob URLs
+ * until a track is actually loaded onto Deck A or Deck B.
  */
 
 const DB_NAME = 'crowdpilot_local_dj_folders_db';
@@ -14,18 +15,32 @@ const DB_VERSION = 1;
 const STORE_NAME = 'directory_handles';
 const PRIMARY_KEY = 'primary_music_folder';
 
-const ACCEPTED_MEDIA_REGEX = /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm|avi|wmv|mkv)$/i;
-const MAX_SCAN_FILES = 5000;
-const MAX_RECURSION_DEPTH = 30;
+const ACCEPTED_MEDIA_REGEX = /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm|avi|wmv|mkv|opus|wma|aiff|aif)$/i;
+const VIDEO_MEDIA_REGEX = /\.(mp4|webm|avi|wmv|mkv)$/i;
+const MAX_SCAN_FILES = 500000;
+const MAX_RECURSION_DEPTH = 40;
 
 export interface SavedFolderInfo {
   name: string;
   savedAt: number;
 }
 
-export interface ScannedLocalMediaFile {
-  file: File;
+export interface ScannedLocalMediaEntry {
+  name: string;
   relativePath: string;
+  handle: FileSystemFileHandle;
+  isVideo: boolean;
+}
+
+export interface FolderScanProgress {
+  scannedFiles: number;
+  foldersScanned: number;
+  currentFolder: string;
+}
+
+export interface FolderScanOptions {
+  onProgress?: (progress: FolderScanProgress) => void;
+  signal?: { cancelled: boolean };
 }
 
 interface StoredFolderRecord {
@@ -129,44 +144,78 @@ export async function getSavedMusicFolderInfo(): Promise<SavedFolderInfo | null>
   };
 }
 
-async function scanDirectoryMediaFiles(
-  rootHandle: DirectoryHandleWithPermission
-): Promise<ScannedLocalMediaFile[]> {
-  const results: ScannedLocalMediaFile[] = [];
+function yieldToMainThread(): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, 0);
+  });
+}
+
+/**
+ * Recursively scans a directory for supported media files using lightweight FileSystemFileHandle
+ * references only (no eager getFile() disk opens), yielding periodically so 50,000+ track libraries
+ * scan smoothly even on older hardware.
+ */
+async function scanDirectoryMediaEntries(
+  rootHandle: DirectoryHandleWithPermission,
+  options?: FolderScanOptions
+): Promise<ScannedLocalMediaEntry[]> {
+  const results: ScannedLocalMediaEntry[] = [];
   const queue: Array<{ handle: DirectoryHandleWithPermission; prefix: string; depth: number }> = [
     { handle: rootHandle, prefix: '', depth: 0 },
   ];
 
+  let foldersScanned = 0;
+  let entriesSinceYield = 0;
+  let lastProgressAt = 0;
+
   while (queue.length > 0 && results.length < MAX_SCAN_FILES) {
+    if (options?.signal?.cancelled) break;
     const current = queue.shift()!;
     if (current.depth > MAX_RECURSION_DEPTH) continue;
 
+    foldersScanned += 1;
+    const currentFolderLabel = current.prefix || rootHandle.name || 'Music Folder';
+
     try {
       for await (const entry of current.handle.values()) {
-        if (results.length >= MAX_SCAN_FILES) break;
-        const relPath = current.prefix ? `${current.prefix}/${entry.name}` : entry.name;
+        if (options?.signal?.cancelled || results.length >= MAX_SCAN_FILES) break;
+        entriesSinceYield += 1;
+
+        const name = entry.name;
+        const relPath = current.prefix ? `${current.prefix}/${name}` : name;
 
         if (entry.kind === 'file') {
-          if (ACCEPTED_MEDIA_REGEX.test(entry.name)) {
-            try {
-              const file = await (entry as FileSystemFileHandle).getFile();
-              if (
-                file.type.startsWith('audio/') ||
-                file.type.startsWith('video/') ||
-                ACCEPTED_MEDIA_REGEX.test(file.name)
-              ) {
-                results.push({ file, relativePath: relPath });
-              }
-            } catch {
-              // skip unreadable files
-            }
+          if (ACCEPTED_MEDIA_REGEX.test(name)) {
+            results.push({
+              name,
+              relativePath: relPath,
+              handle: entry as FileSystemFileHandle,
+              isVideo: VIDEO_MEDIA_REGEX.test(name),
+            });
           }
         } else if (entry.kind === 'directory' && current.depth < MAX_RECURSION_DEPTH) {
-          queue.push({
-            handle: entry as DirectoryHandleWithPermission,
-            prefix: relPath,
-            depth: current.depth + 1,
-          });
+          // Skip common hidden/system folders to speed up large drives
+          if (!name.startsWith('.') && name !== '$RECYCLE.BIN' && name !== 'System Volume Information') {
+            queue.push({
+              handle: entry as DirectoryHandleWithPermission,
+              prefix: relPath,
+              depth: current.depth + 1,
+            });
+          }
+        }
+
+        if (entriesSinceYield >= 500) {
+          entriesSinceYield = 0;
+          const now = performance.now();
+          if (options?.onProgress && now - lastProgressAt >= 120) {
+            lastProgressAt = now;
+            options.onProgress({
+              scannedFiles: results.length,
+              foldersScanned,
+              currentFolder: currentFolderLabel,
+            });
+          }
+          await yieldToMainThread();
         }
       }
     } catch {
@@ -174,12 +223,28 @@ async function scanDirectoryMediaFiles(
     }
   }
 
+  if (options?.onProgress) {
+    options.onProgress({
+      scannedFiles: results.length,
+      foldersScanned,
+      currentFolder: rootHandle.name || 'Music Folder',
+    });
+  }
+
   return results;
 }
 
-export async function pickAndPersistMusicFolder(): Promise<{
+export async function resolveLocalMediaFile(entry: File | FileSystemFileHandle): Promise<File> {
+  if (typeof File !== 'undefined' && entry instanceof File) {
+    return entry;
+  }
+  return (entry as FileSystemFileHandle).getFile();
+}
+
+export async function pickAndPersistMusicFolder(options?: FolderScanOptions): Promise<{
   folderName: string;
-  files: ScannedLocalMediaFile[];
+  entries: ScannedLocalMediaEntry[];
+  cancelled: boolean;
 } | null> {
   if (!isPersistentFolderSupported()) return null;
 
@@ -197,22 +262,26 @@ export async function pickAndPersistMusicFolder(): Promise<{
     savedAt: Date.now(),
   });
 
-  const files = await scanDirectoryMediaFiles(handle);
-  return { folderName, files };
+  const entries = await scanDirectoryMediaEntries(handle, options);
+  return { folderName, entries, cancelled: Boolean(options?.signal?.cancelled) };
 }
 
-export async function restoreSavedMusicFolder(requestPermissionIfNeeded = true): Promise<{
+export async function restoreSavedMusicFolder(
+  requestPermissionIfNeeded = true,
+  options?: FolderScanOptions
+): Promise<{
   status: 'restored' | 'needs_permission' | 'empty' | 'unsupported';
   folderName?: string;
-  files: ScannedLocalMediaFile[];
+  entries: ScannedLocalMediaEntry[];
+  cancelled?: boolean;
 }> {
   if (!isPersistentFolderSupported()) {
-    return { status: 'unsupported', files: [] };
+    return { status: 'unsupported', entries: [] };
   }
 
   const record = await loadFolderRecord();
   if (!record || !record.handle) {
-    return { status: 'empty', files: [] };
+    return { status: 'empty', entries: [] };
   }
 
   const handle = record.handle as DirectoryHandleWithPermission;
@@ -226,7 +295,7 @@ export async function restoreSavedMusicFolder(requestPermissionIfNeeded = true):
         return {
           status: 'needs_permission',
           folderName: record.name || handle.name,
-          files: [],
+          entries: [],
         };
       }
       permission = await handle.requestPermission({ mode: 'read' });
@@ -235,21 +304,22 @@ export async function restoreSavedMusicFolder(requestPermissionIfNeeded = true):
       return {
         status: 'needs_permission',
         folderName: record.name || handle.name,
-        files: [],
+        entries: [],
       };
     }
 
-    const files = await scanDirectoryMediaFiles(handle);
+    const entries = await scanDirectoryMediaEntries(handle, options);
     return {
       status: 'restored',
       folderName: record.name || handle.name,
-      files,
+      entries,
+      cancelled: Boolean(options?.signal?.cancelled),
     };
   } catch {
     return {
       status: 'needs_permission',
       folderName: record.name || handle.name,
-      files: [],
+      entries: [],
     };
   }
 }

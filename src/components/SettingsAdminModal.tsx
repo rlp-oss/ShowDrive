@@ -1256,9 +1256,9 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-neutral-900">
                       <div>
-                        <div className="text-sm font-semibold text-white">Host Sidebar Dock</div>
+                        <div className="text-sm font-semibold text-white">Master Side Menu</div>
                         <p className="text-xs text-neutral-400 mt-0.5">
-                          Show or hide the collapsible sidebar navigation dock inside the Host Console.
+                          Show or hide the slide-out Master Side Menu containing views, venue, settings, and account controls.
                         </p>
                       </div>
                       <button
@@ -1270,7 +1270,7 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                             : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:text-white'
                         }`}
                       >
-                        {isHostSidebarVisible ? 'Sidebar Visible' : 'Sidebar Hidden'}
+                        {isHostSidebarVisible ? 'Menu Open' : 'Menu Hidden'}
                       </button>
                     </div>
 

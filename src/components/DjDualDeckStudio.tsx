@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useDeferredValue } from 'react';
 import {
   Disc3,
   Play,
@@ -40,6 +40,8 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   RefreshCw,
   HardDrive,
 } from 'lucide-react';
@@ -64,7 +66,10 @@ import {
   getSavedMusicFolderInfo,
   restoreSavedMusicFolder,
   clearSavedMusicFolder,
+  resolveLocalMediaFile,
   SavedFolderInfo,
+  ScannedLocalMediaEntry,
+  FolderScanProgress,
 } from '../utils/localFolderStorage';
 import {
   LOUDNESS_TARGETS,
@@ -509,7 +514,38 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [savedFolderInfo, setSavedFolderInfo] = useState<SavedFolderInfo | null>(null);
   const [mountedFolderName, setMountedFolderName] = useState<string | null>(null);
   const [isRestoringFolder, setIsRestoringFolder] = useState(false);
+  const [folderScanProgress, setFolderScanProgress] = useState<FolderScanProgress | null>(null);
+  const folderScanCancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
   const [showBoothGuide, setShowBoothGuide] = useState(false);
+
+  // Lazy local media handles/files registry (supports 50,000+ local tracks with minimal RAM)
+  const localMediaRegistryRef = useRef<Map<string, File | FileSystemFileHandle>>(new Map());
+  const localNameRegistryRef = useRef<Map<string, File | FileSystemFileHandle>>(new Map());
+  const deckABlobUrlRef = useRef<string | null>(null);
+  const deckBBlobUrlRef = useRef<string | null>(null);
+  const deckALoadTokenRef = useRef(0);
+  const deckBLoadTokenRef = useRef(0);
+  const [localRegistryVersion, setLocalRegistryVersion] = useState(0);
+
+  // DJ Crate Search, Source Filter & Pagination (keeps 50,000+ track crate instant on older PCs)
+  const CRATE_PAGE_SIZE = 100;
+  const [crateSearchQuery, setCrateSearchQuery] = useState('');
+  const deferredCrateSearchQuery = useDeferredValue(crateSearchQuery);
+  const [crateSourceFilter, setCrateSourceFilter] = useState<'all' | 'local' | 'streaming'>('all');
+  const [cratePage, setCratePage] = useState(1);
+
+  // Cue precision, pending seek & visual confirmation state
+  const pendingSeekARef = useRef<number | null>(null);
+  const pendingSeekBRef = useRef<number | null>(null);
+  const cuePreviewActiveRef = useRef<{ A: boolean; B: boolean }>({ A: false, B: false });
+  const [cueSetFlash, setCueSetFlash] = useState<{ deck: 'A' | 'B'; sec: number } | null>(null);
+  const cueSetFlashTimerRef = useRef<number | null>(null);
+
+  // VDJ Live-Deck Safeguard alert (prevents hijacking an actively playing audio deck)
+  const [vdjSafeguardNotice, setVdjSafeguardNotice] = useState<{
+    message: string;
+    idleDeck?: 'A' | 'B';
+  } | null>(null);
 
   const activeVdjOffsetKey =
     vdjActiveVideo?.youtubeId ||
@@ -811,8 +847,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       audioBRef.current.volume = Math.max(0, Math.min(1, stagedB.effectiveOutputPercent / 100));
     }
 
-    // Deck A YouTube
-    if (ytPlayerARef.current && ytReadyARef.current) {
+    // Deck A YouTube (only touch YT player when Deck A actually holds a YouTube track)
+    if (s.deckATrack?.source === 'youtube' && ytPlayerARef.current && ytReadyARef.current) {
       try {
         const keyA = getUniversalTrackNormalizationKey(s.deckATrack, s.deckATrack?.youtubeId || null);
         const stagedYtA = computeUniversalStagedVolume({
@@ -828,8 +864,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       } catch {}
     }
 
-    // Deck B YouTube
-    if (ytPlayerBRef.current && ytReadyBRef.current) {
+    // Deck B YouTube (only touch YT player when Deck B actually holds a YouTube track)
+    if (s.deckBTrack?.source === 'youtube' && ytPlayerBRef.current && ytReadyBRef.current) {
       try {
         const keyB = getUniversalTrackNormalizationKey(s.deckBTrack, s.deckBTrack?.youtubeId || null);
         const stagedYtB = computeUniversalStagedVolume({
@@ -881,6 +917,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
       const source = ctx.createMediaElementSource(audioEl);
 
       const inputTrimGain = ctx.createGain();
@@ -1058,50 +1097,196 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     });
   }, []);
 
-  // Load track onto Deck A or B (stops opposite media engine on that deck cleanly)
+  // Cleanly tear down a deck's YouTube IFrame player when switching that deck to a Local File
+  // so a hidden starter YouTube video can never accidentally resume audio in the background.
+  const destroyDeckYouTubePlayer = useCallback((deck: 'A' | 'B') => {
+    const playerRef = deck === 'A' ? ytPlayerARef : ytPlayerBRef;
+    const readyRef = deck === 'A' ? ytReadyARef : ytReadyBRef;
+    const loadedRef = deck === 'A' ? ytLoadedIdARef : ytLoadedIdBRef;
+    const pendingRef = deck === 'A' ? pendingStartARef : pendingStartBRef;
+    const mountRef = deck === 'A' ? ytMountARef : ytMountBRef;
+
+    pendingRef.current = null;
+    readyRef.current = false;
+    loadedRef.current = null;
+
+    if (playerRef.current) {
+      try {
+        playerRef.current.stopVideo();
+      } catch {}
+      try {
+        playerRef.current.destroy();
+      } catch {}
+      playerRef.current = null;
+    }
+    if (mountRef.current) {
+      mountRef.current.innerHTML = '';
+    }
+  }, []);
+
+  // Check whether a local track either already has an active blob URL or a lazy file/handle in memory
+  const hasLocalMediaSource = useCallback((track: DjDeckTrack | null): boolean => {
+    if (!track || track.source !== 'local_file') return false;
+    if (track.localObjectUrl) return true;
+    if (localMediaRegistryRef.current.has(track.id)) return true;
+    if (track.localFileName && localNameRegistryRef.current.has(track.localFileName.toLowerCase())) {
+      return true;
+    }
+    return false;
+  }, []);
+
+  const isTrackPlayableOnDeck = useCallback(
+    (track: DjDeckTrack | null): boolean => {
+      if (!track) return false;
+      if (track.source === 'youtube' && Boolean(track.youtubeId)) return true;
+      if (track.source === 'local_file') return hasLocalMediaSource(track);
+      return false;
+    },
+    [hasLocalMediaSource]
+  );
+
+  // Lazily resolve a File or FileSystemFileHandle into an object URL only when loading onto Deck A or B
+  const resolveLocalTrackBlobUrl = useCallback(async (deck: 'A' | 'B', track: DjDeckTrack): Promise<string | null> => {
+    if (track.source !== 'local_file') return null;
+    if (track.localObjectUrl) return track.localObjectUrl;
+
+    const source =
+      localMediaRegistryRef.current.get(track.id) ||
+      (track.localFileName ? localNameRegistryRef.current.get(track.localFileName.toLowerCase()) : undefined);
+    if (!source) return null;
+
+    try {
+      const file = await resolveLocalMediaFile(source);
+      const blobUrl = URL.createObjectURL(file);
+      const deckBlobRef = deck === 'A' ? deckABlobUrlRef : deckBBlobUrlRef;
+      const otherBlobRef = deck === 'A' ? deckBBlobUrlRef : deckABlobUrlRef;
+      const prevUrl = deckBlobRef.current;
+      deckBlobRef.current = blobUrl;
+      if (prevUrl && prevUrl !== blobUrl && prevUrl !== otherBlobRef.current) {
+        try {
+          URL.revokeObjectURL(prevUrl);
+        } catch {}
+      }
+      return blobUrl;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Load track onto Deck A or B (stops & tears down opposite media engine on that deck cleanly)
   const loadTrackToDeck = useCallback(
     (deck: 'A' | 'B', track: DjDeckTrack, options?: { autoplay?: boolean; startSec?: number }) => {
       const autoplay = Boolean(options?.autoplay);
-      const startSec = Math.max(0, Math.floor(options?.startSec ?? 0));
+      const startSec = Math.max(0, Math.round((options?.startSec ?? 0) * 100) / 100);
 
       const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
-      const ytPlayer = deck === 'A' ? ytPlayerARef.current : ytPlayerBRef.current;
-      const ytReady = deck === 'A' ? ytReadyARef.current : ytReadyBRef.current;
       const pendingRef = deck === 'A' ? pendingStartARef : pendingStartBRef;
+      const pendingSeekRef = deck === 'A' ? pendingSeekARef : pendingSeekBRef;
       const setTrack = deck === 'A' ? setDeckATrack : setDeckBTrack;
       const setPlaying = deck === 'A' ? setDeckAPlaying : setDeckBPlaying;
       const setTime = deck === 'A' ? setDeckATime : setDeckBTime;
       const setDuration = deck === 'A' ? setDeckADuration : setDeckBDuration;
+      const setCueSec = deck === 'A' ? setDeckACueSec : setDeckBCueSec;
+      const loadTokenRef = deck === 'A' ? deckALoadTokenRef : deckBLoadTokenRef;
+      const prevTrack = deck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
+      const isNewTrack = prevTrack?.id !== track.id;
+
+      loadTokenRef.current += 1;
+      const myLoadToken = loadTokenRef.current;
+      cuePreviewActiveRef.current[deck] = false;
 
       // Stop local audio if switching away from local file
       if (audioEl && track.source !== 'local_file') {
         audioEl.pause();
         audioEl.removeAttribute('src');
         audioEl.load();
+        pendingSeekRef.current = null;
       }
-      // Pause YT if switching away from YouTube
-      if (ytPlayer && ytReady && track.source !== 'youtube') {
-        try {
-          ytPlayer.pauseVideo();
-        } catch {}
+
+      // Completely destroy hidden YouTube player when switching away from YouTube
+      // so background YouTube audio can never leak or cross over while playing MP3s
+      if (track.source !== 'youtube') {
+        destroyDeckYouTubePlayer(deck);
       }
 
       setTrack(track);
-      setTime(startSec);
-      setDuration(track.durationSec || 210);
-      setPlaying(autoplay && isProgrammaticallyMixable(track));
+      if (deck === 'A') stateRef.current.deckATrack = track;
+      else stateRef.current.deckBTrack = track;
 
-      if (track.source === 'local_file' && track.localObjectUrl && audioEl) {
-        audioEl.src = track.localObjectUrl;
-        audioEl.currentTime = startSec;
-        audioEl.playbackRate = deck === 'A' ? deckAPitch : deckBPitch;
-        if (autoplay) {
-          ensureWebAudioGraph(deck);
-          applyLiveAudioGains();
-          audioEl.play().catch(() => setPlaying(false));
+      setTime(startSec);
+      if (deck === 'A') stateRef.current.deckATime = startSec;
+      else stateRef.current.deckBTime = startSec;
+
+      if (isNewTrack) {
+        setCueSec(startSec);
+        if (deck === 'A') stateRef.current.deckACueSec = startSec;
+        else stateRef.current.deckBCueSec = startSec;
+      }
+
+      setDuration(track.durationSec || 210);
+      setPlaying(autoplay && isTrackPlayableOnDeck(track));
+
+      if (track.source === 'local_file' && audioEl) {
+        const attachLocalUrl = (resolvedUrl: string, resolvedTrack: DjDeckTrack) => {
+          if (loadTokenRef.current !== myLoadToken) return;
+          setTrack(resolvedTrack);
+          if (deck === 'A') stateRef.current.deckATrack = resolvedTrack;
+          else stateRef.current.deckBTrack = resolvedTrack;
+
+          const currentAudio = deck === 'A' ? audioARef.current : audioBRef.current;
+          if (!currentAudio) return;
+
+          currentAudio.pause();
+          pendingSeekRef.current = startSec > 0 ? startSec : null;
+          if (currentAudio.src !== resolvedUrl) {
+            currentAudio.src = resolvedUrl;
+            currentAudio.load();
+          } else if (currentAudio.readyState >= 1) {
+            currentAudio.currentTime = startSec;
+            pendingSeekRef.current = null;
+          }
+          currentAudio.playbackRate = deck === 'A' ? deckAPitch : deckBPitch;
+
+          if (autoplay) {
+            ensureWebAudioGraph(deck);
+            const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
+            if (nodes && nodes.ctx.state === 'suspended') {
+              nodes.ctx.resume().catch(() => {});
+            }
+            applyLiveAudioGains();
+            currentAudio
+              .play()
+              .then(() => {
+                if (loadTokenRef.current === myLoadToken) setPlaying(true);
+              })
+              .catch(() => {
+                if (loadTokenRef.current === myLoadToken) setPlaying(false);
+              });
+          } else {
+            setPlaying(false);
+          }
+        };
+
+        if (track.localObjectUrl) {
+          attachLocalUrl(track.localObjectUrl, track);
+        } else {
+          void resolveLocalTrackBlobUrl(deck, track).then((blobUrl) => {
+            if (loadTokenRef.current !== myLoadToken) return;
+            if (!blobUrl) {
+              setPlaying(false);
+              setFadeBanner({
+                type: 'warn',
+                text: `Could not open "${track.localFileName || track.title}". Re-mount your music folder or re-select the file.`,
+              });
+              return;
+            }
+            attachLocalUrl(blobUrl, { ...track, localObjectUrl: blobUrl });
+          });
         }
       } else if (track.source === 'youtube' && track.youtubeId) {
         pendingRef.current = { autoplay, startSec };
+        const ytPlayer = deck === 'A' ? ytPlayerARef.current : ytPlayerBRef.current;
+        const ytReady = deck === 'A' ? ytReadyARef.current : ytReadyBRef.current;
         if (ytPlayer && ytReady) {
           const loadedRef = deck === 'A' ? ytLoadedIdARef : ytLoadedIdBRef;
           try {
@@ -1124,7 +1309,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
       recordCueBookmark(deck, track, startSec);
     },
-    [applyLiveAudioGains, deckAPitch, deckBPitch, ensureWebAudioGraph, recordCueBookmark]
+    [
+      applyLiveAudioGains,
+      deckAPitch,
+      deckBPitch,
+      destroyDeckYouTubePlayer,
+      ensureWebAudioGraph,
+      isTrackPlayableOnDeck,
+      recordCueBookmark,
+      resolveLocalTrackBlobUrl,
+    ]
   );
 
   // Auto-advance helper when a deck finishes a track
@@ -1137,16 +1331,17 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       if (!s.autoAdvanceQueue || s.playlist.length === 0) return;
       const finishedTrack = deck === 'A' ? s.deckATrack : s.deckBTrack;
       const currentIdx = finishedTrack ? s.playlist.findIndex((t) => t.id === finishedTrack.id) : -1;
-      // Find next programmatically playable track
-      for (let offset = 1; offset <= s.playlist.length; offset += 1) {
+      // Find next programmatically playable track (bounded search so 50k playlists stay instant)
+      const maxSearch = Math.min(s.playlist.length, 200);
+      for (let offset = 1; offset <= maxSearch; offset += 1) {
         const candidate = s.playlist[(currentIdx + offset) % s.playlist.length];
-        if (candidate && isProgrammaticallyMixable(candidate)) {
+        if (candidate && isTrackPlayableOnDeck(candidate)) {
           loadTrackToDeck(deck, candidate, { autoplay: true, startSec: 0 });
           return;
         }
       }
     },
-    [loadTrackToDeck]
+    [isTrackPlayableOnDeck, loadTrackToDeck]
   );
 
   // Initialize YouTube Player for Deck A when Deck A holds a YouTube track
@@ -1195,6 +1390,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           },
           events: {
             onReady: (ev) => {
+              if (stateRef.current.deckATrack?.source !== 'youtube' || stateRef.current.deckATrack?.youtubeId !== ytId) {
+                destroyDeckYouTubePlayer('A');
+                return;
+              }
               ytReadyARef.current = true;
               applyLiveAudioGains();
               const pending = pendingStartARef.current;
@@ -1209,6 +1408,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               } catch {}
             },
             onStateChange: (ev) => {
+              if (stateRef.current.deckATrack?.source !== 'youtube') {
+                destroyDeckYouTubePlayer('A');
+                return;
+              }
               const YTState = window.YT?.PlayerState;
               if (!YTState) return;
               if (ev.data === YTState.PLAYING) {
@@ -1278,6 +1481,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           },
           events: {
             onReady: (ev) => {
+              if (stateRef.current.deckBTrack?.source !== 'youtube' || stateRef.current.deckBTrack?.youtubeId !== ytId) {
+                destroyDeckYouTubePlayer('B');
+                return;
+              }
               ytReadyBRef.current = true;
               applyLiveAudioGains();
               const pending = pendingStartBRef.current;
@@ -1292,6 +1499,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               } catch {}
             },
             onStateChange: (ev) => {
+              if (stateRef.current.deckBTrack?.source !== 'youtube') {
+                destroyDeckYouTubePlayer('B');
+                return;
+              }
               const YTState = window.YT?.PlayerState;
               if (!YTState) return;
               if (ev.data === YTState.PLAYING) {
@@ -1320,6 +1531,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return () => {
       if (activeFadeIntervalRef.current) window.clearInterval(activeFadeIntervalRef.current);
       if (autoCrossfadeIntervalRef.current) window.clearInterval(autoCrossfadeIntervalRef.current);
+      if (cueSetFlashTimerRef.current) window.clearTimeout(cueSetFlashTimerRef.current);
       try {
         ytPlayerARef.current?.destroy();
       } catch {}
@@ -1329,32 +1541,51 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       try {
         vdjPlayerRef.current?.destroy();
       } catch {}
+      if (deckABlobUrlRef.current) {
+        try {
+          URL.revokeObjectURL(deckABlobUrlRef.current);
+        } catch {}
+      }
+      if (deckBBlobUrlRef.current) {
+        try {
+          URL.revokeObjectURL(deckBBlobUrlRef.current);
+        } catch {}
+      }
     };
   }, []);
 
-  // Poll playhead clocks & continuously update DJ Cue Bookmark while playing
+  // Poll playhead clocks smoothly (150ms) & update DJ Cue Bookmark while playing
   useEffect(() => {
+    let lastBookmarkTick = 0;
     const interval = window.setInterval(() => {
       const s = stateRef.current;
+      const now = Date.now();
+      const shouldBookmark = now - lastBookmarkTick >= 900;
+      if (shouldBookmark) lastBookmarkTick = now;
 
       if (s.deckATrack?.source === 'youtube' && ytPlayerARef.current && ytReadyARef.current) {
         try {
           const t = ytPlayerARef.current.getCurrentTime();
           const d = ytPlayerARef.current.getDuration();
           if (Number.isFinite(t) && t >= 0) {
-            setDeckATime(Math.floor(t));
-            if (s.deckAPlaying) recordCueBookmark('A', s.deckATrack, t);
+            const rounded = Math.round(t * 10) / 10;
+            setDeckATime(rounded);
+            if (s.deckAPlaying && shouldBookmark) recordCueBookmark('A', s.deckATrack, rounded);
           }
           if (Number.isFinite(d) && d > 0) setDeckADuration(Math.floor(d));
         } catch {}
       } else if (s.deckATrack?.source === 'local_file' && audioARef.current) {
-        const t = audioARef.current.currentTime;
-        const d = audioARef.current.duration;
-        if (Number.isFinite(t)) {
-          setDeckATime(Math.floor(t));
-          if (s.deckAPlaying) recordCueBookmark('A', s.deckATrack, t);
+        const audio = audioARef.current;
+        if (audio.readyState >= 1 && pendingSeekARef.current === null) {
+          const t = audio.currentTime;
+          const d = audio.duration;
+          if (Number.isFinite(t)) {
+            const rounded = Math.round(t * 10) / 10;
+            setDeckATime(rounded);
+            if (s.deckAPlaying && shouldBookmark) recordCueBookmark('A', s.deckATrack, rounded);
+          }
+          if (Number.isFinite(d) && d > 0) setDeckADuration(Math.floor(d));
         }
-        if (Number.isFinite(d) && d > 0) setDeckADuration(Math.floor(d));
       }
 
       if (s.deckBTrack?.source === 'youtube' && ytPlayerBRef.current && ytReadyBRef.current) {
@@ -1362,24 +1593,62 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           const t = ytPlayerBRef.current.getCurrentTime();
           const d = ytPlayerBRef.current.getDuration();
           if (Number.isFinite(t) && t >= 0) {
-            setDeckBTime(Math.floor(t));
-            if (s.deckBPlaying) recordCueBookmark('B', s.deckBTrack, t);
+            const rounded = Math.round(t * 10) / 10;
+            setDeckBTime(rounded);
+            if (s.deckBPlaying && shouldBookmark) recordCueBookmark('B', s.deckBTrack, rounded);
           }
           if (Number.isFinite(d) && d > 0) setDeckBDuration(Math.floor(d));
         } catch {}
       } else if (s.deckBTrack?.source === 'local_file' && audioBRef.current) {
-        const t = audioBRef.current.currentTime;
-        const d = audioBRef.current.duration;
-        if (Number.isFinite(t)) {
-          setDeckBTime(Math.floor(t));
-          if (s.deckBPlaying) recordCueBookmark('B', s.deckBTrack, t);
+        const audio = audioBRef.current;
+        if (audio.readyState >= 1 && pendingSeekBRef.current === null) {
+          const t = audio.currentTime;
+          const d = audio.duration;
+          if (Number.isFinite(t)) {
+            const rounded = Math.round(t * 10) / 10;
+            setDeckBTime(rounded);
+            if (s.deckBPlaying && shouldBookmark) recordCueBookmark('B', s.deckBTrack, rounded);
+          }
+          if (Number.isFinite(d) && d > 0) setDeckBDuration(Math.floor(d));
         }
-        if (Number.isFinite(d) && d > 0) setDeckBDuration(Math.floor(d));
       }
-    }, 500);
+    }, 150);
 
     return () => window.clearInterval(interval);
   }, [recordCueBookmark]);
+
+  // Read exact live deck timestamp directly from the active audio/YouTube element (never stale)
+  const getLiveDeckTime = useCallback((deck: 'A' | 'B'): number => {
+    const s = stateRef.current;
+    const track = deck === 'A' ? s.deckATrack : s.deckBTrack;
+    const fallback = deck === 'A' ? s.deckATime : s.deckBTime;
+    const pendingSeek = deck === 'A' ? pendingSeekARef.current : pendingSeekBRef.current;
+    if (pendingSeek !== null) return pendingSeek;
+
+    if (track?.source === 'local_file') {
+      const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
+      if (audioEl && audioEl.src && (audioEl.readyState >= 1 || audioEl.currentTime > 0)) {
+        const t = audioEl.currentTime;
+        if (Number.isFinite(t) && t >= 0) {
+          return Math.round(t * 100) / 100;
+        }
+      }
+      return Math.max(0, Number.isFinite(fallback) ? fallback : 0);
+    }
+
+    if (track?.source === 'youtube') {
+      const yt = deck === 'A' ? ytPlayerARef.current : ytPlayerBRef.current;
+      const ready = deck === 'A' ? ytReadyARef.current : ytReadyBRef.current;
+      if (yt && ready) {
+        try {
+          const t = yt.getCurrentTime();
+          if (Number.isFinite(t) && t >= 0) return Math.round(t * 100) / 100;
+        } catch {}
+      }
+    }
+
+    return Math.max(0, Number.isFinite(fallback) ? fallback : 0);
+  }, []);
 
   // Transport controls per deck
   const toggleDeckPlayPause = useCallback(
@@ -1388,28 +1657,69 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const track = deck === 'A' ? s.deckATrack : s.deckBTrack;
       const isPlaying = deck === 'A' ? s.deckAPlaying : s.deckBPlaying;
       const setPlaying = deck === 'A' ? setDeckAPlaying : setDeckBPlaying;
+      const pendingSeekRef = deck === 'A' ? pendingSeekARef : pendingSeekBRef;
 
       if (!track) return;
       if (track.source === 'local_file') {
         const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
-        if (!audioEl || !track.localObjectUrl) {
-          setFadeBanner({
-            type: 'warn',
-            text: `Re-select "${track.localFileName || track.title}" via Load Local Files to play after a browser refresh.`,
-          });
-          return;
-        }
+        if (!audioEl) return;
+
+        const playWithUrl = (url: string) => {
+          const desiredSec = pendingSeekRef.current ?? (deck === 'A' ? stateRef.current.deckATime : stateRef.current.deckBTime);
+          if (audioEl.src !== url) {
+            pendingSeekRef.current = desiredSec > 0 ? desiredSec : null;
+            audioEl.src = url;
+            audioEl.load();
+          } else if (pendingSeekRef.current !== null && audioEl.readyState >= 1) {
+            audioEl.currentTime = pendingSeekRef.current;
+            pendingSeekRef.current = null;
+          }
+          ensureWebAudioGraph(deck);
+          const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
+          if (nodes && nodes.ctx.state === 'suspended') {
+            nodes.ctx.resume().catch(() => {});
+          }
+          applyLiveAudioGains();
+          audioEl
+            .play()
+            .then(() => setPlaying(true))
+            .catch(() => setPlaying(false));
+        };
+
         if (isPlaying) {
+          cuePreviewActiveRef.current[deck] = false;
           audioEl.pause();
           setPlaying(false);
           recordCueBookmark(deck, track, audioEl.currentTime);
+          return;
+        }
+
+        if (track.localObjectUrl) {
+          playWithUrl(track.localObjectUrl);
+        } else if (hasLocalMediaSource(track)) {
+          void resolveLocalTrackBlobUrl(deck, track).then((blobUrl) => {
+            if (!blobUrl) {
+              setFadeBanner({
+                type: 'warn',
+                text: `Re-select "${track.localFileName || track.title}" or reconnect your mounted folder to play.`,
+              });
+              return;
+            }
+            const updatedTrack = { ...track, localObjectUrl: blobUrl };
+            if (deck === 'A') {
+              setDeckATrack(updatedTrack);
+              stateRef.current.deckATrack = updatedTrack;
+            } else {
+              setDeckBTrack(updatedTrack);
+              stateRef.current.deckBTrack = updatedTrack;
+            }
+            playWithUrl(blobUrl);
+          });
         } else {
-          if (audioEl.src !== track.localObjectUrl) {
-            audioEl.src = track.localObjectUrl;
-          }
-          ensureWebAudioGraph(deck);
-          applyLiveAudioGains();
-          audioEl.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+          setFadeBanner({
+            type: 'warn',
+            text: `Re-select "${track.localFileName || track.title}" via Add Local Files or Reconnect Saved Folder to play after a browser refresh.`,
+          });
         }
         return;
       }
@@ -1420,6 +1730,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         if (!yt || !ready) return;
         try {
           if (isPlaying) {
+            cuePreviewActiveRef.current[deck] = false;
             const cur = yt.getCurrentTime();
             yt.pauseVideo();
             setPlaying(false);
@@ -1432,21 +1743,44 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         } catch {}
       }
     },
-    [applyLiveAudioGains, ensureWebAudioGraph, recordCueBookmark]
+    [applyLiveAudioGains, ensureWebAudioGraph, hasLocalMediaSource, recordCueBookmark, resolveLocalTrackBlobUrl]
   );
 
   const seekDeck = useCallback(
     (deck: 'A' | 'B', sec: number) => {
-      const target = Math.max(0, Math.floor(sec));
       const s = stateRef.current;
       const track = deck === 'A' ? s.deckATrack : s.deckBTrack;
       if (!track) return;
-      if (deck === 'A') setDeckATime(target);
-      else setDeckBTime(target);
+
+      const target = Math.max(0, Math.round(sec * 100) / 100);
+      const pendingSeekRef = deck === 'A' ? pendingSeekARef : pendingSeekBRef;
+
+      if (deck === 'A') {
+        stateRef.current.deckATime = target;
+        setDeckATime(target);
+      } else {
+        stateRef.current.deckBTime = target;
+        setDeckBTime(target);
+      }
 
       if (track.source === 'local_file') {
         const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
-        if (audioEl) audioEl.currentTime = target;
+        if (audioEl) {
+          if (track.localObjectUrl && audioEl.src !== track.localObjectUrl) {
+            pendingSeekRef.current = target;
+            audioEl.src = track.localObjectUrl;
+            audioEl.load();
+          } else if (audioEl.readyState >= 1) {
+            const clamped =
+              Number.isFinite(audioEl.duration) && audioEl.duration > 0
+                ? Math.min(target, Math.max(0, audioEl.duration - 0.05))
+                : target;
+            audioEl.currentTime = clamped;
+            pendingSeekRef.current = null;
+          } else {
+            pendingSeekRef.current = target;
+          }
+        }
       } else if (track.source === 'youtube') {
         const yt = deck === 'A' ? ytPlayerARef.current : ytPlayerBRef.current;
         const ready = deck === 'A' ? ytReadyARef.current : ytReadyBRef.current;
@@ -1461,43 +1795,143 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     [recordCueBookmark]
   );
 
+  const setDeckCueHere = useCallback(
+    (deck: 'A' | 'B') => {
+      const s = stateRef.current;
+      const track = deck === 'A' ? s.deckATrack : s.deckBTrack;
+      if (!track) return;
+
+      const exactSec = getLiveDeckTime(deck);
+      if (deck === 'A') {
+        stateRef.current.deckACueSec = exactSec;
+        setDeckACueSec(exactSec);
+      } else {
+        stateRef.current.deckBCueSec = exactSec;
+        setDeckBCueSec(exactSec);
+      }
+      recordCueBookmark(deck, track, exactSec);
+
+      setCueSetFlash({ deck, sec: exactSec });
+      if (cueSetFlashTimerRef.current) window.clearTimeout(cueSetFlashTimerRef.current);
+      cueSetFlashTimerRef.current = window.setTimeout(() => {
+        setCueSetFlash(null);
+      }, 1600);
+    },
+    [getLiveDeckTime, recordCueBookmark]
+  );
+
+  const pauseDeckImmediate = useCallback((deck: 'A' | 'B') => {
+    const track = deck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
+    if (deck === 'A') {
+      stateRef.current.deckAPlaying = false;
+      setDeckAPlaying(false);
+    } else {
+      stateRef.current.deckBPlaying = false;
+      setDeckBPlaying(false);
+    }
+    if (track?.source === 'local_file') {
+      const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
+      if (audioEl) audioEl.pause();
+    } else if (track?.source === 'youtube') {
+      const yt = deck === 'A' ? ytPlayerARef.current : ytPlayerBRef.current;
+      const ready = deck === 'A' ? ytReadyARef.current : ytReadyBRef.current;
+      if (yt && ready) {
+        try {
+          yt.pauseVideo();
+        } catch {}
+      }
+    }
+  }, []);
+
+  // Standard DJ CUE trigger (used by MIDI & keyboard): pauses if playing & jumps straight to saved Cue Point
   const triggerDeckCue = useCallback(
     (deck: 'A' | 'B') => {
       const cue = deck === 'A' ? stateRef.current.deckACueSec : stateRef.current.deckBCueSec;
+      const isPlaying = deck === 'A' ? stateRef.current.deckAPlaying : stateRef.current.deckBPlaying;
+      cuePreviewActiveRef.current[deck] = false;
+      if (isPlaying) {
+        pauseDeckImmediate(deck);
+      }
       seekDeck(deck, cue);
     },
-    [seekDeck]
+    [pauseDeckImmediate, seekDeck]
   );
 
-  const setDeckCueHere = useCallback((deck: 'A' | 'B') => {
-    if (deck === 'A') setDeckACueSec(stateRef.current.deckATime);
-    else setDeckBCueSec(stateRef.current.deckBTime);
-  }, []);
+  // Mouse/Touch Press-and-Hold CUE button behavior for DJs without a hardware controller:
+  // - While playing: stops and returns cleanly to the saved Cue Point.
+  // - While paused away from Cue: jumps cleanly to the saved Cue Point.
+  // - While paused AT the Cue Point: plays from Cue while held, and snaps back to Cue on release!
+  const handleCuePressDown = useCallback(
+    (deck: 'A' | 'B') => {
+      const s = stateRef.current;
+      const track = deck === 'A' ? s.deckATrack : s.deckBTrack;
+      if (!track || !isTrackPlayableOnDeck(track)) return;
+
+      const cue = deck === 'A' ? s.deckACueSec : s.deckBCueSec;
+      const isPlaying = deck === 'A' ? s.deckAPlaying : s.deckBPlaying;
+      const liveTime = getLiveDeckTime(deck);
+
+      if (isPlaying) {
+        cuePreviewActiveRef.current[deck] = false;
+        pauseDeckImmediate(deck);
+        seekDeck(deck, cue);
+        return;
+      }
+
+      if (Math.abs(liveTime - cue) <= 0.45) {
+        cuePreviewActiveRef.current[deck] = true;
+        seekDeck(deck, cue);
+        toggleDeckPlayPause(deck);
+      } else {
+        cuePreviewActiveRef.current[deck] = false;
+        seekDeck(deck, cue);
+      }
+    },
+    [getLiveDeckTime, isTrackPlayableOnDeck, pauseDeckImmediate, seekDeck, toggleDeckPlayPause]
+  );
+
+  const handleCuePressUp = useCallback(
+    (deck: 'A' | 'B') => {
+      if (!cuePreviewActiveRef.current[deck]) return;
+      cuePreviewActiveRef.current[deck] = false;
+      const cue = deck === 'A' ? stateRef.current.deckACueSec : stateRef.current.deckBCueSec;
+      pauseDeckImmediate(deck);
+      seekDeck(deck, cue);
+    },
+    [pauseDeckImmediate, seekDeck]
+  );
 
   const stopDeck = useCallback(
     (deck: 'A' | 'B') => {
       const track = deck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
+      cuePreviewActiveRef.current[deck] = false;
       if (deck === 'A') {
+        pendingSeekARef.current = null;
+        stateRef.current.deckAPlaying = false;
+        stateRef.current.deckATime = 0;
         setDeckAPlaying(false);
         setDeckATime(0);
         if (audioARef.current) {
           audioARef.current.pause();
-          audioARef.current.currentTime = 0;
+          if (audioARef.current.readyState >= 1) audioARef.current.currentTime = 0;
         }
-        if (ytPlayerARef.current && ytReadyARef.current) {
+        if (track?.source === 'youtube' && ytPlayerARef.current && ytReadyARef.current) {
           try {
             ytPlayerARef.current.pauseVideo();
             ytPlayerARef.current.seekTo(0, true);
           } catch {}
         }
       } else {
+        pendingSeekBRef.current = null;
+        stateRef.current.deckBPlaying = false;
+        stateRef.current.deckBTime = 0;
         setDeckBPlaying(false);
         setDeckBTime(0);
         if (audioBRef.current) {
           audioBRef.current.pause();
-          audioBRef.current.currentTime = 0;
+          if (audioBRef.current.readyState >= 1) audioBRef.current.currentTime = 0;
         }
-        if (ytPlayerBRef.current && ytReadyBRef.current) {
+        if (track?.source === 'youtube' && ytPlayerBRef.current && ytReadyBRef.current) {
           try {
             ytPlayerBRef.current.pauseVideo();
             ytPlayerBRef.current.seekTo(0, true);
@@ -1562,10 +1996,15 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           null;
       }
 
-      if (!targetTrack || !isProgrammaticallyMixable(targetTrack)) {
-        // Fallback to active deck track if mixable, or first mixable track in playlist
-        const candidates = [s.deckATrack, s.deckBTrack, ...s.playlist];
-        targetTrack = candidates.find((t) => isProgrammaticallyMixable(t || null)) || null;
+      if (!targetTrack || !isTrackPlayableOnDeck(targetTrack)) {
+        // Fallback to active deck track if mixable, or first mixable track in playlist (O(1) without spreading 50k array)
+        if (isTrackPlayableOnDeck(s.deckATrack)) {
+          targetTrack = s.deckATrack;
+        } else if (isTrackPlayableOnDeck(s.deckBTrack)) {
+          targetTrack = s.deckBTrack;
+        } else {
+          targetTrack = s.playlist.find((t) => isTrackPlayableOnDeck(t)) || null;
+        }
         resumeSec = 0;
         targetDeck = 'A';
       }
@@ -1634,7 +2073,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
     window.addEventListener('crowdpilot:dj-emergency-fade-in', handleEmergencyDjFadeIn);
     return () => window.removeEventListener('crowdpilot:dj-emergency-fade-in', handleEmergencyDjFadeIn);
-  }, [applyLiveAudioGains, loadTrackToDeck, seekDeck, toggleDeckPlayPause]);
+  }, [applyLiveAudioGains, isTrackPlayableOnDeck, loadTrackToDeck, seekDeck, toggleDeckPlayPause]);
 
   // =========================================================================
   // FADE BACK TO KARAOKE (FADE OUT DJ DECK, BOOKMARK EXACT CUE, RESUME STAGE)
@@ -1820,69 +2259,103 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   }, [isActive, handleDjMidiAction]);
 
   // =========================================================================
-  // LOCAL FILE & PERSISTENT FOLDER LIBRARY IMPORTER (File System Access + IDB)
+  // LOCAL FILE & PERSISTENT FOLDER LIBRARY IMPORTER (50,000+ Tracks, Lazy RAM)
   // =========================================================================
-  const mergeLocalFilesIntoCrate = useCallback(
-    (accepted: File[], sourceLabel?: string, targetDeck?: 'A' | 'B') => {
-      if (accepted.length === 0) return;
-      const byFileName = new Map<string, string>();
-      const newTracks: DjDeckTrack[] = [];
+  const mergeLocalItemsIntoCrate = useCallback(
+    (
+      items: Array<{
+        name: string;
+        relativePath?: string;
+        isVideo: boolean;
+        source: File | FileSystemFileHandle;
+      }>,
+      sourceLabel?: string,
+      targetDeck?: 'A' | 'B',
+      wasCancelled?: boolean
+    ) => {
+      if (items.length === 0) return;
+      const baseTs = Date.now();
+      const idPrefix = `local_${baseTs.toString(36)}`;
+      const newTracks: DjDeckTrack[] = new Array(items.length);
 
-      accepted.forEach((file, idx) => {
-        const blobUrl = URL.createObjectURL(file);
-        byFileName.set(file.name.toLowerCase(), blobUrl);
-        const cleanName = file.name.replace(/\.[^/.]+$/, '');
-        const parts = cleanName.split(' - ');
-        const artist = parts.length >= 2 ? parts[0].trim() : sourceLabel || 'Local Library';
-        const title = parts.length >= 2 ? parts.slice(1).join(' - ').trim() : cleanName;
-        newTracks.push({
-          id: `local_${Date.now().toString(36)}_${idx}`,
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const item = items[idx];
+        const id = `${idPrefix}_${idx}`;
+        const cleanName = item.name.replace(/\.[^/.]+$/, '');
+        const sepIdx = cleanName.indexOf(' - ');
+        const artist = sepIdx > 0 ? cleanName.slice(0, sepIdx).trim() : sourceLabel || 'Local Library';
+        const title = sepIdx > 0 ? cleanName.slice(sepIdx + 3).trim() : cleanName;
+
+        // Register lightweight handle/File reference ONLY — no eager URL.createObjectURL() for 50k tracks!
+        localMediaRegistryRef.current.set(id, item.source);
+        localNameRegistryRef.current.set(item.name.toLowerCase(), item.source);
+        if (item.relativePath) {
+          localNameRegistryRef.current.set(item.relativePath.toLowerCase(), item.source);
+        }
+
+        const folderHint =
+          item.relativePath && item.relativePath.includes('/')
+            ? item.relativePath.slice(0, item.relativePath.lastIndexOf('/'))
+            : sourceLabel || 'Local Audio';
+
+        newTracks[idx] = {
+          id,
           title,
           artist,
-          durationSec: 210,
+          durationSec: 0,
           source: 'local_file',
-          localObjectUrl: blobUrl,
-          localFileName: file.name,
-          isVideo: file.type.startsWith('video/'),
-          genre: sourceLabel ? `Folder: ${sourceLabel}` : 'Local Audio',
-          addedAt: Date.now() + idx,
-        });
-      });
+          localFileName: item.name,
+          isVideo: item.isVideo,
+          genre: sourceLabel ? `${sourceLabel} · ${folderHint}` : folderHint,
+          addedAt: baseTs + idx,
+        };
+      }
 
-      // Re-link any existing persisted local tracks whose blob URL expired on refresh,
-      // and append only genuinely new files so the crate stays deduplicated
+      setLocalRegistryVersion((v) => v + 1);
+      setCratePage(1);
+
+      // Deduplicate against existing crate entries by lowercase filename in O(N)
       setPlaylist((prev) => {
         const existingNames = new Set<string>();
-        const relinked = prev.map((t) => {
+        for (let i = 0; i < prev.length; i += 1) {
+          const t = prev[i];
           if (t.source === 'local_file' && t.localFileName) {
-            const key = t.localFileName.toLowerCase();
-            existingNames.add(key);
-            const freshUrl = byFileName.get(key);
-            if (freshUrl) return { ...t, localObjectUrl: freshUrl };
+            existingNames.add(t.localFileName.toLowerCase());
           }
-          return t;
-        });
-        const brandNew = newTracks.filter(
-          (t) => !t.localFileName || !existingNames.has(t.localFileName.toLowerCase())
-        );
-        return [...brandNew, ...relinked];
+        }
+        const brandNew: DjDeckTrack[] = [];
+        const seenIncoming = new Set<string>();
+        for (let i = 0; i < newTracks.length; i += 1) {
+          const t = newTracks[i];
+          const key = (t.localFileName || t.id).toLowerCase();
+          if (!existingNames.has(key) && !seenIncoming.has(key)) {
+            seenIncoming.add(key);
+            brandNew.push(t);
+          }
+        }
+        if (brandNew.length === 0) return prev;
+        return [...brandNew, ...prev];
       });
 
-      // Also re-link Deck A / Deck B if they were holding a local file from before refresh
-      setDeckATrack((prev) => {
-        if (prev?.source === 'local_file' && prev.localFileName) {
-          const fresh = byFileName.get(prev.localFileName.toLowerCase());
-          if (fresh) return { ...prev, localObjectUrl: fresh };
+      // If Deck A or Deck B was waiting for a reconnect after refresh, lazily restore its active blob URL
+      const curA = stateRef.current.deckATrack;
+      if (curA?.source === 'local_file' && !curA.localObjectUrl && curA.localFileName) {
+        if (localNameRegistryRef.current.has(curA.localFileName.toLowerCase())) {
+          void resolveLocalTrackBlobUrl('A', curA).then((blobUrl) => {
+            if (!blobUrl) return;
+            setDeckATrack((prev) => (prev?.id === curA.id ? { ...prev, localObjectUrl: blobUrl } : prev));
+          });
         }
-        return prev;
-      });
-      setDeckBTrack((prev) => {
-        if (prev?.source === 'local_file' && prev.localFileName) {
-          const fresh = byFileName.get(prev.localFileName.toLowerCase());
-          if (fresh) return { ...prev, localObjectUrl: fresh };
+      }
+      const curB = stateRef.current.deckBTrack;
+      if (curB?.source === 'local_file' && !curB.localObjectUrl && curB.localFileName) {
+        if (localNameRegistryRef.current.has(curB.localFileName.toLowerCase())) {
+          void resolveLocalTrackBlobUrl('B', curB).then((blobUrl) => {
+            if (!blobUrl) return;
+            setDeckBTrack((prev) => (prev?.id === curB.id ? { ...prev, localObjectUrl: blobUrl } : prev));
+          });
         }
-        return prev;
-      });
+      }
 
       if (targetDeck && newTracks[0]) {
         loadTrackToDeck(targetDeck, newTracks[0], { autoplay: false, startSec: 0 });
@@ -1895,27 +2368,56 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         return;
       }
 
+      const countStr = items.length.toLocaleString();
       setImportFeedback({
         type: 'success',
         text: sourceLabel
-          ? `Mounted "${sourceLabel}" (${accepted.length} local track${accepted.length > 1 ? 's' : ''}) with 5-Stem Isolation, 3-band EQ & MIDI support.`
-          : `Loaded ${accepted.length} local file${accepted.length > 1 ? 's' : ''} with 5-Stem Isolation, 3-band EQ & MIDI support.`,
+          ? `${wasCancelled ? 'Stopped scan early & mounted' : 'Mounted'} "${sourceLabel}" (${countStr} local track${items.length > 1 ? 's' : ''}) — on-demand low-RAM loading active.`
+          : `Loaded ${countStr} local file${items.length > 1 ? 's' : ''} with 5-Stem Isolation, 3-band EQ & MIDI support.`,
       });
 
       if (!stateRef.current.deckAPlaying && !stateRef.current.deckATrack && newTracks[0]) {
         loadTrackToDeck('A', newTracks[0], { autoplay: false, startSec: 0 });
       }
     },
-    [loadTrackToDeck]
+    [loadTrackToDeck, resolveLocalTrackBlobUrl]
+  );
+
+  const mergeLocalFilesIntoCrate = useCallback(
+    (accepted: File[], sourceLabel?: string, targetDeck?: 'A' | 'B') => {
+      if (accepted.length === 0) return;
+      const items = accepted.map((file) => ({
+        name: file.name,
+        relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+        isVideo: file.type.startsWith('video/') || /\.(mp4|webm|avi|wmv|mkv)$/i.test(file.name),
+        source: file,
+      }));
+      mergeLocalItemsIntoCrate(items, sourceLabel, targetDeck);
+    },
+    [mergeLocalItemsIntoCrate]
+  );
+
+  const mergeLocalEntriesIntoCrate = useCallback(
+    (entries: ScannedLocalMediaEntry[], sourceLabel?: string, wasCancelled?: boolean) => {
+      if (entries.length === 0) return;
+      const items = entries.map((entry) => ({
+        name: entry.name,
+        relativePath: entry.relativePath,
+        isVideo: entry.isVideo,
+        source: entry.handle,
+      }));
+      mergeLocalItemsIntoCrate(items, sourceLabel, undefined, wasCancelled);
+    },
+    [mergeLocalItemsIntoCrate]
   );
 
   const handleCloneDeckForStemRemix = useCallback(
     (sourceDeck: 'A' | 'B') => {
       const sourceTrack = sourceDeck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
-      if (!sourceTrack || sourceTrack.source !== 'local_file' || !sourceTrack.localObjectUrl) return;
+      if (!sourceTrack || sourceTrack.source !== 'local_file' || !hasLocalMediaSource(sourceTrack)) return;
       const targetDeck: 'A' | 'B' = sourceDeck === 'A' ? 'B' : 'A';
-      const startSec = sourceDeck === 'A' ? deckATime : deckBTime;
-      loadTrackToDeck(targetDeck, sourceTrack, { autoplay: false, startSec: Math.floor(startSec) });
+      const startSec = getLiveDeckTime(sourceDeck);
+      loadTrackToDeck(targetDeck, sourceTrack, { autoplay: false, startSec });
       if (targetDeck === 'A') setDeckAStems(createDefaultDeckStems());
       else setDeckBStems(createDefaultDeckStems());
       setImportFeedback({
@@ -1923,7 +2425,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         text: `Cloned "${sourceTrack.title}" to Deck ${targetDeck} — use Stem Mashup presets or isolate Vocals on one deck and Beat on the other.`,
       });
     },
-    [deckATime, deckBTime, loadTrackToDeck]
+    [getLiveDeckTime, hasLocalMediaSource, loadTrackToDeck]
   );
 
   const handleLocalFilesSelected = (files: FileList | null) => {
@@ -1934,7 +2436,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     const targetDeck = pendingStemUploadDeckRef.current || undefined;
     pendingStemUploadDeckRef.current = null;
     const accepted = Array.from(files).filter(
-      (f) => f.type.startsWith('audio/') || f.type.startsWith('video/') || /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm)$/i.test(f.name)
+      (f) =>
+        f.type.startsWith('audio/') ||
+        f.type.startsWith('video/') ||
+        /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm|opus|wma|aiff|aif)$/i.test(f.name)
     );
     if (accepted.length === 0) {
       setImportFeedback({ type: 'error', text: 'No audio or video files detected in selection.' });
@@ -1948,22 +2453,24 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       folderInputRef.current?.click();
       return;
     }
+    folderScanCancelRef.current = { cancelled: false };
     setIsRestoringFolder(true);
+    setFolderScanProgress({ scannedFiles: 0, foldersScanned: 0, currentFolder: 'Opening folder picker...' });
     try {
-      const picked = await pickAndPersistMusicFolder();
+      const picked = await pickAndPersistMusicFolder({
+        signal: folderScanCancelRef.current,
+        onProgress: (p) => setFolderScanProgress(p),
+      });
       if (!picked) return;
       setSavedFolderInfo({ name: picked.folderName, savedAt: Date.now() });
       setMountedFolderName(picked.folderName);
-      if (picked.files.length === 0) {
+      if (picked.entries.length === 0) {
         setImportFeedback({
           type: 'info',
           text: `Folder "${picked.folderName}" mounted, but no MP3/WAV/FLAC/M4A/MP4 audio files were found inside.`,
         });
       } else {
-        mergeLocalFilesIntoCrate(
-          picked.files.map((item) => item.file),
-          picked.folderName
-        );
+        mergeLocalEntriesIntoCrate(picked.entries, picked.folderName, picked.cancelled);
       }
     } catch (err: unknown) {
       if ((err as { name?: string })?.name !== 'AbortError') {
@@ -1975,19 +2482,26 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       }
     } finally {
       setIsRestoringFolder(false);
+      setFolderScanProgress(null);
     }
   };
 
   const handleReconnectSavedFolder = async () => {
+    folderScanCancelRef.current = { cancelled: false };
     setIsRestoringFolder(true);
+    setFolderScanProgress({
+      scannedFiles: 0,
+      foldersScanned: 0,
+      currentFolder: savedFolderInfo?.name || 'Saved Music Folder',
+    });
     try {
-      const res = await restoreSavedMusicFolder(true);
+      const res = await restoreSavedMusicFolder(true, {
+        signal: folderScanCancelRef.current,
+        onProgress: (p) => setFolderScanProgress(p),
+      });
       if (res.status === 'restored') {
         setMountedFolderName(res.folderName || savedFolderInfo?.name || 'Local Music Folder');
-        mergeLocalFilesIntoCrate(
-          res.files.map((item) => item.file),
-          res.folderName
-        );
+        mergeLocalEntriesIntoCrate(res.entries, res.folderName, res.cancelled);
       } else if (res.status === 'needs_permission') {
         setImportFeedback({
           type: 'info',
@@ -1996,6 +2510,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       }
     } finally {
       setIsRestoringFolder(false);
+      setFolderScanProgress(null);
     }
   };
 
@@ -2012,19 +2527,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     getSavedMusicFolderInfo().then(async (info) => {
       if (cancelled || !info) return;
       setSavedFolderInfo(info);
-      const silent = await restoreSavedMusicFolder(false);
-      if (!cancelled && silent.status === 'restored' && silent.files.length > 0) {
+      const silent = await restoreSavedMusicFolder(false, {
+        onProgress: (p) => {
+          if (!cancelled) setFolderScanProgress(p);
+        },
+      });
+      if (!cancelled) setFolderScanProgress(null);
+      if (!cancelled && silent.status === 'restored' && silent.entries.length > 0) {
         setMountedFolderName(silent.folderName || info.name);
-        mergeLocalFilesIntoCrate(
-          silent.files.map((item) => item.file),
-          silent.folderName || info.name
-        );
+        mergeLocalEntriesIntoCrate(silent.entries, silent.folderName || info.name, silent.cancelled);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [mergeLocalFilesIntoCrate]);
+  }, [mergeLocalEntriesIntoCrate]);
 
   // =========================================================================
   // MULTI-PLATFORM URL IMPORTER (YouTube, YT Music, Spotify, Amazon, Apple, SoundCloud)
@@ -2246,7 +2763,32 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   );
 
   const handleLaunchVdjForTrack = useCallback(
-    (track: DjDeckTrack | null, deckHint: 'A' | 'B' | 'manual') => {
+    (track: DjDeckTrack | null, deckHint: 'A' | 'B' | 'manual', options?: { bypassLiveGuard?: boolean }) => {
+      // Live-Deck Safeguard: never hijack or cross over a deck that is currently playing!
+      if (!options?.bypassLiveGuard) {
+        const s = stateRef.current;
+        if (deckHint === 'A' && s.deckAPlaying) {
+          setVdjSafeguardNotice({
+            message: s.deckBPlaying
+              ? 'Deck A and Deck B are both playing right now. Pause one deck before preloading VDJ so live playback is never interrupted.'
+              : 'Deck A is currently playing — use Deck B to preload VDJ so you do not interrupt or cross over live playback.',
+            idleDeck: s.deckBPlaying ? undefined : 'B',
+          });
+          return;
+        }
+        if (deckHint === 'B' && s.deckBPlaying) {
+          setVdjSafeguardNotice({
+            message: s.deckAPlaying
+              ? 'Deck A and Deck B are both playing right now. Pause one deck before preloading VDJ so live playback is never interrupted.'
+              : 'Deck B is currently playing — use Deck A to preload VDJ so you do not interrupt or cross over live playback.',
+            idleDeck: s.deckAPlaying ? undefined : 'A',
+          });
+          return;
+        }
+      }
+
+      setVdjSafeguardNotice(null);
+
       if (!track) {
         setVdjOpen(true);
         setVdjError('Load a song onto Deck A or B, or search below for an Official Release Music Video.');
@@ -2277,6 +2819,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     if (vdjOpen) {
       destroyVdjPlayer();
       setVdjOpen(false);
+      setVdjSafeguardNotice(null);
       if (vdjBroadcastRef.current) {
         setVdjBroadcastToStage(false);
         onUpdateVdjStage?.({ active: false, isPlaying: false });
@@ -2284,15 +2827,30 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       return;
     }
 
-    // Pick whichever deck is currently playing or dominant on crossfader
-    const targetDeck: 'A' | 'B' =
-      deckAPlaying && !deckBPlaying
-        ? 'A'
-        : deckBPlaying && !deckAPlaying
-          ? 'B'
-          : crossfader <= 0.5
-            ? 'A'
-            : 'B';
+    // Live-Deck Safeguard: if a song is currently playing on a deck, warn the DJ to preload VDJ on the other (idle) deck
+    if (deckAPlaying && deckBPlaying) {
+      setVdjSafeguardNotice({
+        message: 'Both Deck A and Deck B are currently playing. Pause a deck first before launching VDJ to avoid audio/video crossover.',
+      });
+      return;
+    }
+    if (deckAPlaying) {
+      setVdjSafeguardNotice({
+        message: 'Deck A is currently playing — use Deck B to preload VDJ so live audio is not interrupted.',
+        idleDeck: 'B',
+      });
+      return;
+    }
+    if (deckBPlaying) {
+      setVdjSafeguardNotice({
+        message: 'Deck B is currently playing — use Deck A to preload VDJ so live audio is not interrupted.',
+        idleDeck: 'A',
+      });
+      return;
+    }
+
+    setVdjSafeguardNotice(null);
+    const targetDeck: 'A' | 'B' = crossfader <= 0.5 ? 'A' : 'B';
     const targetTrack = targetDeck === 'A' ? deckATrack : deckBTrack;
     if (targetTrack) {
       handleLaunchVdjForTrack(targetTrack, targetDeck);
@@ -2603,22 +3161,15 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     }
   }, [vdjBroadcastToStage, pushVdjStageState, onUpdateVdjStage]);
 
-  // Auto-sync VDJ preview screen when active deck changes track or play/pause state
+  // Auto-sync VDJ preview screen ONLY when bound deck's track changes (never jump across to another deck unprompted)
   useEffect(() => {
-    if (!vdjOpen || !vdjSyncToActiveDeck) return;
-    const dominantDeck: 'A' | 'B' =
-      deckAPlaying && !deckBPlaying
-        ? 'A'
-        : deckBPlaying && !deckAPlaying
-          ? 'B'
-          : crossfader <= 0.5
-            ? 'A'
-            : 'B';
-    const track = dominantDeck === 'A' ? deckATrack : deckBTrack;
-    if (track && vdjLastSyncedTrackIdRef.current !== track.id) {
-      handleLaunchVdjForTrack(track, dominantDeck);
+    if (!vdjOpen || !vdjSyncToActiveDeck || vdjSourceDeck === 'manual') return;
+    const boundTrack = vdjSourceDeck === 'A' ? deckATrack : deckBTrack;
+    const boundPlaying = vdjSourceDeck === 'A' ? deckAPlaying : deckBPlaying;
+    if (boundTrack && !boundPlaying && vdjLastSyncedTrackIdRef.current !== boundTrack.id) {
+      handleLaunchVdjForTrack(boundTrack, vdjSourceDeck, { bypassLiveGuard: true });
     }
-  }, [vdjOpen, vdjSyncToActiveDeck, deckAPlaying, deckBPlaying, crossfader, deckATrack, deckBTrack, handleLaunchVdjForTrack]);
+  }, [vdjOpen, vdjSyncToActiveDeck, vdjSourceDeck, deckAPlaying, deckBPlaying, deckATrack, deckBTrack, handleLaunchVdjForTrack]);
 
   // Sync VDJ play/pause with bound deck when vdjSyncToActiveDeck is active
   useEffect(() => {
@@ -2655,6 +3206,57 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     }
   };
 
+  // Reset pagination to page 1 when search query or source filter changes
+  useEffect(() => {
+    setCratePage(1);
+  }, [deferredCrateSearchQuery, crateSourceFilter]);
+
+  const localCrateCount = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < playlist.length; i += 1) {
+      if (playlist[i].source === 'local_file') count += 1;
+    }
+    return count;
+  }, [playlist]);
+
+  const filteredCrateTracks = useMemo(() => {
+    const q = deferredCrateSearchQuery.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    if (tokens.length === 0 && crateSourceFilter === 'all') {
+      return playlist;
+    }
+    const out: DjDeckTrack[] = [];
+    for (let i = 0; i < playlist.length; i += 1) {
+      const t = playlist[i];
+      if (crateSourceFilter === 'local' && t.source !== 'local_file') continue;
+      if (crateSourceFilter === 'streaming' && t.source === 'local_file') continue;
+      if (tokens.length > 0) {
+        const hay = `${t.title} ${t.artist} ${t.localFileName || ''} ${t.genre || ''}`.toLowerCase();
+        let matchedAll = true;
+        for (let k = 0; k < tokens.length; k += 1) {
+          if (!hay.includes(tokens[k])) {
+            matchedAll = false;
+            break;
+          }
+        }
+        if (!matchedAll) continue;
+      }
+      out.push(t);
+    }
+    return out;
+  }, [playlist, deferredCrateSearchQuery, crateSourceFilter]);
+
+  const totalCratePages = Math.max(1, Math.ceil(filteredCrateTracks.length / CRATE_PAGE_SIZE));
+  const safeCratePage = Math.min(cratePage, totalCratePages);
+  const crateStartIndex = (safeCratePage - 1) * CRATE_PAGE_SIZE;
+  const paginatedCrateTracks = useMemo(
+    () => filteredCrateTracks.slice(crateStartIndex, crateStartIndex + CRATE_PAGE_SIZE),
+    [filteredCrateTracks, crateStartIndex, CRATE_PAGE_SIZE]
+  );
+
+  // Reference localRegistryVersion so deck playability refreshes immediately after folder reconnect
+  void localRegistryVersion;
+
   const renderDeckPanel = (deck: 'A' | 'B') => {
     const isA = deck === 'A';
     const track = isA ? deckATrack : deckBTrack;
@@ -2671,8 +3273,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     const accentText = isA ? 'text-cyan-400' : 'text-fuchsia-400';
     const accentBg = isA ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-fuchsia-600 hover:bg-fuchsia-500';
     const isEmbedOnly = Boolean(track && track.embedUrl && track.source !== 'youtube' && track.source !== 'local_file');
-    const isMissingLocalBlob = Boolean(track && track.source === 'local_file' && !track.localObjectUrl);
-    const pct = duration > 0 ? Math.min(100, (curTime / duration) * 100) : 0;
+    const isMissingLocalBlob = Boolean(track && track.source === 'local_file' && !hasLocalMediaSource(track));
+    const canControlDeck = isTrackPlayableOnDeck(track);
+    const pct = duration > 0 ? Math.min(100, Math.max(0, (curTime / duration) * 100)) : 0;
+    const cuePct = duration > 0 ? Math.min(100, Math.max(0, (cueSec / duration) * 100)) : 0;
+    const isCueJustSet = cueSetFlash?.deck === deck;
+    const isMutedByCrossfader = isPlaying && (isA ? crossfader >= 0.98 : crossfader <= 0.02);
     const deckTelemetry = isA ? deckAGainTelemetry : deckBGainTelemetry;
     const deckTrackNormKey = getUniversalTrackNormalizationKey(track, track?.youtubeId || null);
     const deckTrackTrimDb = deckTrackNormKey ? trackTrims[deckTrackNormKey] || 0 : 0;
@@ -2705,16 +3311,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <Disc3 className={`w-5 h-5 ${accentText} ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '3s' }} />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className={`text-xs font-black uppercase tracking-wider ${accentText}`}>Deck {deck}</span>
                 {track && (
                   <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${getSourceAccent(track.source)}`}>
                     {getSourceLabel(track.source)}
                   </span>
                 )}
+                {isMutedByCrossfader && (
+                  <span className="px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-950/60 text-amber-300 text-[10px] font-bold">
+                    Crossfader on Deck {isA ? 'B' : 'A'}
+                  </span>
+                )}
                 {cueBookmark?.deck === deck && cueBookmark?.trackId === track?.id && (
                   <span className="text-[10px] font-mono text-amber-300 flex items-center gap-1">
-                    <Bookmark className="w-3 h-3" /> Cue Saved
+                    <Bookmark className="w-3 h-3" /> Cue {formatClock(cueSec)}
                   </span>
                 )}
               </div>
@@ -2732,10 +3343,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               type="button"
               disabled={!track}
               onClick={() => handleLaunchVdjForTrack(track, deck)}
-              className="px-2.5 py-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-violet-200 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0"
-              title="Play Official Release Music Video on VDJ Preview Screen"
+              className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0 ${
+                isPlaying
+                  ? 'bg-neutral-900 border-amber-500/40 text-amber-300 hover:bg-amber-950/40'
+                  : 'bg-violet-600/20 hover:bg-violet-600/35 border-violet-500/40 text-violet-200'
+              }`}
+              title={
+                isPlaying
+                  ? `Deck ${deck} is live — use Deck ${isA ? 'B' : 'A'} to preload VDJ`
+                  : 'Play Official Release Music Video on VDJ Preview Screen'
+              }
             >
-              <Film className="w-3 h-3 text-violet-300" />
+              <Film className={`w-3 h-3 ${isPlaying ? 'text-amber-300' : 'text-violet-300'}`} />
               <span>VDJ</span>
             </button>
             <div className="text-right font-mono tabular-nums shrink-0">
@@ -2785,8 +3404,23 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {/* Clean Progress Visual */}
-                  <div className="w-full h-12 rounded-lg bg-neutral-950/90 border border-neutral-800 relative overflow-hidden flex items-center px-2 gap-1">
+                  {/* Click-to-Seek Waveform Visual with Amber Cue Point Marker */}
+                  <div
+                    role="slider"
+                    tabIndex={0}
+                    aria-label={`Deck ${deck} waveform seek`}
+                    aria-valuemin={0}
+                    aria-valuemax={Math.max(1, duration)}
+                    aria-valuenow={Math.floor(curTime)}
+                    onClick={(e) => {
+                      if (!canControlDeck || duration <= 0) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                      seekDeck(deck, ratio * duration);
+                    }}
+                    className="w-full h-12 rounded-lg bg-neutral-950/90 border border-neutral-800 hover:border-neutral-700 relative overflow-hidden flex items-center px-2 gap-1 cursor-pointer select-none"
+                    title="Click anywhere on waveform to seek, then click Set Cue"
+                  >
                     {Array.from({ length: 36 }).map((_, idx) => {
                       const barPct = ((idx + 1) / 36) * 100;
                       const active = barPct <= pct;
@@ -2805,9 +3439,20 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                         />
                       );
                     })}
+                    {/* Live Cue Point Pin */}
+                    <div
+                      className="absolute top-0 bottom-0 w-0.5 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] pointer-events-none"
+                      style={{ left: `${cuePct}%` }}
+                    >
+                      <span className="absolute top-0.5 left-1 px-1 rounded bg-amber-400 text-neutral-950 text-[8px] font-black leading-tight">
+                        CUE
+                      </span>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between text-[10px] font-mono text-neutral-400 tabular-nums">
-                    <span>CUE: {formatClock(cueSec)}</span>
+                    <span className={cueSec > 0 ? 'text-amber-300 font-bold' : ''}>
+                      CUE: {formatClock(cueSec)}
+                    </span>
                     <span>TEMPO: {((pitch - 1) * 100 >= 0 ? '+' : '') + ((pitch - 1) * 100).toFixed(1)}%</span>
                   </div>
                 </div>
@@ -2859,24 +3504,34 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
         {/* Scrub Bar + Transport Controls (for Local Files & YouTube) */}
         <div className="space-y-2">
-          <input
-            type="range"
-            min={0}
-            max={Math.max(1, duration)}
-            value={Math.min(curTime, Math.max(1, duration))}
-            disabled={!isProgrammaticallyMixable(track)}
-            onChange={(e) => seekDeck(deck, Number(e.target.value))}
-            aria-label={`Deck ${deck} seek position`}
-            className={`w-full h-1.5 rounded-lg cursor-pointer disabled:opacity-40 ${
-              isA ? 'accent-cyan-500' : 'accent-fuchsia-500'
-            }`}
-          />
+          <div className="relative pt-1">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, duration)}
+              step={0.1}
+              value={Math.min(curTime, Math.max(1, duration))}
+              disabled={!canControlDeck}
+              onChange={(e) => seekDeck(deck, Number(e.target.value))}
+              aria-label={`Deck ${deck} seek position`}
+              className={`w-full h-1.5 rounded-lg cursor-pointer disabled:opacity-40 ${
+                isA ? 'accent-cyan-500' : 'accent-fuchsia-500'
+              }`}
+            />
+            {canControlDeck && cueSec > 0 && duration > 0 && (
+              <div
+                className="pointer-events-none absolute top-0 w-1.5 h-1.5 -translate-x-1/2 rounded-full bg-amber-400"
+                style={{ left: `${cuePct}%` }}
+                title={`Cue Point @ ${formatClock(cueSec)}`}
+              />
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={!isProgrammaticallyMixable(track)}
+                disabled={!canControlDeck}
                 onClick={() => toggleDeckPlayPause(deck)}
                 className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${accentBg}`}
               >
@@ -2886,27 +3541,43 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
               <button
                 type="button"
-                disabled={!isProgrammaticallyMixable(track)}
-                onClick={() => triggerDeckCue(deck)}
-                className="px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-black tracking-wide transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
-                title={`Jump to Cue (${formatClock(cueSec)})`}
+                disabled={!canControlDeck}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleCuePressDown(deck);
+                }}
+                onPointerUp={() => handleCuePressUp(deck)}
+                onPointerLeave={() => handleCuePressUp(deck)}
+                onPointerCancel={() => handleCuePressUp(deck)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    triggerDeckCue(deck);
+                  }
+                }}
+                className="px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:bg-amber-500/45 border border-amber-500/40 text-amber-300 text-xs font-black tracking-wide transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 select-none tabular-nums"
+                title={`Jump to Cue (${formatClock(cueSec)}) — when paused at cue, hold CUE to preview`}
               >
-                CUE
+                {cueSec > 0 ? `CUE ${formatClock(cueSec)}` : 'CUE'}
               </button>
 
               <button
                 type="button"
-                disabled={!isProgrammaticallyMixable(track)}
+                disabled={!canControlDeck}
                 onClick={() => setDeckCueHere(deck)}
-                className="px-2.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
-                title="Set Cue Point at Current Position"
+                className={`px-2.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 border ${
+                  isCueJustSet
+                    ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
+                    : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200'
+                }`}
+                title="Set Cue Point at Current Position (works while paused or playing)"
               >
-                Set Cue
+                {isCueJustSet ? `Cue Set ${formatClock(cueSetFlash.sec)}` : 'Set Cue'}
               </button>
 
               <button
                 type="button"
-                disabled={!isProgrammaticallyMixable(track)}
+                disabled={!canControlDeck}
                 onClick={() => stopDeck(deck)}
                 className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer disabled:opacity-40"
                 title="Stop & Reset Deck"
@@ -3067,19 +3738,43 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       <audio
         ref={audioARef}
         crossOrigin="anonymous"
+        preload="metadata"
         onEnded={() => handleDeckTrackEnded('A')}
         onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration;
+          const el = e.currentTarget;
+          const d = el.duration;
           if (Number.isFinite(d) && d > 0) setDeckADuration(Math.floor(d));
+          if (pendingSeekARef.current !== null) {
+            const target =
+              Number.isFinite(d) && d > 0
+                ? Math.min(pendingSeekARef.current, Math.max(0, d - 0.05))
+                : pendingSeekARef.current;
+            pendingSeekARef.current = null;
+            el.currentTime = Math.max(0, target);
+            stateRef.current.deckATime = el.currentTime;
+            setDeckATime(Math.round(el.currentTime * 10) / 10);
+          }
         }}
       />
       <audio
         ref={audioBRef}
         crossOrigin="anonymous"
+        preload="metadata"
         onEnded={() => handleDeckTrackEnded('B')}
         onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration;
+          const el = e.currentTarget;
+          const d = el.duration;
           if (Number.isFinite(d) && d > 0) setDeckBDuration(Math.floor(d));
+          if (pendingSeekBRef.current !== null) {
+            const target =
+              Number.isFinite(d) && d > 0
+                ? Math.min(pendingSeekBRef.current, Math.max(0, d - 0.05))
+                : pendingSeekBRef.current;
+            pendingSeekBRef.current = null;
+            el.currentTime = Math.max(0, target);
+            stateRef.current.deckBTime = el.currentTime;
+            setDeckBTime(Math.round(el.currentTime * 10) / 10);
+          }
         }}
       />
 
@@ -3211,6 +3906,45 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           )}
         </div>
       </div>
+
+      {/* VDJ LIVE-DECK SAFEGUARD BANNER (Prevents accidental VDJ crossover on an actively playing deck) */}
+      {vdjSafeguardNotice && (
+        <div className="rounded-2xl bg-amber-950/60 border border-amber-500/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-amber-100 min-w-0">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="font-semibold">{vdjSafeguardNotice.message}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {vdjSafeguardNotice.idleDeck && (
+              <button
+                type="button"
+                onClick={() => {
+                  const idle = vdjSafeguardNotice.idleDeck!;
+                  const idleTrack = idle === 'A' ? deckATrack : deckBTrack;
+                  setVdjSafeguardNotice(null);
+                  if (idleTrack) {
+                    handleLaunchVdjForTrack(idleTrack, idle);
+                  } else {
+                    setVdjSourceDeck(idle);
+                    setVdjOpen(true);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span>Preload VDJ on Deck {vdjSafeguardNotice.idleDeck}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setVdjSafeguardNotice(null)}
+              className="px-2.5 py-1.5 rounded-lg bg-neutral-900/80 hover:bg-neutral-800 text-amber-200 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* COLLAPSIBLE HOST BOOTH LICENSING, DRM & HARDWARE COMPATIBILITY NOTICE */}
       {showBoothGuide && (
@@ -3976,7 +4710,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               }`}
             >
               <ListMusic className="w-3.5 h-3.5" />
-              <span>DJ Playlist Crate ({playlist.length})</span>
+              <span>DJ Playlist Crate ({playlist.length.toLocaleString()})</span>
             </button>
             <button
               type="button"
@@ -4061,6 +4795,31 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 Forget
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Live Folder Scan Progress Banner (keeps 50,000+ track mounts responsive on older PCs) */}
+        {folderScanProgress && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-cyan-950/60 border border-cyan-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-cyan-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <Loader2 className="w-4 h-4 animate-spin text-cyan-400 shrink-0" />
+              <span className="truncate">
+                Scanning <strong className="text-white">{folderScanProgress.currentFolder}</strong> —{' '}
+                <strong className="text-cyan-300 tabular-nums">
+                  {folderScanProgress.scannedFiles.toLocaleString()}
+                </strong>{' '}
+                tracks found ({folderScanProgress.foldersScanned.toLocaleString()} folders)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                folderScanCancelRef.current.cancelled = true;
+              }}
+              className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-cyan-500/30 text-cyan-200 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Stop &amp; Keep Found
+            </button>
           </div>
         )}
 
@@ -4188,167 +4947,280 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           </div>
         )}
 
-        {/* TAB 3: DJ PLAYLIST QUEUE / CRATE LIST */}
+        {/* TAB 3: DJ PLAYLIST QUEUE / CRATE LIST (Paginated & Instant-Searchable for 50,000+ Tracks) */}
         {crateTab === 'queue' && (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {playlist.length === 0 ? (
-              <div className="py-8 text-center text-xs text-neutral-500">
-                Your DJ crate is empty. Add local audio files, paste a Spotify / Amazon / YouTube playlist URL, or search YouTube Music.
-              </div>
-            ) : (
-              playlist.map((track, idx) => {
-                const isOnA = deckATrack?.id === track.id;
-                const isOnB = deckBTrack?.id === track.id;
-                const isBookmarked = cueBookmark?.trackId === track.id;
-                const needsMatch = track.source !== 'youtube' && track.source !== 'local_file';
+          <div className="space-y-3">
+            {/* Search & Filter Toolbar */}
+            {playlist.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={crateSearchQuery}
+                    onChange={(e) => setCrateSearchQuery(e.target.value)}
+                    placeholder={`Search ${playlist.length.toLocaleString()} crate tracks by title, artist, filename, or folder...`}
+                    className="w-full pl-8 pr-8 py-2 rounded-xl bg-neutral-950 border border-neutral-800 focus:border-cyan-500 text-xs text-white placeholder-neutral-500 focus:outline-none"
+                  />
+                  {crateSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setCrateSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+                      title="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
 
-                return (
-                  <div
-                    key={track.id}
-                    className={`p-2.5 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition ${
-                      isBookmarked
-                        ? 'bg-amber-950/20 border-amber-500/40'
-                        : 'bg-neutral-950/80 border-neutral-800 hover:border-neutral-700'
+                <div className="flex items-center gap-1 p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setCrateSourceFilter('all')}
+                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap ${
+                      crateSourceFilter === 'all' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <span className="text-[11px] font-mono text-neutral-500 w-5 text-right tabular-nums shrink-0">
-                        {idx + 1}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-white truncate">{track.title}</span>
-                          <span className={`px-1.5 py-0.2 rounded border text-[9px] font-bold shrink-0 ${getSourceAccent(track.source)}`}>
-                            {getSourceLabel(track.source)}
-                          </span>
-                          {isBookmarked && cueBookmark && (
-                            <span className="text-[10px] font-mono text-amber-300 shrink-0 tabular-nums">
-                              Cue {formatClock(cueBookmark.positionSec)}
+                    All ({playlist.length.toLocaleString()})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCrateSourceFilter('local')}
+                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap ${
+                      crateSourceFilter === 'local' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Local ({localCrateCount.toLocaleString()})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCrateSourceFilter('streaming')}
+                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap ${
+                      crateSourceFilter === 'streaming' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Online ({(playlist.length - localCrateCount).toLocaleString()})
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {playlist.length === 0 ? (
+                <div className="py-8 text-center text-xs text-neutral-500">
+                  Your DJ crate is empty. Add local audio files, paste a Spotify / Amazon / YouTube playlist URL, or search YouTube Music.
+                </div>
+              ) : paginatedCrateTracks.length === 0 ? (
+                <div className="py-8 text-center text-xs text-neutral-500">
+                  No tracks matched &ldquo;{crateSearchQuery}&rdquo;. Try another artist, title, or folder name.
+                </div>
+              ) : (
+                paginatedCrateTracks.map((track, pageIdx) => {
+                  const absoluteIdx = crateStartIndex + pageIdx;
+                  const isOnA = deckATrack?.id === track.id;
+                  const isOnB = deckBTrack?.id === track.id;
+                  const isBookmarked = cueBookmark?.trackId === track.id;
+                  const needsMatch = track.source !== 'youtube' && track.source !== 'local_file';
+
+                  return (
+                    <div
+                      key={track.id}
+                      className={`p-2.5 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition ${
+                        isBookmarked
+                          ? 'bg-amber-950/20 border-amber-500/40'
+                          : 'bg-neutral-950/80 border-neutral-800 hover:border-neutral-700'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span className="text-[11px] font-mono text-neutral-500 min-w-[2.5rem] text-right tabular-nums shrink-0">
+                          {(absoluteIdx + 1).toLocaleString()}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-white truncate">{track.title}</span>
+                            <span className={`px-1.5 py-0.2 rounded border text-[9px] font-bold shrink-0 ${getSourceAccent(track.source)}`}>
+                              {getSourceLabel(track.source)}
                             </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-neutral-400 truncate">
-                          {track.artist}
-                          {track.bpm ? ` · ${track.bpm} BPM` : ''}
-                          {track.durationSec ? ` · ${formatClock(track.durationSec)}` : ''}
+                            {isBookmarked && cueBookmark && (
+                              <span className="text-[10px] font-mono text-amber-300 shrink-0 tabular-nums">
+                                Cue {formatClock(cueBookmark.positionSec)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-neutral-400 truncate">
+                            {track.artist}
+                            {track.bpm ? ` · ${track.bpm} BPM` : ''}
+                            {track.durationSec ? ` · ${formatClock(track.durationSec)}` : ''}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchVdjForTrack(track, 'manual')}
-                        className="px-2 py-1 rounded-lg bg-violet-950/60 hover:bg-violet-900/70 border border-violet-500/40 text-violet-200 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                        title="Play Official Release Music Video in VDJ Preview Screen"
-                      >
-                        <Film className="w-3 h-3" />
-                        <span>VDJ</span>
-                      </button>
-                      {needsMatch && (
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          disabled={matchingTrackId === track.id}
-                          onClick={() => handleMatchTrackOnYouTube(track)}
-                          className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                          title="Find YouTube Music version for full crossfader & MIDI mixing"
+                          onClick={() => handleLaunchVdjForTrack(track, 'manual')}
+                          className="px-2 py-1 rounded-lg bg-violet-950/60 hover:bg-violet-900/70 border border-violet-500/40 text-violet-200 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                          title="Play Official Release Music Video in VDJ Preview Screen"
                         >
-                          {matchingTrackId === track.id ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Sparkles className="w-3 h-3" />
-                          )}
-                          <span>Match YT</span>
+                          <Film className="w-3 h-3" />
+                          <span>VDJ</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onRequestLibraryTrackLoad) {
-                            onRequestLibraryTrackLoad({
-                              trackId: track.id,
-                              librarySource: 'DJ Crate',
-                              defaultAction: 'dj_deck_a',
-                              formatLabel: track.source,
-                              bpm: track.bpm,
-                              djDeckLabel: 'Load to Deck A',
-                              onLoadDjDeck: () => loadTrackToDeck('A', track, { autoplay: false, startSec: 0 }),
-                              song: {
-                                singerName: '',
-                                songTitle: track.title,
-                                artist: track.artist,
-                                genre: track.genre || 'DJ Mix',
-                                era: 'DJ Crate',
-                                keyShift: 0,
-                                streamUrl: track.streamUrl,
-                                youtubeId: track.youtubeId,
-                                thumbnailUrl: track.thumbnailUrl,
-                                durationSec: track.durationSec,
-                                source: track.source === 'youtube' ? 'youtube' : 'local',
-                              },
-                            });
-                          } else {
-                            loadTrackToDeck('A', track, { autoplay: false, startSec: 0 });
-                          }
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
-                          isOnA
-                            ? 'bg-cyan-600 text-white'
-                            : 'bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-300'
-                        }`}
-                      >
-                        {isOnA ? 'On A' : 'Load A'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onRequestLibraryTrackLoad) {
-                            onRequestLibraryTrackLoad({
-                              trackId: track.id,
-                              librarySource: 'DJ Crate',
-                              defaultAction: 'dj_deck_b',
-                              formatLabel: track.source,
-                              bpm: track.bpm,
-                              djDeckLabel: 'Load to Deck B',
-                              onLoadDjDeck: () => loadTrackToDeck('B', track, { autoplay: false, startSec: 0 }),
-                              song: {
-                                singerName: '',
-                                songTitle: track.title,
-                                artist: track.artist,
-                                genre: track.genre || 'DJ Mix',
-                                era: 'DJ Crate',
-                                keyShift: 0,
-                                streamUrl: track.streamUrl,
-                                youtubeId: track.youtubeId,
-                                thumbnailUrl: track.thumbnailUrl,
-                                durationSec: track.durationSec,
-                                source: track.source === 'youtube' ? 'youtube' : 'local',
-                              },
-                            });
-                          } else {
-                            loadTrackToDeck('B', track, { autoplay: false, startSec: 0 });
-                          }
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
-                          isOnB
-                            ? 'bg-fuchsia-600 text-white'
-                            : 'bg-fuchsia-950/60 hover:bg-fuchsia-900/70 border border-fuchsia-500/40 text-fuchsia-300'
-                        }`}
-                      >
-                        {isOnB ? 'On B' : 'Load B'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPlaylist((prev) => prev.filter((p) => p.id !== track.id))}
-                        className="p-1.5 rounded-lg bg-neutral-900 hover:bg-rose-950/70 text-neutral-500 hover:text-rose-300 cursor-pointer"
-                        title="Remove from DJ Crate"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        {needsMatch && (
+                          <button
+                            type="button"
+                            disabled={matchingTrackId === track.id}
+                            onClick={() => handleMatchTrackOnYouTube(track)}
+                            className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                            title="Find YouTube Music version for full crossfader & MIDI mixing"
+                          >
+                            {matchingTrackId === track.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3 h-3" />
+                            )}
+                            <span>Match YT</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onRequestLibraryTrackLoad) {
+                              onRequestLibraryTrackLoad({
+                                trackId: track.id,
+                                librarySource: 'DJ Crate',
+                                defaultAction: 'dj_deck_a',
+                                formatLabel: track.source,
+                                bpm: track.bpm,
+                                djDeckLabel: 'Load to Deck A',
+                                onLoadDjDeck: () => loadTrackToDeck('A', track, { autoplay: false, startSec: 0 }),
+                                song: {
+                                  singerName: '',
+                                  songTitle: track.title,
+                                  artist: track.artist,
+                                  genre: track.genre || 'DJ Mix',
+                                  era: 'DJ Crate',
+                                  keyShift: 0,
+                                  streamUrl: track.streamUrl,
+                                  youtubeId: track.youtubeId,
+                                  thumbnailUrl: track.thumbnailUrl,
+                                  durationSec: track.durationSec,
+                                  source: track.source === 'youtube' ? 'youtube' : 'local',
+                                },
+                              });
+                            } else {
+                              loadTrackToDeck('A', track, { autoplay: false, startSec: 0 });
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
+                            isOnA
+                              ? 'bg-cyan-600 text-white'
+                              : 'bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-300'
+                          }`}
+                        >
+                          {isOnA ? 'On A' : 'Load A'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onRequestLibraryTrackLoad) {
+                              onRequestLibraryTrackLoad({
+                                trackId: track.id,
+                                librarySource: 'DJ Crate',
+                                defaultAction: 'dj_deck_b',
+                                formatLabel: track.source,
+                                bpm: track.bpm,
+                                djDeckLabel: 'Load to Deck B',
+                                onLoadDjDeck: () => loadTrackToDeck('B', track, { autoplay: false, startSec: 0 }),
+                                song: {
+                                  singerName: '',
+                                  songTitle: track.title,
+                                  artist: track.artist,
+                                  genre: track.genre || 'DJ Mix',
+                                  era: 'DJ Crate',
+                                  keyShift: 0,
+                                  streamUrl: track.streamUrl,
+                                  youtubeId: track.youtubeId,
+                                  thumbnailUrl: track.thumbnailUrl,
+                                  durationSec: track.durationSec,
+                                  source: track.source === 'youtube' ? 'youtube' : 'local',
+                                },
+                              });
+                            } else {
+                              loadTrackToDeck('B', track, { autoplay: false, startSec: 0 });
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
+                            isOnB
+                              ? 'bg-fuchsia-600 text-white'
+                              : 'bg-fuchsia-950/60 hover:bg-fuchsia-900/70 border border-fuchsia-500/40 text-fuchsia-300'
+                          }`}
+                        >
+                          {isOnB ? 'On B' : 'Load B'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPlaylist((prev) => prev.filter((p) => p.id !== track.id))}
+                          className="p-1.5 rounded-lg bg-neutral-900 hover:bg-rose-950/70 text-neutral-500 hover:text-rose-300 cursor-pointer"
+                          title="Remove from DJ Crate"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })
+              )}
+            </div>
+
+            {/* Pagination Footer (always lightweight even with 50,000+ tracks) */}
+            {filteredCrateTracks.length > CRATE_PAGE_SIZE && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-800/80 text-[11px] text-neutral-400">
+                <span className="font-mono tabular-nums">
+                  Showing {(crateStartIndex + 1).toLocaleString()}–
+                  {Math.min(crateStartIndex + CRATE_PAGE_SIZE, filteredCrateTracks.length).toLocaleString()} of{' '}
+                  <strong className="text-white">{filteredCrateTracks.length.toLocaleString()}</strong> tracks
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeCratePage <= 1}
+                    onClick={() => setCratePage(1)}
+                    className="px-2 py-1 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 disabled:opacity-35 cursor-pointer"
+                  >
+                    First
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeCratePage <= 1}
+                    onClick={() => setCratePage((p) => Math.max(1, p - 1))}
+                    className="px-2 py-1 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 flex items-center gap-0.5 disabled:opacity-35 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <span className="px-2 font-mono text-neutral-200 tabular-nums">
+                    Page {safeCratePage.toLocaleString()} / {totalCratePages.toLocaleString()}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeCratePage >= totalCratePages}
+                    onClick={() => setCratePage((p) => Math.min(totalCratePages, p + 1))}
+                    className="px-2 py-1 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 flex items-center gap-0.5 disabled:opacity-35 cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeCratePage >= totalCratePages}
+                    onClick={() => setCratePage(totalCratePages)}
+                    className="px-2 py-1 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 disabled:opacity-35 cursor-pointer"
+                  >
+                    Last
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         )}

@@ -331,20 +331,20 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
-      {/* DESKTOP SEARCH BAR INPUT */}
-      <div className="hidden sm:flex items-center">
+      {/* UNIFIED FULL-WIDTH HEADER SEARCH BAR INPUT */}
+      <div className="flex items-center w-full">
         <div
           onClick={() => {
             setIsOpen(true);
             inputRef.current?.focus();
           }}
-          className={`flex items-center gap-2 bg-neutral-900/90 hover:bg-neutral-900 border rounded-xl px-3 py-1.5 transition cursor-text shadow-sm ${
+          className={`flex items-center gap-2 bg-neutral-900/90 hover:bg-neutral-900 border rounded-xl px-3.5 py-2 transition cursor-text shadow-sm w-full ${
             isOpen
-              ? 'border-cyan-500 ring-2 ring-cyan-500/20 w-64 md:w-80 lg:w-96'
-              : 'border-neutral-800 hover:border-neutral-700 w-52 md:w-64 lg:w-72'
+              ? 'border-cyan-500 ring-2 ring-cyan-500/20'
+              : 'border-neutral-800 hover:border-neutral-700'
           }`}
         >
-          <Search className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+          <Search className="w-4 h-4 text-neutral-400 shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -357,7 +357,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
             onFocus={() => setIsOpen(true)}
             onKeyDown={handleInputKeyDown}
             placeholder="Search Vault & Music Folder..."
-            className="w-full bg-transparent text-xs text-white placeholder-neutral-500 focus:outline-none"
+            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none"
           />
 
           {query ? (
@@ -373,70 +373,16 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
           ) : (
-            <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-mono text-neutral-500 bg-neutral-950 border border-neutral-800 rounded">
+            <kbd className="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono text-neutral-500 bg-neutral-950 border border-neutral-800 rounded shrink-0">
               <span>⌘</span>K
             </kbd>
           )}
         </div>
       </div>
 
-      {/* MOBILE EXPANDABLE SEARCH TRIGGER BUTTON */}
-      <div className="sm:hidden">
-        <button
-          type="button"
-          onClick={() => {
-            setIsMobileSearchExpanded(true);
-            setIsOpen(true);
-            setTimeout(() => mobileInputRef.current?.focus(), 50);
-          }}
-          className="p-2 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-cyan-400 transition cursor-pointer"
-          title="Search Karaoke Vault & Music Folder"
-        >
-          <Search className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* MOBILE FULL-WIDTH SEARCH BAR OVERLAY */}
-      {isMobileSearchExpanded && (
-        <div className="sm:hidden fixed inset-x-0 top-0 z-50 bg-neutral-950 border-b border-neutral-800 p-3 shadow-2xl flex items-center gap-2">
-          <Search className="w-4 h-4 text-cyan-400 shrink-0" />
-          <input
-            ref={mobileInputRef}
-            type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setIsOpen(true);
-            }}
-            onKeyDown={handleInputKeyDown}
-            placeholder="Search songs, artists, BPM..."
-            className="flex-1 bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="p-1 text-neutral-400 hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setIsMobileSearchExpanded(false);
-              setIsOpen(false);
-            }}
-            className="text-xs text-neutral-400 hover:text-white font-bold px-2 py-1"
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-
       {/* SEARCH RESULTS DROPDOWN MODAL / FLOATING DRAWER */}
       {isOpen && (
-        <div className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-[92vw] sm:w-[540px] md:w-[620px] max-w-[95vw] bg-neutral-950/95 backdrop-blur-2xl border border-neutral-800 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
+        <div className="absolute left-1/2 -translate-x-1/2 mt-2 w-[92vw] sm:w-[540px] md:w-[620px] max-w-[95vw] bg-neutral-950/95 backdrop-blur-2xl border border-neutral-800 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
           {/* ACTION FEEDBACK TOAST */}
           {actionFeedback && (
             <div className="bg-gradient-to-r from-cyan-600 via-fuchsia-600 to-amber-500 text-white font-bold text-xs py-2 px-4 flex items-center justify-between shadow-md animate-fade-in">
