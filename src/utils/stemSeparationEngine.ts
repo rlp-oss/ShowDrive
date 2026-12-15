@@ -327,22 +327,22 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
       const bassSub = smoothStep(24, 42, f);
       this.bassBand[k] = bassSub * bassHigh;
 
-      // Vocal formant envelope: fundamental 175Hz up to breath/consonants 7.2kHz
+      // Vocal formant envelope: fundamental 175Hz up to breath/consonants 7.2kHz (clamped 0..1)
       const voxLo = smoothStep(165, 290, f);
       const voxHi = 1 - smoothStep(4200, 8200, f);
-      const voxFormantBoost = 0.78 + 0.35 * Math.exp(-Math.pow((f - 1400) / 1400, 2));
-      this.voxBand[k] = voxLo * voxHi * voxFormantBoost;
+      const voxFormantBoost = 0.72 + 0.28 * Math.exp(-Math.pow((f - 1400) / 1400, 2));
+      this.voxBand[k] = Math.max(0, Math.min(1, voxLo * voxHi * voxFormantBoost));
 
       // Guitar mid-body / crunch envelope: 220Hz - 3.6kHz
       const gtrLo = smoothStep(200, 340, f);
       const gtrHi = 1 - smoothStep(2600, 4400, f);
-      this.gtrBand[k] = gtrLo * gtrHi;
+      this.gtrBand[k] = Math.max(0, Math.min(1, gtrLo * gtrHi));
 
       // Keyboard / piano / synth bed: warm low-mid 160-600Hz + airy upper harmonics 2.4k-15kHz
       const keysLo = smoothStep(150, 240, f);
       const keysHi = 1 - smoothStep(12000, 16500, f);
       const keysDipMid = 1.0 - 0.38 * Math.exp(-Math.pow((f - 1200) / 850, 2));
-      this.keysBand[k] = keysLo * keysHi * keysDipMid;
+      this.keysBand[k] = Math.max(0, Math.min(1, keysLo * keysHi * keysDipMid));
 
       // Extra percussive sensitivity for kick (45-135Hz) & hi-hats (>5.5kHz)
       const kickZone = smoothStep(38, 65, f) * (1 - smoothStep(110, 185, f));
@@ -393,12 +393,12 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
       const d = ev.data;
       if (!d) return;
       if (d.type === 'gains') {
-        this.targetGains[0] = d.vocals;
-        this.targetGains[1] = d.bass;
-        this.targetGains[2] = d.drums;
-        this.targetGains[3] = d.guitars;
-        this.targetGains[4] = d.keyboards;
-        this.targetSharpness = d.sharpness || 1.0;
+        this.targetGains[0] = Number.isFinite(d.vocals) ? Math.max(0, Math.min(1.5, d.vocals)) : 1;
+        this.targetGains[1] = Number.isFinite(d.bass) ? Math.max(0, Math.min(1.5, d.bass)) : 1;
+        this.targetGains[2] = Number.isFinite(d.drums) ? Math.max(0, Math.min(1.5, d.drums)) : 1;
+        this.targetGains[3] = Number.isFinite(d.guitars) ? Math.max(0, Math.min(1.5, d.guitars)) : 1;
+        this.targetGains[4] = Number.isFinite(d.keyboards) ? Math.max(0, Math.min(1.5, d.keyboards)) : 1;
+        this.targetSharpness = Number.isFinite(d.sharpness) ? Math.max(1.0, Math.min(2.2, d.sharpness)) : 1.0;
       }
     };
   }
@@ -569,27 +569,33 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
       const eTot = eL + eR + 1e-12;
       const crossRe = lr * rr + li * ri;
       const coherence = Math.max(0, Math.min(1, (2.0 * crossRe) / eTot));
-      const panAsym = Math.abs(eL - eR) / eTot; // 0 = centered or symmetric stereo, 1 = hard panned L or R
+      const panAsym = Math.max(0, Math.min(1, Math.abs(eL - eR) / eTot));
 
       // Sharp center mask (power 2.6 rejects panned guitars/keys cleanly!)
       const mCenter = Math.pow(coherence, 2.6);
-      const mSide = 1.0 - mCenter;
+      const mSide = Math.max(0, 1.0 - mCenter);
 
-      // Raw 5-stem spectral affinities
-      const wDrum = mPerc * (0.85 + 0.35 * (1.0 - this.bassBand[k] * 0.35));
-      const wBass = mHarm * this.bassBand[k] * (0.45 + 0.75 * coherence);
-      const wVox = mHarm * this.voxBand[k] * mCenter * (1.0 - panAsym * 0.7);
-      const wGtr = mHarm * this.gtrBand[k] * (mSide * (0.55 + 0.9 * panAsym) + 0.12 * mCenter * (1 - this.voxBand[k]));
-      const wKeys = mHarm * this.keysBand[k] * (mSide * (0.95 - 0.45 * panAsym) + 0.18 * (1 - mCenter));
+      // Raw 5-stem spectral affinities (strictly non-negative so Math.pow never produces NaN)
+      const wDrum = Math.max(0, mPerc * (0.85 + 0.35 * (1.0 - this.bassBand[k] * 0.35)));
+      const wBass = Math.max(0, mHarm * this.bassBand[k] * (0.45 + 0.75 * coherence));
+      const wVox = Math.max(0, mHarm * this.voxBand[k] * mCenter * (1.0 - panAsym * 0.7));
+      const wGtr = Math.max(
+        0,
+        mHarm * this.gtrBand[k] * (mSide * (0.55 + 0.9 * panAsym) + 0.12 * mCenter * Math.max(0, 1.0 - this.voxBand[k]))
+      );
+      const wKeys = Math.max(
+        0,
+        mHarm * this.keysBand[k] * (mSide * (0.95 - 0.45 * panAsym) + 0.18 * mSide)
+      );
 
       const wSum = wDrum + wBass + wVox + wGtr + wKeys + 1e-9;
 
       // Partition-of-unity normalized probabilities
-      let pVox = wVox / wSum;
-      let pBass = wBass / wSum;
-      let pDrum = wDrum / wSum;
-      let pGtr = wGtr / wSum;
-      let pKeys = wKeys / wSum;
+      let pVox = Math.max(0, wVox / wSum);
+      let pBass = Math.max(0, wBass / wSum);
+      let pDrum = Math.max(0, wDrum / wSum);
+      let pGtr = Math.max(0, wGtr / wSum);
+      let pKeys = Math.max(0, wKeys / wSum);
 
       // Sharpen contrast when isolating 1-2 stems
       if (sharp > 1.05) {
@@ -615,14 +621,15 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
         binGain *= suppress;
       }
 
-      // Smooth mask across frames to prevent watery artifacts
-      const sm = this.smoothMaskL[k] + (binGain - this.smoothMaskL[k]) * 0.58;
-      this.smoothMaskL[k] = sm;
+      if (!Number.isFinite(binGain)) binGain = 0;
+      const prevSm = Number.isFinite(this.smoothMaskL[k]) ? this.smoothMaskL[k] : binGain;
+      const sm = prevSm + (binGain - prevSm) * 0.58;
+      this.smoothMaskL[k] = Number.isFinite(sm) ? sm : 0;
 
       if (voxSolo) {
         // In Acapella Solo, collapse vocal bin to clean coherent center (L+R)/2 to strip side bleed
-        const midR = 0.5 * (lr + rr) * sm;
-        const midI = 0.5 * (li + ri) * sm;
+        const midR = 0.5 * (lr + rr) * this.smoothMaskL[k];
+        const midI = 0.5 * (li + ri) * this.smoothMaskL[k];
         reL[k] = midR;
         imL[k] = midI;
         reR[k] = midR;
@@ -636,15 +643,16 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
         const sideLi = li - midI;
         const sideRr = rr - midR;
         const sideRi = ri - midI;
-        reL[k] = (sideLr + midR * (1 - kill)) * Math.max(sm, 0.75 * mSide);
-        imL[k] = (sideLi + midI * (1 - kill)) * Math.max(sm, 0.75 * mSide);
-        reR[k] = (sideRr + midR * (1 - kill)) * Math.max(sm, 0.75 * mSide);
-        imR[k] = (sideRi + midI * (1 - kill)) * Math.max(sm, 0.75 * mSide);
+        const scale = Math.max(this.smoothMaskL[k], 0.75 * mSide);
+        reL[k] = (sideLr + midR * (1 - kill)) * scale;
+        imL[k] = (sideLi + midI * (1 - kill)) * scale;
+        reR[k] = (sideRr + midR * (1 - kill)) * scale;
+        imR[k] = (sideRi + midI * (1 - kill)) * scale;
       } else {
-        reL[k] = lr * sm;
-        imL[k] = li * sm;
-        reR[k] = rr * sm;
-        imR[k] = ri * sm;
+        reL[k] = lr * this.smoothMaskL[k];
+        imL[k] = li * this.smoothMaskL[k];
+        reR[k] = rr * this.smoothMaskL[k];
+        imR[k] = ri * this.smoothMaskL[k];
       }
     }
 
@@ -666,8 +674,10 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
     let wPos = this.outWritePos;
     for (let i = 0; i < N; i++) {
       const sw = win[i] * norm;
-      this.outL[wPos] += reL[i] * sw;
-      this.outR[wPos] += reR[i] * sw;
+      const vL = reL[i] * sw;
+      const vR = reR[i] * sw;
+      if (Number.isFinite(vL)) this.outL[wPos] += vL;
+      if (Number.isFinite(vR)) this.outR[wPos] += vR;
       wPos = (wPos + 1) & outMask;
     }
     this.outWritePos = (this.outWritePos + this.hopSize) & outMask;
@@ -688,8 +698,10 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
     const outMask = this.outL.length - 1;
 
     for (let i = 0; i < blockLen; i++) {
-      const sL = inCh0 ? inCh0[i] : 0;
-      const sR = inCh1 ? inCh1[i] : sL;
+      const rawL = inCh0 ? inCh0[i] : 0;
+      const rawR = inCh1 ? inCh1[i] : rawL;
+      const sL = Number.isFinite(rawL) ? rawL : 0;
+      const sR = Number.isFinite(rawR) ? rawR : 0;
 
       this.inL[this.inWritePos] = sL;
       this.inR[this.inWritePos] = sR;
@@ -701,8 +713,10 @@ class ShowDriveSpectralStemProcessor extends AudioWorkletProcessor {
         this.processFrame();
       }
 
-      outCh0[i] = this.outL[this.outReadPos];
-      outCh1[i] = this.outR[this.outReadPos];
+      const oL = this.outL[this.outReadPos];
+      const oR = this.outR[this.outReadPos];
+      outCh0[i] = Number.isFinite(oL) ? oL : 0;
+      outCh1[i] = Number.isFinite(oR) ? oR : 0;
       this.outL[this.outReadPos] = 0;
       this.outR[this.outReadPos] = 0;
       this.outReadPos = (this.outReadPos + 1) & outMask;

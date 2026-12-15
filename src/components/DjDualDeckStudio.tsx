@@ -452,6 +452,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   });
   const [deckAAiStemsActive, setDeckAAiStemsActive] = useState(false);
   const [deckBAiStemsActive, setDeckBAiStemsActive] = useState(false);
+  const sharedAudioCtxRef = useRef<AudioContext | null>(null);
   const handleDeckTrackEndedRef = useRef<(deck: 'A' | 'B') => void>(() => {});
   const pendingStemUploadDeckRef = useRef<'A' | 'B' | null>(null);
   const [crossfader, setCrossfader] = useState(init.crossfader); // 0 = A, 0.5 = Center, 1 = B
@@ -945,7 +946,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!sharedAudioCtxRef.current || sharedAudioCtxRef.current.state === 'closed') {
+        sharedAudioCtxRef.current = new AudioCtx();
+      }
+      const ctx = sharedAudioCtxRef.current;
       if (ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
       }
@@ -955,12 +959,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       inputTrimGain.gain.value = 1.0;
 
       const stemMatrix = createWebAudioStemMatrix(ctx);
-      stemMatrix.applyState(deck === 'A' ? deckAStems : deckBStems);
+      stemMatrix.applyState(deck === 'A' ? deckAStemsRef.current : deckBStemsRef.current);
 
       const aiStemPlayer = new AiStemDeckPlayer(ctx, () => {
         handleDeckTrackEndedRef.current(deck);
       });
-      aiStemPlayer.setPlaybackRate(deck === 'A' ? deckAPitch : deckBPitch);
+      aiStemPlayer.setPlaybackRate(deck === 'A' ? deckAPitchRef.current : deckBPitchRef.current);
 
       const lowFilter = ctx.createBiquadFilter();
       lowFilter.type = 'lowshelf';
@@ -1468,6 +1472,19 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const setActive = deck === 'A' ? setDeckAAiStemsActive : setDeckBAiStemsActive;
       const setDuration = deck === 'A' ? setDeckADuration : setDeckBDuration;
 
+      // Create / unlock shared AudioContext synchronously inside user click gesture BEFORE any await!
+      ensureWebAudioGraph(deck);
+      const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
+      if (!nodes) {
+        setStatus({
+          phase: 'error',
+          progress: 0,
+          message: 'Web Audio unavailable.',
+          error: 'Could not initialize Web Audio context.',
+        });
+        return;
+      }
+
       let audioUrl = track.localObjectUrl;
       if (!audioUrl) {
         audioUrl = (await resolveLocalTrackBlobUrl(deck, track)) || undefined;
@@ -1478,18 +1495,6 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           progress: 0,
           message: 'Audio file unavailable.',
           error: 'Could not read local audio file. Re-select it or reconnect your music folder.',
-        });
-        return;
-      }
-
-      ensureWebAudioGraph(deck);
-      const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
-      if (!nodes) {
-        setStatus({
-          phase: 'error',
-          progress: 0,
-          message: 'Web Audio unavailable.',
-          error: 'Could not initialize Web Audio context.',
         });
         return;
       }
@@ -1582,6 +1587,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 });
               }
               if (otherWasPlaying) {
+                if (otherNodes.ctx.state === 'suspended') {
+                  otherNodes.ctx.resume().catch(() => {});
+                }
+                applyLiveAudioGains();
                 otherNodes.aiStemPlayer.play(otherLiveSec);
               }
             }
@@ -2755,6 +2764,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const sourceTrack = sourceDeck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
       if (!sourceTrack || sourceTrack.source !== 'local_file' || !hasLocalMediaSource(sourceTrack)) return;
       const targetDeck: 'A' | 'B' = sourceDeck === 'A' ? 'B' : 'A';
+      // Ensure target deck shares the same unlocked AudioContext & blob reference safely without revoking sourceDeck's URL
+      ensureWebAudioGraph(sourceDeck);
+      ensureWebAudioGraph(targetDeck);
+      if (sourceTrack.localObjectUrl) {
+        if (targetDeck === 'A') deckABlobUrlRef.current = sourceTrack.localObjectUrl;
+        else deckBBlobUrlRef.current = sourceTrack.localObjectUrl;
+      }
       const startSec = getLiveDeckTime(sourceDeck);
       loadTrackToDeck(targetDeck, sourceTrack, { autoplay: false, startSec });
       if (targetDeck === 'A') setDeckAStems(createDefaultDeckStems());
@@ -2764,7 +2780,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         text: `Cloned "${sourceTrack.title}" to Deck ${targetDeck} — use Stem Mashup presets or isolate Vocals on one deck and Beat on the other.`,
       });
     },
-    [getLiveDeckTime, hasLocalMediaSource, loadTrackToDeck]
+    [ensureWebAudioGraph, getLiveDeckTime, hasLocalMediaSource, loadTrackToDeck]
   );
 
   const handleLocalFilesSelected = (files: FileList | null) => {
