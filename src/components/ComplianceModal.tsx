@@ -238,6 +238,17 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
         <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs text-neutral-300 leading-relaxed">
           {activeTab === 'terms' && (
             <div className="space-y-4">
+              <div className="p-3 rounded-xl bg-neutral-950 border border-emerald-500/25 text-[11px] text-neutral-300 leading-relaxed">
+                For commercial venue performance licensing (Entandem/SOCAN/Re:Sound), BYOM file rules, and YouTube playback terms, see the{' '}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('music_disclaimer')}
+                  className="text-emerald-400 underline font-semibold cursor-pointer"
+                >
+                  Music &amp; Copyright
+                </button>{' '}
+                tab.
+              </div>
               <h3 className="text-sm font-bold text-white">1. Terms of Service &amp; Canadian Governing Law</h3>
               <p>
                 Welcome to ShowDrive ({' '}
@@ -391,13 +402,21 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 </p>
               </div>
 
-              <p>
-                Under the <strong>Copyright Act (Canada)</strong> (R.S.C., 1985, c. C-42), any Canadian business, bar, restaurant, lounge, hall, or commercial event organizer playing recorded music or hosting live karaoke in public must maintain active public performance licences through{' '}
-                <strong>Entandem</strong> (the joint licensing agency for <strong>SOCAN</strong>—including SOCAN Tariff 19 for karaoke bars/restaurants and Tariff 18/21 for events—and <strong>Re:Sound</strong>).
-              </p>
-              <p>
-                <strong>Built-In YouTube Search &amp; Playback:</strong> Paid Host plans stream YouTube videos strictly through the official YouTube IFrame Player API without downloading, ripping, or stripping YouTube&rsquo;s player or advertisements. Commercial venues and hosts remain solely responsible for verifying compliance with YouTube&rsquo;s Terms of Service and maintaining required local commercial music/AV licences for public display.
-              </p>
+              <ul className="list-disc pl-5 space-y-2 text-neutral-300">
+                <li>
+                  Under the <strong>Copyright Act (Canada)</strong> (R.S.C., 1985, c. C-42), any Canadian business, bar, restaurant, lounge, hall, or commercial event organizer playing recorded music or hosting live karaoke in public must maintain active public performance licences through{' '}
+                  <strong>Entandem</strong> (the joint licensing agency for <strong>SOCAN</strong>—including SOCAN Tariff 19 for karaoke bars/restaurants and Tariff 18/21 for events—and <strong>Re:Sound</strong>).
+                </li>
+                <li>
+                  <strong>Built-In YouTube Search &amp; Playback:</strong> Paid Host plans stream YouTube videos strictly through the official YouTube IFrame Player API without downloading, ripping, or stripping YouTube&rsquo;s player or advertisements. Commercial venues and hosts remain solely responsible for verifying compliance with YouTube&rsquo;s Terms of Service and maintaining required local commercial music/AV licences for public display.
+                </li>
+                <li>
+                  <strong>Bring-Your-Own-Media (BYOM) &amp; Cloud Vaults:</strong> ShowDrive does not host, bundle, distribute, or share audio, video, or CD+G files across user accounts. Local folders and read-only Google Drive vaults are indexed strictly per-account for the host&rsquo;s own session use. Hosts and venues are solely responsible for ensuring that any local or cloud-stored media files (including third-party karaoke brands such as Sound Choice&reg; or Sunfly&reg;) were legally acquired and properly licensed for commercial playback.
+                </li>
+                <li>
+                  <strong>Real-Time AI Stem Separation:</strong> The 5-Stem AI DJ Isolator processes audio transiently in real time solely for live DJ mixing and karaoke vocal-guide playback. Using stem isolation does not grant permission to record, export, distribute, or create derivative commercial works from copyrighted recordings.
+                </li>
+              </ul>
               <p className="flex flex-wrap items-center gap-2">
                 <span>
                   <strong>Canadian Notice-and-Notice Copyright Reporting:</strong> Copyright owners or agents wishing to send a notice under Canada&rsquo;s Copyright Act Notice-and-Notice regime may reach us via:
