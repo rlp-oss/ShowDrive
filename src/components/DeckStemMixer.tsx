@@ -14,6 +14,10 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
+  Cpu,
+  CheckCircle2,
+  X,
+  Loader2,
 } from 'lucide-react';
 import {
   DeckStemsState,
@@ -28,6 +32,7 @@ import {
   toggleIsolateStem,
   toggleMuteStem,
 } from '../utils/stemSeparationEngine';
+import { AiStemProgressState } from '../utils/aiStemSeparator';
 
 interface DeckStemMixerProps {
   deck: 'A' | 'B';
@@ -35,6 +40,10 @@ interface DeckStemMixerProps {
   onChangeStems: (next: DeckStemsState) => void;
   isLocalWebAudioTrack: boolean;
   hasTrackLoaded: boolean;
+  aiStemStatus?: AiStemProgressState;
+  isAiStemsActive?: boolean;
+  onRunAiStemSplit?: () => void;
+  onCancelAiStemSplit?: () => void;
   onLoadLocalForStems: () => void;
   onCloneToOppositeDeck: () => void;
 }
@@ -53,6 +62,10 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
   onChangeStems,
   isLocalWebAudioTrack,
   hasTrackLoaded,
+  aiStemStatus,
+  isAiStemsActive = false,
+  onRunAiStemSplit,
+  onCancelAiStemSplit,
   onLoadLocalForStems,
   onCloneToOppositeDeck,
 }) => {
@@ -64,12 +77,30 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
   const activeModeLabel = describeActiveStemMode(stems);
   const oppositeDeck = isA ? 'B' : 'A';
 
+  const isAiBusy =
+    aiStemStatus?.phase === 'decoding' ||
+    aiStemStatus?.phase === 'downloading' ||
+    aiStemStatus?.phase === 'initializing' ||
+    aiStemStatus?.phase === 'separating';
+
+  const progressPct = Math.round(Math.max(0, Math.min(1, aiStemStatus?.progress ?? 0)) * 100);
+
   return (
     <div className="bg-neutral-950/90 rounded-xl px-2.5 py-2.5 border border-neutral-800/80 space-y-2">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Layers className={`w-3.5 h-3.5 shrink-0 ${unity ? 'text-neutral-400' : isA ? 'text-cyan-400' : 'text-fuchsia-400'}`} />
+          <Layers
+            className={`w-3.5 h-3.5 shrink-0 ${
+              isAiStemsActive
+                ? 'text-emerald-400'
+                : unity
+                  ? 'text-neutral-400'
+                  : isA
+                    ? 'text-cyan-400'
+                    : 'text-fuchsia-400'
+            }`}
+          />
           <span className="text-[11px] font-bold text-neutral-200 whitespace-nowrap">
             5-Stem Isolator
           </span>
@@ -78,24 +109,57 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
             className={`text-[10px] font-mono truncate ${
               !isLocalWebAudioTrack
                 ? 'text-neutral-500'
-                : unity
-                  ? 'text-neutral-400'
-                  : isA
-                    ? 'text-cyan-300 font-semibold'
-                    : 'text-fuchsia-300 font-semibold'
+                : isAiStemsActive
+                  ? 'text-emerald-300 font-semibold'
+                  : unity
+                    ? 'text-neutral-400'
+                    : isA
+                      ? 'text-cyan-300 font-semibold'
+                      : 'text-fuchsia-300 font-semibold'
             }`}
           >
-            {isLocalWebAudioTrack ? activeModeLabel : 'Local audio required'}
+            {!isLocalWebAudioTrack
+              ? 'Local audio required'
+              : isAiStemsActive
+                ? `Studio AI · ${activeModeLabel}`
+                : `Live STFT · ${activeModeLabel}`}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* 1-Click Neural HTDemucs Studio Split Trigger */}
+          {isLocalWebAudioTrack && hasTrackLoaded && onRunAiStemSplit && !isAiStemsActive && !isAiBusy && (
+            <button
+              type="button"
+              onClick={onRunAiStemSplit}
+              className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                isA
+                  ? 'bg-cyan-600/20 hover:bg-cyan-600/35 border-cyan-500/50 text-cyan-200'
+                  : 'bg-fuchsia-600/20 hover:bg-fuchsia-600/35 border-fuchsia-500/50 text-fuchsia-200'
+              }`}
+              title="Run Meta HTDemucs v4 neural separation locally in your browser for studio-clean vocal, drum, bass & instrument isolation"
+            >
+              <Cpu className="w-3 h-3" />
+              <span>AI Studio Split</span>
+            </button>
+          )}
+
+          {isLocalWebAudioTrack && isAiStemsActive && (
+            <span
+              className="text-[10px] font-mono text-emerald-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+              title="Playback is driven by 5 sample-locked Meta HTDemucs v4 neural stems"
+            >
+              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+              <span>HTDemucs {aiStemStatus?.backend ? aiStemStatus.backend.toUpperCase() : 'AI'}</span>
+            </span>
+          )}
+
           {isLocalWebAudioTrack && hasTrackLoaded && (
             <button
               type="button"
               onClick={onCloneToOppositeDeck}
               className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
-              title={`Duplicate this track to Deck ${oppositeDeck} so you can isolate Vocals on one deck and Beat on the other`}
+              title={`Duplicate this track to Deck ${oppositeDeck} (shares Studio AI stems instantly if separated)`}
             >
               <Copy className="w-2.5 h-2.5" />
               <span>Clone → {oppositeDeck}</span>
@@ -126,11 +190,59 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
         </div>
       </div>
 
+      {/* Neural AI Separation Live Progress / Error Strip */}
+      {isLocalWebAudioTrack && isAiBusy && aiStemStatus && (
+        <div className="px-2.5 py-2 rounded-lg bg-neutral-900/90 border border-neutral-800 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+            <span className="flex items-center gap-1.5 text-neutral-200 min-w-0 truncate">
+              <Loader2 className={`w-3 h-3 animate-spin shrink-0 ${isA ? 'text-cyan-400' : 'text-fuchsia-400'}`} />
+              <span className="truncate">{aiStemStatus.message}</span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="tabular-nums text-neutral-300 font-semibold">{progressPct}%</span>
+              {onCancelAiStemSplit && (
+                <button
+                  type="button"
+                  onClick={onCancelAiStemSplit}
+                  className="p-0.5 rounded text-neutral-400 hover:text-rose-300 transition cursor-pointer"
+                  title="Cancel AI stem separation"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-neutral-950 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-200 ${
+                isA ? 'bg-cyan-500' : 'bg-fuchsia-500'
+              }`}
+              style={{ width: `${Math.max(4, progressPct)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {isLocalWebAudioTrack && aiStemStatus?.phase === 'error' && aiStemStatus.error && (
+        <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/40 border border-rose-500/35 text-[10px] text-rose-200 flex items-center justify-between gap-2">
+          <span className="truncate">AI split unavailable: {aiStemStatus.error} (using Live STFT Spectral engine)</span>
+          {onRunAiStemSplit && (
+            <button
+              type="button"
+              onClick={onRunAiStemSplit}
+              className="text-rose-200 underline hover:text-white shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Helpful 1-click Local File loader when deck currently holds YouTube/streaming or is empty */}
       {!isLocalWebAudioTrack ? (
         <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-neutral-900/70 border border-neutral-800/80 text-[11px]">
           <span className="text-neutral-400">
-            Load any local MP3, WAV, FLAC, or M4A onto Deck {deck} to isolate Vocals, Bass, Drums, Guitars &amp; Keys in real time.
+            Load any local MP3, WAV, FLAC, or M4A onto Deck {deck} for Live STFT + Studio AI (HTDemucs) stem isolation.
           </span>
           <button
             type="button"
@@ -267,7 +379,7 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
               );
             })}
             <span className="ml-auto text-[9px] text-neutral-500 hidden sm:inline">
-              Tap stem to solo · Mute to layer
+              {isAiStemsActive ? 'Studio AI separation active' : 'Live STFT · Click AI Studio Split for zero-bleed stems'}
             </span>
           </div>
         </>

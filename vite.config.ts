@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
+    optimizeDeps: {
+      exclude: ['onnxruntime-web'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
