@@ -10,17 +10,17 @@ const VIEW_SEO: Record<ClientConsoleView, ViewSeoConfig> = {
   landing: {
     title: 'ShowDrive – Live Karaoke, DJ Booth & Recording Studio',
     description:
-      'Run unified dual-deck DJ & karaoke shows, auto room tuning, crowd trivia, and multi-input live band & Sunday original song recording studios on ShowDrive.',
+      'Run dual-deck DJ & karaoke shows, crowd trivia, live band recording, and earn custom contractor engineer payouts via Stripe Express on ShowDrive.',
   },
   host: {
     title: 'Dual-Deck DJ, Karaoke & Recording Console – ShowDrive',
     description:
-      'Control unified DJ/karaoke decks, glowing beat grid & auto room tuning, 5-stem AI isolation, crowd games, and multi-input Mini-DAW live recording on ShowDrive.',
+      'Control dual-deck DJ & karaoke shows, room tuning, multi-input Mini-DAW live recording, and Stripe Connect Express engineer payouts on ShowDrive.',
   },
   guest: {
     title: 'Join Live Karaoke, Trivia & Sunday Sessions – ShowDrive',
     description:
-      'Join free from your phone to request karaoke songs, play crowd trivia, submit original Sunday session tracks, and record auto-synced stage video on ShowDrive.',
+      'Join free to request karaoke songs, play crowd trivia, book escrow-protected Sunday live recordings, and capture auto-synced stage video on ShowDrive.',
   },
   stage: {
     title: 'Live Venue Stage Display & Lyrics Screen – ShowDrive',

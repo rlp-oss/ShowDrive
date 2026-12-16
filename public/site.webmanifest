@@ -2,7 +2,7 @@
   "id": "/",
   "name": "ShowDrive – Live Karaoke, DJ Booth & Recording Studio",
   "short_name": "ShowDrive",
-  "description": "Run unified dual-deck DJ & karaoke shows, auto room tuning, crowd trivia, and multi-input live band & Sunday original song recording studios on ShowDrive.",
+  "description": "Run dual-deck DJ & karaoke shows, crowd trivia, live band recording, and earn custom contractor engineer payouts via Stripe Express on ShowDrive.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

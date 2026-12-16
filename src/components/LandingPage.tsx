@@ -272,8 +272,8 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           </h2>
           <p className="text-sm text-neutral-400 leading-relaxed">
             {isHost
-              ? 'Run DJ, Karaoke, or Both plus Crowd Game Shows from one unified Dual-Deck screen—complete with Beat Grid auto-sync, Auto Room Tuning, and the Internal Mini-DAW for Sunday Original Sessions & multi-input band recordings.'
-              : 'Import your YouTube karaoke playlists, submit requests from your phone, play fact-checked trivia, submit original songs for Sunday Recording Sessions, and capture auto-synced stage videos.'}
+              ? 'Run DJ, Karaoke, or Both plus Crowd Game Shows from one unified Dual-Deck screen—complete with Beat Grid auto-sync, Auto Room Tuning, Mini-DAW live recording, and Stripe Connect Express contractor engineer payouts.'
+              : 'Import your YouTube karaoke playlists, submit requests from your phone, play fact-checked trivia, book escrow-protected Sunday Recording Sessions, and capture auto-synced stage videos.'}
           </p>
         </div>
 
@@ -685,6 +685,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => scrollToSection('engineer-payouts')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Engineer Payouts
+            </button>
+            <button
+              type="button"
               onClick={() => scrollToSection('pricing')}
               className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -726,7 +733,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span aria-hidden="true">·</span>
               <span>Live Recording Studio</span>
               <span aria-hidden="true">·</span>
-              <span>Crowd Trivia</span>
+              <span>Contractor Engineer Payouts</span>
             </div>
 
             <div className="space-y-3">
@@ -737,12 +744,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Show<span className="text-cyan-300">Drive</span>
               </h1>
               <p className="text-lg sm:text-xl font-semibold text-neutral-200 leading-snug" style={{ textWrap: 'balance' }}>
-                Live DJ, Karaoke, Crowd Trivia &amp; Venue Recording Studio
+                Live DJ, Karaoke, Crowd Trivia &amp; Contractor Recording Studio
               </p>
             </div>
 
             <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
-              Handle every night from one unified Dual-Deck screen—toggle between DJ, Karaoke, or Both with optional Game Shows, lock tempos with the glowing Beat Grid and Auto Room Tuning, and turn off-nights into paid Sunday Original Sessions and multi-input live band video recordings with your built-in Mini-DAW.
+              Run every night from one unified Dual-Deck screen—switch between DJ, Karaoke, or Both with optional Game Shows, calibrate rooms with the glowing Beat Grid and Auto Room Tuning, and get paid your own engineering rate on Sunday Original Sessions and live band video shoots via Stripe Connect Express escrow.
             </p>
 
             {/* Active Session Bar OR Clear Primary Entry Actions */}
@@ -1082,7 +1089,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* 3B. LIVE VENUE RECORDING STUDIO & BAND SHOW PRICING BLUEPRINT */}
+        {/* 3B. LIVE VENUE RECORDING STUDIO & CONTRACTOR ENGINEER MARKETPLACE */}
         <section id="recording-studio" className="scroll-mt-24 space-y-6">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="space-y-2 max-w-2xl">
@@ -1093,7 +1100,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Turn slow nights into a paid live audio &amp; video recording studio
               </h2>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Built-in recording time limits automatically stop each take at the package cap, and external cloud link delivery keeps your venue&apos;s storage cost at $0. Every price and slot cap below is editable inside the Host Mini-DAW under Slots &amp; Tiers.
+                ShowDrive locks a predictable Production Cost + 30% platform base for hosting, copyright screening, and zero-storage link delivery—then every host sets their own competitive engineering fee on top. Built-in timers stop each take cleanly at the package cap.
               </p>
             </div>
             <button
@@ -1107,7 +1114,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               }}
               className="px-4 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-cyan-300 flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer self-start md:self-auto"
             >
-              <span>{currentUser ? 'Open Mini-DAW Studio' : 'Launch Host Recording Studio'}</span>
+              <span>{currentUser ? 'Open Mini-DAW & Payouts' : 'Launch Host Recording Studio'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1121,16 +1128,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   One-shot studio capture for solo singers or bands with copyright-cleared original tracks.
                 </p>
               </div>
-              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+              <div className="pt-3 border-t border-neutral-800 space-y-1.5 font-mono tabular-nums">
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Audio Only</span>
-                  <span className="text-base font-bold text-white">$20</span>
+                  <span className="text-neutral-400">ShowDrive Base (+30%)</span>
+                  <span className="text-sm font-semibold text-neutral-200">$13.00</span>
                 </div>
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Audio + Synced Video</span>
-                  <span className="text-base font-bold text-cyan-300">$35</span>
+                  <span className="text-neutral-400">Typical Engineer Fee</span>
+                  <span className="text-base font-bold text-cyan-300">+$15.00</span>
                 </div>
-                <p className="text-[11px] text-neutral-500 pt-1">+$10 retake · $30 extra takes</p>
+                <p className="text-[11px] text-neutral-500 pt-1">
+                  You set $5–$150 · Video sync +$16.50
+                </p>
               </div>
             </div>
 
@@ -1142,16 +1151,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   2–3 song live showcase with multi-channel mics/instruments, DSP plug-ins, and live camera FX.
                 </p>
               </div>
-              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+              <div className="pt-3 border-t border-neutral-800 space-y-1.5 font-mono tabular-nums">
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Audio Only</span>
-                  <span className="text-base font-bold text-white">$65</span>
+                  <span className="text-neutral-400">ShowDrive Base (+30%)</span>
+                  <span className="text-sm font-semibold text-neutral-200">$32.50</span>
                 </div>
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Live Jam Video</span>
-                  <span className="text-base font-bold text-cyan-300">$110</span>
+                  <span className="text-neutral-400">Typical Engineer Fee</span>
+                  <span className="text-base font-bold text-cyan-300">+$45.00</span>
                 </div>
-                <p className="text-[11px] text-neutral-500 pt-1">Auto-stop at 15:00 cap</p>
+                <p className="text-[11px] text-neutral-500 pt-1">
+                  You set $15–$300 · Auto-stop 15:00
+                </p>
               </div>
             </div>
 
@@ -1163,16 +1174,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   Full opener set with synced board audio, live stage color grading, and cloud link delivery.
                 </p>
               </div>
-              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+              <div className="pt-3 border-t border-neutral-800 space-y-1.5 font-mono tabular-nums">
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Audio Only</span>
-                  <span className="text-base font-bold text-white">$120</span>
+                  <span className="text-neutral-400">ShowDrive Base (+30%)</span>
+                  <span className="text-sm font-semibold text-neutral-200">$52.00</span>
                 </div>
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Live Show Video</span>
-                  <span className="text-base font-bold text-cyan-300">$195</span>
+                  <span className="text-neutral-400">Typical Engineer Fee</span>
+                  <span className="text-base font-bold text-cyan-300">+$85.00</span>
                 </div>
-                <p className="text-[11px] text-neutral-500 pt-1">+$50 per extra camera angle</p>
+                <p className="text-[11px] text-neutral-500 pt-1">
+                  You set $30–$500 · Auto-stop 30:00
+                </p>
               </div>
             </div>
 
@@ -1184,17 +1197,76 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   Complete 1-hour live concert audio &amp; synced video delivered via private cloud link for $0 hosting cost.
                 </p>
               </div>
-              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+              <div className="pt-3 border-t border-neutral-800 space-y-1.5 font-mono tabular-nums">
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Full Board Audio</span>
-                  <span className="text-base font-bold text-white">$220</span>
+                  <span className="text-neutral-400">ShowDrive Base (+30%)</span>
+                  <span className="text-sm font-semibold text-neutral-200">$78.00</span>
                 </div>
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-neutral-400">Full Live Video</span>
-                  <span className="text-base font-bold text-cyan-300">$350</span>
+                  <span className="text-neutral-400">Typical Engineer Fee</span>
+                  <span className="text-base font-bold text-cyan-300">+$180.00</span>
                 </div>
-                <p className="text-[11px] text-neutral-500 pt-1">+$50 extra cam · +$50 raw stems</p>
+                <p className="text-[11px] text-neutral-500 pt-1">
+                  You set $50–$1,000 · Auto-stop 60:00
+                </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3C. CONTRACTOR ENGINEER MARKETPLACE & STRIPE CONNECT EXPRESS ESCROW */}
+        <section id="engineer-payouts" className="scroll-mt-24 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-medium text-neutral-400">
+                Contractor Engineer Program · Powered by Stripe Connect Express (CAD)
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white" style={{ textWrap: 'balance' }}>
+                Get paid for your engineering craft—keep 100% of your quoted fee
+              </h2>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Turn Sunday jams and live venue gigs into a real contractor audio and video engineering business. Set competitive rates for your room and gear, let ShowDrive handle checkout and escrow, and receive automatic direct deposits straight to your Canadian bank account.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (currentUser) {
+                  onSelectView('host');
+                } else {
+                  scrollToSection('portals');
+                }
+              }}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer self-start md:self-auto"
+            >
+              <span>{currentUser ? 'Open Engineer Payouts' : 'Become a ShowDrive Engineer'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2.5">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Set Your Own Competitive Fee</p>
+              <h3 className="text-lg font-bold text-white">Price your techspertise above the +30% floor</h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                ShowDrive locks Production Cost + 30% to cover infrastructure, copyright screening, and cloud delivery. Above that floor, you control your own engineering rate for every tier—plus optional 2.9% + $0.30 card fee pass-through so your margin stays intact.
+              </p>
+            </div>
+
+            <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2.5">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">02. Escrow Hold-Until-Delivery</p>
+              <h3 className="text-lg font-bold text-white">Transparent checkout &amp; zero clawback risk</h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Artists see your engineer bio and an itemized CAD total in Stripe Checkout. ShowDrive holds funds safely in escrow through copyright screening and live capture—so cancellations or copyright denials refund cleanly without clawbacks from your bank.
+              </p>
+            </div>
+
+            <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2.5">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">03. Automatic Direct Deposit &amp; T2125 CSV</p>
+              <h3 className="text-lg font-bold text-white">Instant release on master delivery</h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Complete 2-minute Canadian KYC and bank verification through Stripe Connect Express. The moment you deliver the approved recording link, 100% of your Engineering Fee transfers automatically—with one-click CRA T2125 CSV tax exports anytime.
+              </p>
             </div>
           </div>
         </section>
@@ -1281,7 +1353,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Try ShowDrive free for 2 weeks — no credit card required
               </h3>
               <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
-                Get full access to the Unified Dual-Deck DJ &amp; Karaoke Booth, Glowing Beat Grid with Auto Room Tuning, 5-Stem AI Isolation, Sunday Original Sessions with Copyright Scanner, Multi-Input Mini-DAW &amp; Video Studio, and Crowd Game Shows for 14 days (includes 15 YouTube URL imports and 25 YouTube searches). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
+                Get full access to the Unified Dual-Deck DJ &amp; Karaoke Booth, Glowing Beat Grid with Auto Room Tuning, 5-Stem AI Isolation, Sunday Original Sessions with Copyright Scanner, Multi-Input Mini-DAW &amp; Video Studio, Stripe Connect Express Contractor Engineer Payouts, and Crowd Game Shows for 14 days (includes 15 YouTube URL imports and 25 YouTube searches). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
               </p>
             </div>
             <button
