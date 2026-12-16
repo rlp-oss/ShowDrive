@@ -247,23 +247,10 @@ class AutopilotAudioEngine {
     this.listeners.forEach((fn) => fn(payload));
   }
 
-  // --- BACKGROUND MUSIC ENGINE ---
+  // --- BACKGROUND MUSIC ENGINE (RETIRED — replaced by real DJ Dual-Deck Studio playlist handoff) ---
   public startBackgroundFiller(genre: FillerGenre = 'lounge') {
     this.currentGenre = genre;
-    this.isFillerPlaying = true;
-    const ctx = this.getContext();
-    if (!ctx) return;
-
-    if (this.loopTimer) clearInterval(this.loopTimer);
-    this.loopStep = 0;
-
-    // Trigger immediate beat step then set interval (120 BPM = 500ms per beat / 250ms per eighth)
-    this.stepMusicLoop();
-    this.loopTimer = setInterval(() => {
-      if (this.isFillerPlaying) {
-        this.stepMusicLoop();
-      }
-    }, 280);
+    this.stopBackgroundFiller();
   }
 
   public stopBackgroundFiller() {
@@ -274,49 +261,19 @@ class AutopilotAudioEngine {
     }
   }
 
-  // Smoothly fades out auto-play background filler over selectable duration (1s - 8s)
-  public fadeOut(durationSec: number = 4): Promise<void> {
-    const ctx = this.getContext();
-    const duration = Math.max(1, Math.min(8, durationSec));
-
-    if (!ctx || !this.fillerMasterGain || !this.isFillerPlaying) {
-      this.stopBackgroundFiller();
-      return Promise.resolve();
-    }
-
-    const now = ctx.currentTime;
-
-    this.fillerMasterGain.gain.cancelScheduledValues(now);
-    this.fillerMasterGain.gain.setValueAtTime(this.fillerMasterGain.gain.value, now);
-    this.fillerMasterGain.gain.linearRampToValueAtTime(0.0001, now + duration);
-
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        this.stopBackgroundFiller();
-        if (this.fillerMasterGain && this.ctx) {
-          this.fillerMasterGain.gain.cancelScheduledValues(this.ctx.currentTime);
-          this.fillerMasterGain.gain.setValueAtTime(this.getEffectiveFillerGain(), this.ctx.currentTime);
-        }
-        resolve();
-      }, duration * 1000);
-    });
+  public fadeOut(_durationSec: number = 4): Promise<void> {
+    this.stopBackgroundFiller();
+    return Promise.resolve();
   }
 
-  public toggleBackgroundFiller(genre?: FillerGenre): boolean {
-    if (this.isFillerPlaying) {
-      this.stopBackgroundFiller();
-      return false;
-    } else {
-      this.startBackgroundFiller(genre || this.currentGenre);
-      return true;
-    }
+  public toggleBackgroundFiller(_genre?: FillerGenre): boolean {
+    this.stopBackgroundFiller();
+    return false;
   }
 
   public setGenre(genre: FillerGenre) {
     this.currentGenre = genre;
-    if (this.isFillerPlaying) {
-      this.startBackgroundFiller(genre);
-    }
+    this.stopBackgroundFiller();
   }
 
   public getGenre(): FillerGenre {
@@ -324,14 +281,11 @@ class AutopilotAudioEngine {
   }
 
   public isPlaying(): boolean {
-    return this.isFillerPlaying;
+    return false;
   }
 
   public setFillerVolume(vol: number) {
     this.fillerVolume = Math.max(0, Math.min(1, vol));
-    if (this.fillerMasterGain && this.ctx) {
-      this.fillerMasterGain.gain.setTargetAtTime(this.getEffectiveFillerGain(), this.ctx.currentTime, 0.05);
-    }
   }
 
   public setDuckingDepth(percent: number) {

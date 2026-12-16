@@ -348,50 +348,19 @@ class AmbientAudioService {
    * Starts an interactive, real-time audition simulation of the crossfade transition
    * Hosts can listen through headphones before committing settings to the live event.
    */
-  public async startTransitionPreview(config: TransitionPreviewConfig): Promise<void> {
+  public async startTransitionPreview(_config: TransitionPreviewConfig): Promise<void> {
     this.stopTransitionPreview();
+    this.statusMessage = 'Ambient filler synth retired — use DJ Dual-Deck Studio for live playlist fades.';
+    this.notify();
+    return;
+  }
 
-    const ctx = this.getContext();
-    if (!ctx) return;
-
-    this.isAuditionActive = true;
-    this.currentConfig = config;
-    this.elapsedSeconds = 0;
-    this.fillerStep = 0;
-
-    // Timeline planning:
-    // 0s -> 3s: Outgoing Karaoke Track Final Outro Bars (karaoke 100%, filler 0%)
-    // 3s -> 3s + crossfadeDurationSec: Crossfade (equal-power ramp) + Outro Stinger
-    // 3s + crossfadeDurationSec -> + intermissionDurationSec: Ambient Filler playing
-    // + intermissionDurationSec: Audible Singer Announcement
-    // End: Next singer cued & filler ducks
+  private _legacyStartTransitionPreviewDisabled(config: TransitionPreviewConfig): void {
     const outroLeadInSec = 3.0;
     const crossfadeSec = Math.max(1, config.crossfadeDurationSec || 3);
     const intermissionSec = Math.max(5, config.intermissionDurationSec || 20);
     const announcementDurationSec = 5.0;
-
     this.totalDurationSeconds = outroLeadInSec + crossfadeSec + intermissionSec + announcementDurationSec;
-
-    // Formulate announcement text
-    const template =
-      config.announcementTemplate ||
-      "Give it up for {previousSinger}! Coming to the stage next is {nextSinger} singing {songTitle}!";
-    this.announcementText = template
-      .replace(/\{previousSinger\}/gi, config.outgoingSinger)
-      .replace(/\{nextSinger\}/gi, config.nextSinger)
-      .replace(/\{songTitle\}/gi, config.nextTitle);
-
-    // Initial bus levels
-    this.setDeckVolumes(1.0, 0.0);
-    this.currentPhase = 'karaoke_outro';
-    this.statusMessage = `Auditioning: Outgoing track "${config.outgoingTitle}" outro cadence...`;
-    this.notify();
-
-    // Start procedural audio generators
-    this.startProceduralKaraokeOutro();
-    this.startProceduralFillerLoop(config.fillerGenre);
-
-    // 100ms high-resolution animation ticker
     const tickIntervalMs = 100;
     let stingerFired = false;
     let announcementSpoken = false;

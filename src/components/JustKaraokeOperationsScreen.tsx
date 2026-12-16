@@ -246,7 +246,6 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
           >
             <option value="karaoke">🎤 ShowDrive Karaoke Workstation (Current)</option>
             <option value="music_bingo">🎰 Singer Bingo Jackpot</option>
-            <option value="dj_mixer">🎚️ DJ Dual-Deck Mixer</option>
             <option value="media">📁 Media Vault (Local &amp; Cloud Libraries)</option>
             <option value="trivia">🎯 Crowd Trivia Show</option>
             <option value="wheel">🎡 Fortune Prize Wheel</option>

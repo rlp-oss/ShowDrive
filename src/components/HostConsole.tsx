@@ -69,8 +69,6 @@ const HOST_MODALS_NAV: ModalNavItem[] = [
   { id: 'monthly_prize', name: 'Singer Bingo Jackpot', emoji: '🏆' },
   { id: 'keyboard_shortcuts', name: 'Keyboard Hotkeys', emoji: '⌨️' },
   { id: 'midi_controller', name: 'MIDI Controller', emoji: '🎛️' },
-  { id: 'ambient_config', name: 'Ambient Filler', emoji: '🎷' },
-  { id: 'transition_audition', name: 'Transition Audition', emoji: '🎧' },
 ];
 import { MasterLeftColumnMenu } from './MasterLeftColumnMenu';
 import {
@@ -222,6 +220,15 @@ interface HostConsoleProps {
   onSelectRackPreset?: (preset: RackPresetId) => void;
   hideInternalSidebar?: boolean;
   onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
+  autoJumpToDualDeck?: boolean;
+  onToggleAutoJumpToDualDeck?: (next: boolean) => void;
+  onAutoJumpToDualDeck?: () => void;
+  djCueBookmark?: {
+    title: string;
+    artist: string;
+    positionSec: number;
+    deck: 'A' | 'B';
+  } | null;
 }
 
 export const HostConsole: React.FC<HostConsoleProps> = ({
@@ -310,6 +317,10 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   onSelectRackPreset: controlledOnSelectRackPreset,
   hideInternalSidebar = false,
   onRequestLibraryTrackLoad,
+  autoJumpToDualDeck = false,
+  onToggleAutoJumpToDualDeck,
+  onAutoJumpToDualDeck,
+  djCueBookmark = null,
 }) => {
   const masterDeckRef = useRef<MasterPlaybackDeckHandle | null>(null);
 
@@ -559,7 +570,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         if (Array.isArray(parsed)) return parsed as HostModalId[];
       }
     } catch {}
-    return PRESET_RACKS.karaoke.modalIds || ['ambient_filler', 'audition_transition', 'request_song', 'venues'];
+    return PRESET_RACKS.karaoke.modalIds || ['request_song', 'wishlist', 'venues'];
   });
 
   const [isRackDocked, setIsRackDocked] = useState<boolean>(() => {
@@ -851,8 +862,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         focusLibraryDock('streaming');
         return;
       }
+      if (initialTab === 'dj_mixer' || initialTab === 'ambient_filler') {
+        setActiveHostTab('karaoke');
+        return;
+      }
       const validTabs = [
-        'overview', 'stream_deck', 'webcam', 'dj_mixer', 'wheel',
+        'overview', 'stream_deck', 'webcam', 'wheel',
         'music_bingo', 'competition', 'monthly_prizes', 'karaoke',
         'trivia', 'polls', 'wishlist', 'players', 'migration', 'games',
       ];
@@ -1236,21 +1251,10 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  // Interactive Fade-Out Tester for Auto-Play
-  const handleTestFadeOut = async (durationSec?: number) => {
-    const fadeSec = durationSec || roomState.autopilotConfig?.fadeOutDurationSec || 4;
-    setIsTestingFadeOut(true);
-    setCatalogScanStatus(`Testing ${fadeSec}s auto-play fade out...`);
-
-    if (!autopilotAudioEngine.isPlaying()) {
-      autopilotAudioEngine.startBackgroundFiller(roomState.autopilotConfig?.backgroundGenre || 'lounge');
-      await new Promise((r) => setTimeout(r, 600));
-    }
-
-    await autopilotAudioEngine.fadeOut(fadeSec);
+  // Legacy ambient filler test (retired — use DJ Dual-Deck Studio handoff instead)
+  const handleTestFadeOut = async () => {
+    autopilotAudioEngine.stopBackgroundFiller();
     setIsTestingFadeOut(false);
-    setCatalogScanStatus(`Fade out completed (${fadeSec}s).`);
-    setTimeout(() => setCatalogScanStatus(null), 3000);
   };
 
   const handleSaveLibrarySettings = (newSettings: LibrarySeparationSettings) => {
@@ -1260,13 +1264,13 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     } catch {}
   };
 
-  // Start karaoke song with automatic fade out of auto-play filler
+  // Start karaoke song and ensure Dual-Deck fades out cleanly (bookmarking its cue spot)
   const handleStartSongWithFade = (songId: string) => {
-    const fadeSec = roomState.autopilotConfig?.fadeOutDurationSec || 4;
-    if (autopilotAudioEngine.isPlaying()) {
-      autopilotAudioEngine.fadeOut(fadeSec);
-      setIsFillerActive(false);
-    }
+    autopilotAudioEngine.stopBackgroundFiller();
+    setIsFillerActive(false);
+    try {
+      window.dispatchEvent(new CustomEvent('crowdpilot:dj-fade-out-for-karaoke', { detail: { durationMs: 2500 } }));
+    } catch {}
     if (intermissionTimerRef.current) {
       clearInterval(intermissionTimerRef.current);
       intermissionTimerRef.current = null;
@@ -1276,34 +1280,24 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
     onUpdateSongStatus(songId, 'playing');
   };
 
-  // Transition handler when singer finishes, triggering anti-dead-air filler & auto-cueing
+  // Transition handler when singer finishes: optionally jump straight back to Dual-Deck playlist
   const handleUpdateSongStatusWithTransition = (songId: string, status: SongStatus) => {
     if (status === 'completed') {
       const finishedSong = roomState.songQueue.find((s) => s.id === songId);
       const prevSinger = finishedSong?.singerName || 'Our Singer';
 
-      // 1. Play outro stinger (applause/fanfare) if enabled
       if (librarySettings.transitionRules.playOutroStinger) {
         const soundKey = librarySettings.transitionRules.outroStingerSound === 'cheer' ? 'cheer' : 'fanfare';
         soundEngine.playSfx(soundKey);
       }
 
-      // 2. Auto-play Ambient Filler music to prevent dead air
-      if (librarySettings.transitionRules.autoPlayFillerOnSingerFinish) {
-        const activePlaylist =
-          librarySettings.ambientPlaylists.find((p) => p.id === librarySettings.activeAmbientPlaylistId) ||
-          librarySettings.ambientPlaylists[0];
-        const genreKey =
-          activePlaylist?.genrePreset === 'club_energy' ||
-          activePlaylist?.genrePreset === 'lofi' ||
-          activePlaylist?.genrePreset === 'funk_groove'
-            ? activePlaylist.genrePreset
-            : 'lounge';
-        autopilotAudioEngine.startBackgroundFiller(genreKey);
-        setIsFillerActive(true);
+      onUpdateSongStatus(songId, status);
+
+      if (autoJumpToDualDeck && onAutoJumpToDualDeck) {
+        onAutoJumpToDualDeck();
+        return;
       }
 
-      // 3. Auto-cue next singer with audible name announcement
       if (librarySettings.transitionRules.autoCueNextSinger) {
         const nextPending = roomState.songQueue.find((s) => s.status === 'pending' && s.id !== songId);
         if (nextPending) {
@@ -1487,246 +1481,254 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
   const { activeMode, currentSong, songQueue, triviaState, leaderboard, connectedClientsCount, roomCode, activeAnnouncement, customFxList, activePoll, songWishlist = [], karaokeCompetition, monthlyChampionship } =
     roomState;
 
+  const isKaraokeWorkstation =
+    activeHostTab === 'karaoke' ||
+    activeHostTab === 'dj_mixer' ||
+    activeHostTab === 'custom_fx' ||
+    activeHostTab === 'ambient_filler';
+
   return (
-    <div className="w-full space-y-6">
-      {/* HOST MASTER DECK HEADER */}
-      <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-2xl">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 via-pink-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-fuchsia-600/30 shrink-0">
-                <Disc className="w-6 h-6 animate-spin-slow" />
-              </div>
-
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl md:text-2xl font-black text-white font-display">
-                    DJ MASTER HOST CONSOLE
-                  </h1>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold uppercase tracking-wider">
-                    AUTHORITATIVE
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 mt-1">
-                  <p className="text-xs text-neutral-400">
-                    Logged in as <strong className="text-fuchsia-400">{currentUser?.username || roomState.hostName}</strong>
-                  </p>
-                  <span className="text-neutral-600">•</span>
-                  {roomState.activeVenue ? (
-                    <button
-                      onClick={onOpenVenueManager}
-                      className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 text-xs font-semibold hover:bg-violet-500/30 transition cursor-pointer"
-                      title="Click to Switch or Manage Venues"
-                    >
-                      <Building2 className="w-3 h-3 text-violet-400" />
-                      <span>📍 {roomState.activeVenue.name}</span>
-                      <span className="font-mono text-[10px] bg-violet-900/60 px-1 rounded text-violet-200">
-                        #{roomCode}
-                      </span>
-                    </button>
-                  ) : (
-                    <span className="text-xs text-neutral-400 font-mono">Broadcast Room #{roomCode}</span>
-                  )}
-                </div>
-              </div>
+    <div
+      className={`w-full flex flex-col gap-1.5 ${
+        isKaraokeWorkstation ? 'lg:h-full lg:overflow-hidden' : 'lg:h-full lg:overflow-y-auto pr-0.5'
+      }`}
+    >
+      {/* UNIFIED SLIM CONSOLE BAR: VENUE + TABS + QUICK PAGE JUMP + LIVE COUNT */}
+      <div className="shrink-0 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        {/* Left: Brand Disc + Venue Badge + Primary Workstation Tabs */}
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-fuchsia-600 via-pink-600 to-amber-500 flex items-center justify-center text-white shrink-0">
+              <Disc className="w-4 h-4" />
             </div>
+            {roomState.activeVenue ? (
+              <button
+                type="button"
+                onClick={onOpenVenueManager}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[11px] font-semibold hover:bg-violet-500/25 transition cursor-pointer whitespace-nowrap shrink-0"
+                title="Click to Switch or Manage Venues"
+              >
+                <Building2 className="w-3 h-3 text-violet-400" />
+                <span className="max-w-[140px] truncate">{roomState.activeVenue.name}</span>
+                <span className="font-mono text-[10px] text-violet-200">#{roomCode}</span>
+              </button>
+            ) : (
+              <span className="text-[11px] font-bold text-neutral-300 font-mono whitespace-nowrap">
+                Room #{roomCode}
+              </span>
+            )}
+          </div>
 
-            {/* Quick Access Top Bar & Dropdown Menu */}
-            <div className="flex items-center gap-2 relative">
-              {/* Direct Dropdown Menu for Quick Page Jump */}
-              <div className="flex items-center gap-1.5 bg-neutral-900 border border-neutral-700 rounded-2xl px-2.5 py-1.5 shadow-md">
-                <span className="text-[10px] font-black uppercase text-amber-400">Page ▾</span>
-                <select
-                  value={activeHostTab}
-                  onChange={(e) => {
-                    const next = e.target.value as any;
-                    if (next === 'media') {
-                      focusLibraryDock('tracks');
-                      return;
-                    }
-                    if (next === 'streaming') {
-                      focusLibraryDock('streaming');
-                      return;
-                    }
-                    setActiveHostTab(next);
-                    if (next === 'music_bingo') onSetMode('music_bingo');
-                    else if (next === 'karaoke') onSetMode('karaoke');
-                    else if (next === 'trivia') onSetMode('trivia');
-                    else if (next === 'competition') onSetMode('competition');
-                  }}
-                  className="bg-transparent text-white font-black text-xs focus:outline-none cursor-pointer"
-                  title="Drop-down menu to quickly jump to any page"
-                >
-                  <option value="karaoke" className="bg-neutral-900 text-white">🎤 ShowDrive Karaoke (Main Workstation)</option>
-                  <option value="games" className="bg-neutral-900 text-white">🎮 Games Hub (All 5 Games)</option>
-                  <option value="music_bingo" className="bg-neutral-900 text-white">🎰 Singer Bingo Jackpot</option>
-                  <option value="dj_mixer" className="bg-neutral-900 text-white">🎚️ DJ Production (Mixer &amp; Autopilot)</option>
-                  <option value="trivia" className="bg-neutral-900 text-white">🎯 Crowd Trivia Show</option>
-                  <option value="wheel" className="bg-neutral-900 text-white">🎡 Fortune Prize Wheel</option>
-                  <option value="competition" className="bg-neutral-900 text-white">🏆 Vocal Contest Showcase</option>
-                  <option value="webcam" className="bg-neutral-900 text-white">📹 Host Cam &amp; OBS</option>
-                  <option value="players" className="bg-neutral-900 text-white">👥 Audience Roster</option>
-                </select>
-              </div>
-
-              {/* Simple Dropdown Menu Button */}
-              <div className="relative">
+          <div className="flex items-center gap-1 bg-neutral-950 border border-neutral-800 rounded-lg p-0.5 overflow-x-auto">
+            {[
+              { id: 'karaoke', label: 'Karaoke', emoji: '🎤' },
+              { id: 'games', label: 'Games', emoji: '🎮' },
+              { id: 'webcam', label: 'Host Cam', emoji: '📹' },
+              { id: 'players', label: 'Audience', emoji: '👥' },
+            ].map((tab) => {
+              const isActive =
+                activeHostTab === tab.id ||
+                (tab.id === 'games' && ['music_bingo', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab));
+              return (
                 <button
+                  key={tab.id}
                   type="button"
-                  onClick={() => setIsAllPagesDropdownOpen((prev) => !prev)}
-                  className={`py-2 px-3 rounded-2xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer border shadow-md ${
-                    isAllPagesDropdownOpen
-                      ? 'bg-cyan-500 text-neutral-950 border-cyan-400 ring-2 ring-cyan-400/50'
-                      : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border-neutral-700'
+                  onClick={() => {
+                    setActiveHostTab(tab.id as any);
+                    if (tab.id === 'karaoke') onSetMode('karaoke');
+                    else if (tab.id === 'games') onSetMode('music_bingo');
+                  }}
+                  className={`py-1 px-2.5 rounded-md text-[11px] font-bold whitespace-nowrap transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                    isActive
+                      ? 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 text-white'
+                      : 'text-neutral-400 hover:text-white hover:bg-neutral-800'
                   }`}
-                  title="Expand to browse all available pages & decks"
                 >
-                  <FolderTree className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>All Pages ▾</span>
+                  <span>{tab.emoji}</span>
+                  <span>{tab.label}</span>
                 </button>
-
-                {/* EXPANDABLE SIMPLE DROPDOWN MENU */}
-                {isAllPagesDropdownOpen && (
-                  <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 bg-neutral-950 border-2 border-neutral-700 rounded-3xl p-4 shadow-2xl z-50 animate-fadeIn space-y-4 max-h-[80vh] overflow-y-auto">
-                    <div className="flex items-center justify-between border-b border-neutral-800 pb-2">
-                      <span className="text-xs font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
-                        <FolderTree className="w-3.5 h-3.5" />
-                        <span>Console Pages &amp; Decks</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsAllPagesDropdownOpen(false)}
-                        className="text-neutral-500 hover:text-white text-xs p-1"
-                      >
-                        ✕
-                      </button>
-                    </div>
-
-                    {/* Section 1: Karaoke & Vocals */}
-                    <div className="space-y-1">
-                      <span className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider block">
-                        🎤 Karaoke &amp; Singing
-                      </span>
-                      {[
-                        { id: 'karaoke', name: 'ShowDrive Karaoke (Queue & Big Screen)', emoji: '🎤' },
-                        { id: 'media', name: 'Media Library Dock (Tracks, Folders & Playlists)', emoji: '📁' },
-                        { id: 'streaming', name: 'Streaming Hub (YouTube & Spotify)', emoji: '📻' },
-                        { id: 'wishlist', name: 'Singer Wishlist Hub', emoji: '💡' },
-                        { id: 'migration', name: 'Singer CSV Migration', emoji: '🔄' },
-                        { id: 'players', name: 'Audience & Singer Roster', emoji: '👥' },
-                      ].map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            if (item.id === 'media') {
-                              focusLibraryDock('tracks');
-                            } else if (item.id === 'streaming') {
-                              focusLibraryDock('streaming');
-                            } else {
-                              setActiveHostTab(item.id as any);
-                            }
-                            setIsAllPagesDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
-                            activeHostTab === item.id
-                              ? 'bg-fuchsia-600/30 text-fuchsia-200 border border-fuchsia-500/50'
-                              : 'text-neutral-300 hover:bg-neutral-850 hover:text-white'
-                          }`}
-                        >
-                          <span>{item.emoji}</span>
-                          <span className="truncate">{item.name}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Section 2: Game Shows & Jackpot */}
-                    <div className="space-y-1 border-t border-neutral-800/80 pt-2">
-                      <span className="text-[10px] uppercase font-bold text-amber-400/90 tracking-wider block">
-                        🏆 Game Shows &amp; Jackpot
-                      </span>
-                      {[
-                        { id: 'games', name: 'Games Hub (All 5 Games On One Screen)', emoji: '🎮' },
-                        { id: 'music_bingo', name: 'Singer Bingo Jackpot (Monthly Card & Pool)', emoji: '🎰' },
-                        { id: 'trivia', name: 'Crowd Trivia Board', emoji: '🎯' },
-                        { id: 'wheel', name: 'Fortune Prize Wheel', emoji: '🎡' },
-                        { id: 'competition', name: 'Vocal Championship Contest', emoji: '🏆' },
-                        { id: 'polls', name: 'Audience Live Polls', emoji: '📊' },
-                      ].map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveHostTab(item.id as any);
-                            onSetMode(item.id === 'music_bingo' ? 'music_bingo' : (item.id as any));
-                            setIsAllPagesDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
-                            activeHostTab === item.id
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
-                              : 'text-neutral-300 hover:bg-neutral-850 hover:text-white'
-                          }`}
-                        >
-                          <span>{item.emoji}</span>
-                          <span className="truncate">{item.name}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Section 3: DJ & Audio Engineering */}
-                    <div className="space-y-1 border-t border-neutral-800/80 pt-2">
-                      <span className="text-[10px] uppercase font-bold text-cyan-400/90 tracking-wider block">
-                        🎚️ DJ &amp; Audio Production
-                      </span>
-                      {[
-                        { id: 'dj_mixer', name: 'DJ Production Hub (Mixer, Autopilot, MC)', emoji: '🎚️' },
-                        { id: 'ambient_filler', name: 'Ambient Filler & Anti-Dead-Air', emoji: '📻' },
-                        { id: 'webcam', name: 'Host Cam & OBS Virtual Monitor', emoji: '📹' },
-                        { id: 'stream_deck', name: 'Multimedia Macro Pad (15 Keys)', emoji: '⌨️' },
-                      ].map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveHostTab(item.id as any);
-                            setIsAllPagesDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
-                            activeHostTab === item.id
-                              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50'
-                              : 'text-neutral-300 hover:bg-neutral-850 hover:text-white'
-                          }`}
-                        >
-                          <span>{item.emoji}</span>
-                          <span className="truncate">{item.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* API Budget Guard Indicator */}
-            <div className="flex items-center gap-2 bg-emerald-950/40 border border-emerald-500/30 px-3 py-1.5 rounded-2xl shrink-0" title="External generative APIs in ShowDrive are disabled. No outbound calls burn your budget.">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <div>
-                <span className="block text-[8px] uppercase font-bold text-emerald-400">Budget Guard Active</span>
-                <span className="text-[11px] font-mono font-bold text-white">External APIs: OFF ($0 Cost)</span>
-              </div>
-            </div>
-
-            {/* Connected Audience Counter */}
-            <div className="flex items-center gap-2 bg-neutral-950 border border-neutral-800 px-3 py-2 rounded-2xl shrink-0">
-              <Users className="w-4 h-4 text-fuchsia-400" />
-              <div>
-                <span className="block text-[9px] uppercase font-bold text-neutral-500">Live Consoles</span>
-                <span className="text-xs font-mono font-bold text-white">{connectedClientsCount} Connected</span>
-              </div>
-            </div>
+              );
+            })}
           </div>
         </div>
 
-      {/* ALWAYS-VISIBLE MASTER PLAYBACK DECK (Single Authoritative YouTube + Karaoke Player) */}
+        {/* Right: Quick Page Jump + All Pages Dropdown + Connected Count */}
+        <div className="flex items-center gap-1.5 relative shrink-0">
+          <div className="hidden sm:flex items-center gap-1 bg-neutral-950 border border-neutral-800 rounded-lg px-2 py-1">
+            <span className="text-[10px] font-bold uppercase text-amber-400">Page</span>
+            <select
+              value={activeHostTab}
+              onChange={(e) => {
+                const next = e.target.value as any;
+                if (next === 'media') {
+                  focusLibraryDock('tracks');
+                  return;
+                }
+                if (next === 'streaming') {
+                  focusLibraryDock('streaming');
+                  return;
+                }
+                setActiveHostTab(next);
+                if (next === 'music_bingo') onSetMode('music_bingo');
+                else if (next === 'karaoke') onSetMode('karaoke');
+                else if (next === 'trivia') onSetMode('trivia');
+                else if (next === 'competition') onSetMode('competition');
+              }}
+              className="bg-transparent text-white font-bold text-[11px] focus:outline-none cursor-pointer max-w-[165px]"
+              title="Drop-down menu to quickly jump to any page"
+            >
+              <option value="karaoke" className="bg-neutral-900 text-white">🎤 ShowDrive Karaoke</option>
+              <option value="games" className="bg-neutral-900 text-white">🎮 Games Hub (All 5)</option>
+              <option value="music_bingo" className="bg-neutral-900 text-white">🎰 Singer Bingo Jackpot</option>
+              <option value="trivia" className="bg-neutral-900 text-white">🎯 Crowd Trivia Show</option>
+              <option value="wheel" className="bg-neutral-900 text-white">🎡 Fortune Prize Wheel</option>
+              <option value="competition" className="bg-neutral-900 text-white">🏆 Vocal Contest Showcase</option>
+              <option value="webcam" className="bg-neutral-900 text-white">📹 Host Cam &amp; OBS</option>
+              <option value="players" className="bg-neutral-900 text-white">👥 Audience Roster</option>
+            </select>
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsAllPagesDropdownOpen((prev) => !prev)}
+              className={`py-1 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer border whitespace-nowrap shrink-0 ${
+                isAllPagesDropdownOpen
+                  ? 'bg-cyan-500 text-neutral-950 border-cyan-400'
+                  : 'bg-neutral-950 hover:bg-neutral-800 text-neutral-200 border-neutral-800'
+              }`}
+              title="Expand to browse all available pages & decks"
+            >
+              <FolderTree className="w-3 h-3 text-cyan-400" />
+              <span>All Pages ▾</span>
+            </button>
+
+            {isAllPagesDropdownOpen && (
+              <div className="absolute right-0 top-full mt-1.5 w-80 sm:w-96 bg-neutral-950 border border-neutral-700 rounded-2xl p-3.5 shadow-2xl z-50 animate-fadeIn space-y-3 max-h-[75vh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-neutral-800 pb-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                    <FolderTree className="w-3.5 h-3.5" />
+                    <span>Console Pages &amp; Decks</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsAllPagesDropdownOpen(false)}
+                    className="text-neutral-500 hover:text-white text-xs p-1 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider block">
+                    🎤 Karaoke &amp; Singing
+                  </span>
+                  {[
+                    { id: 'karaoke', name: 'ShowDrive Karaoke (Queue & Big Screen)', emoji: '🎤' },
+                    { id: 'media', name: 'Media Library Dock (Tracks, Folders & Playlists)', emoji: '📁' },
+                    { id: 'streaming', name: 'Streaming Hub (YouTube & Spotify)', emoji: '📻' },
+                    { id: 'wishlist', name: 'Singer Wishlist Hub', emoji: '💡' },
+                    { id: 'migration', name: 'Singer CSV Migration', emoji: '🔄' },
+                    { id: 'players', name: 'Audience & Singer Roster', emoji: '👥' },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (item.id === 'media') {
+                          focusLibraryDock('tracks');
+                        } else if (item.id === 'streaming') {
+                          focusLibraryDock('streaming');
+                        } else {
+                          setActiveHostTab(item.id as any);
+                        }
+                        setIsAllPagesDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+                        activeHostTab === item.id
+                          ? 'bg-fuchsia-600/30 text-fuchsia-200 border border-fuchsia-500/50'
+                          : 'text-neutral-300 hover:bg-neutral-850 hover:text-white'
+                      }`}
+                    >
+                      <span>{item.emoji}</span>
+                      <span className="truncate">{item.name}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1 border-t border-neutral-800/80 pt-2">
+                  <span className="text-[10px] uppercase font-bold text-amber-400/90 tracking-wider block">
+                    🏆 Game Shows &amp; Jackpot
+                  </span>
+                  {[
+                    { id: 'games', name: 'Games Hub (All 5 Games On One Screen)', emoji: '🎮' },
+                    { id: 'music_bingo', name: 'Singer Bingo Jackpot (Monthly Card & Pool)', emoji: '🎰' },
+                    { id: 'trivia', name: 'Crowd Trivia Board', emoji: '🎯' },
+                    { id: 'wheel', name: 'Fortune Prize Wheel', emoji: '🎡' },
+                    { id: 'competition', name: 'Vocal Championship Contest', emoji: '🏆' },
+                    { id: 'polls', name: 'Audience Live Polls', emoji: '📊' },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveHostTab(item.id as any);
+                        onSetMode(item.id === 'music_bingo' ? 'music_bingo' : (item.id as any));
+                        setIsAllPagesDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+                        activeHostTab === item.id
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
+                          : 'text-neutral-300 hover:bg-neutral-850 hover:text-white'
+                      }`}
+                    >
+                      <span>{item.emoji}</span>
+                      <span className="truncate">{item.name}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1 border-t border-neutral-800/80 pt-2">
+                  <span className="text-[10px] uppercase font-bold text-cyan-400/90 tracking-wider block">
+                    📹 Stage &amp; Broadcast Tools
+                  </span>
+                  {[
+                    { id: 'webcam', name: 'Host Cam & OBS Virtual Monitor', emoji: '📹' },
+                    { id: 'stream_deck', name: 'Multimedia Macro Pad (15 Keys)', emoji: '⌨️' },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveHostTab(item.id as any);
+                        setIsAllPagesDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+                        activeHostTab === item.id
+                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50'
+                          : 'text-neutral-300 hover:bg-neutral-850 hover:text-white'
+                      }`}
+                    >
+                      <span>{item.emoji}</span>
+                      <span className="truncate">{item.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div
+            className="flex items-center gap-1.5 bg-neutral-950 border border-neutral-800 px-2 py-1 rounded-lg shrink-0"
+            title={`${connectedClientsCount} live audience consoles connected`}
+          >
+            <Users className="w-3.5 h-3.5 text-fuchsia-400" />
+            <span className="text-[11px] font-mono font-bold text-white tabular-nums">{connectedClientsCount}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ALWAYS-VISIBLE MASTER PLAYBACK DECK (Single Authoritative Karaoke Player) */}
       <MasterPlaybackDeck
         ref={masterDeckRef}
         currentSong={currentSong}
@@ -1736,63 +1738,48 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         onLoadToDeck={handleLoadToDeckSafe}
         onOpenStreamingTab={() => focusLibraryDock('streaming')}
         onUpdateVdjStage={onUpdateVdjStage}
+        autoJumpToDualDeck={autoJumpToDualDeck}
+        onToggleAutoJumpToDualDeck={onToggleAutoJumpToDualDeck}
+        onAutoJumpToDualDeck={onAutoJumpToDualDeck}
+        djCueBookmark={djCueBookmark}
       />
-
-        {/* ROW OF QUICK-ACCESS TABS ACROSS THE TOP (Unified Media Library stays docked across the bottom of every tab) */}
-        <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto shadow-md">
-          {[
-            { id: 'karaoke', label: 'ShowDrive Karaoke', emoji: '🎤' },
-            { id: 'games', label: 'Games Hub', emoji: '🎮' },
-            { id: 'dj_mixer', label: 'DJ Production', emoji: '🎚️' },
-            { id: 'webcam', label: 'Host Cam', emoji: '📹' },
-            { id: 'players', label: 'Audience', emoji: '👥' },
-          ].map((tab) => {
-            const isActive = activeHostTab === tab.id || (tab.id === 'games' && ['music_bingo', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab));
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveHostTab(tab.id as any);
-                  if (tab.id === 'karaoke') onSetMode('karaoke');
-                  else if (tab.id === 'games') onSetMode('music_bingo');
-                }}
-                className={`py-2 px-3.5 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                  isActive
-                    ? 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 text-white shadow-md shadow-fuchsia-950/50'
-                    : 'text-neutral-400 hover:text-white hover:bg-neutral-800'
-                }`}
-              >
-                <span>{tab.emoji}</span>
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
 
       {/* SCANNING & CATALOG RECURSION STATUS BANNER */}
       {(isCatalogScanning || catalogScanStatus) && (
-        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn">
-          <div className="flex items-center gap-2.5">
+        <div className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn">
+          <div className="flex items-center gap-2 min-w-0">
             {isCatalogScanning ? (
-              <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             )}
-            <span>{catalogScanStatus || 'Scanning nested sub-directories for karaoke catalog files...'}</span>
+            <span className="truncate">{catalogScanStatus || 'Scanning nested sub-directories for karaoke catalog files...'}</span>
           </div>
-          <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-amber-500/20 rounded border border-amber-500/30">
-            Sub-directory Ingestion
+          <span className="text-[10px] font-mono uppercase px-2 py-0.5 bg-amber-500/20 rounded border border-amber-500/30 shrink-0">
+            Indexing
           </span>
         </div>
       )}
 
-      {/* CLEAN WORKSTATION PAGE VIEWS (ZERO SCROLL, DEDICATED FULL SCREEN PER TAB) */}
-      {activeHostTab === 'karaoke' ? (
-        <CrowdPilotKaraokeScreen
+      {/* CLEAN WORKSTATION PAGE VIEWS (ZERO OUTER SCROLL ON KARAOKE WORKSTATION) */}
+      {isKaraokeWorkstation ? (
+        <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+          <CrowdPilotKaraokeScreen
           roomState={roomState}
           currentUser={currentUser}
-          onUpdateSongStatus={onUpdateSongStatus}
+          onUpdateSongStatus={(songId, status) => {
+            if (status === 'completed' && autoJumpToDualDeck && onAutoJumpToDualDeck) {
+              onUpdateSongStatus(songId, status);
+              onAutoJumpToDualDeck();
+              return;
+            }
+            if (status === 'playing') {
+              try {
+                window.dispatchEvent(new CustomEvent('crowdpilot:dj-fade-out-for-karaoke', { detail: { durationMs: 2500 } }));
+              } catch {}
+            }
+            onUpdateSongStatus(songId, status);
+          }}
           onLoadToDeck={handleLoadToDeckSafe}
           onReorderQueue={onReorderQueue}
           onRemoveSong={onRemoveSong}
@@ -1816,7 +1803,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           onSetMicTalkover={onSetMicTalkover}
           onSetMode={onSetMode}
           onSwitchTab={(tab) => {
-            if (tab === 'media') {
+            if (tab === 'dual_deck') {
+              onAutoJumpToDualDeck?.();
+            } else if (tab === 'media') {
               focusLibraryDock('tracks');
             } else if (tab === 'streaming') {
               focusLibraryDock('streaming');
@@ -1830,7 +1819,11 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
           activeHostPreset={activeRackPreset}
           onSelectRackPreset={handleSelectRackPreset}
           onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
+          autoJumpToDualDeck={autoJumpToDualDeck}
+          onToggleAutoJumpToDualDeck={onToggleAutoJumpToDualDeck}
+          onJumpToDualDeckNow={onAutoJumpToDualDeck}
         />
+        </div>
       ) : activeHostTab === 'games' || ['music_bingo', 'trivia', 'wheel', 'competition', 'polls'].includes(activeHostTab) ? (
         <GamesHub
           roomState={roomState}
@@ -1872,28 +1865,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             activeHostTab === 'competition' ? 'competition' :
             activeHostTab === 'polls' ? 'polls' : 'bingo'
           }
-        />
-      ) : activeHostTab === 'dj_mixer' || activeHostTab === 'custom_fx' || activeHostTab === 'ambient_filler' ? (
-        <DjProductionHub
-          roomState={roomState}
-          currentSong={currentSong}
-          activeAnnouncement={activeAnnouncement}
-          onSetAnnouncement={onSetAnnouncement}
-          onClearAnnouncement={onClearAnnouncement}
-          onSetAutopilotConfig={onSetAutopilotConfig}
-          onUpdateVirtualHostConfig={onUpdateVirtualHostConfig}
-          onTriggerVirtualHostCue={onTriggerVirtualHostCue}
-          onAssignSoundPad={onAssignSoundPad}
-          onResetSoundPads={onResetSoundPads}
-          onTriggerCustomFx={onTriggerCustomFx}
-          onSetMicTalkover={onSetMicTalkover}
-          onOpenAmbientConfig={() => setIsAmbientModalOpen(true)}
-          onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
-          onRequestLibraryTrackLoad={onRequestLibraryTrackLoad}
-          loadedDeckATrack={djDeckATrack}
-          loadedDeckBTrack={djDeckBTrack}
-          onSetDeckATrack={setDjDeckATrack}
-          onSetDeckBTrack={setDjDeckBTrack}
         />
       ) : activeHostTab === 'webcam' ? (
         <div className="max-w-6xl mx-auto space-y-6">
@@ -2055,26 +2026,6 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         currentModalId="midi_controller"
         onNavigateModal={handleSwitchModal}
         availableModals={HOST_MODALS_NAV}
-      />
-
-      {/* Ambient Filler & 257k Library Separation Modal */}
-      <AmbientFillerConfigModal
-        isOpen={isAmbientModalOpen}
-        onClose={() => setIsAmbientModalOpen(false)}
-        settings={librarySettings}
-        onSaveSettings={handleSaveLibrarySettings}
-        onTriggerVirtualHostCue={onTriggerVirtualHostCue}
-        onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
-      />
-
-      {/* Interactive Transition Audition Modal (Private Preview & Stage Rehearsal) */}
-      <TransitionAuditionModal
-        isOpen={isAuditionModalOpen}
-        onClose={() => setIsAuditionModalOpen(false)}
-        currentSong={currentSong}
-        nextSong={songQueue.find((s) => s.status === 'pending') || null}
-        transitionRules={librarySettings.transitionRules}
-        onApplyRulesToLive={handleApplyAuditionRules}
       />
 
       {/* Hidden file input with webkitdirectory for recursive sub-directory folder picking */}

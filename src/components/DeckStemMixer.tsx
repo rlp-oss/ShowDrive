@@ -53,6 +53,7 @@ interface DeckStemMixerProps {
   onOpenStemVault?: () => void;
   onLoadLocalForStems: () => void;
   onCloneToOppositeDeck: () => void;
+  compact?: boolean;
 }
 
 const QUICK_PRESETS: Array<{ id: StemPresetId; label: string }> = [
@@ -79,6 +80,7 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
   onOpenStemVault,
   onLoadLocalForStems,
   onCloneToOppositeDeck,
+  compact = false,
 }) => {
   const [showFaders, setShowFaders] = useState(false);
   const isA = deck === 'A';
@@ -97,9 +99,13 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
   const progressPct = Math.round(Math.max(0, Math.min(1, aiStemStatus?.progress ?? 0)) * 100);
 
   return (
-    <div className="bg-neutral-950/90 rounded-xl px-2.5 py-2.5 border border-neutral-800/80 space-y-2">
+    <div
+      className={`bg-neutral-950/90 rounded-xl border border-neutral-800/80 ${
+        compact ? 'px-2 py-1.5 space-y-1' : 'px-2.5 py-2.5 space-y-2'
+      }`}
+    >
       {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <Layers
             className={`w-3.5 h-3.5 shrink-0 ${
@@ -281,25 +287,29 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
 
       {/* Helpful 1-click Local File loader when deck currently holds YouTube/streaming or is empty */}
       {!isLocalWebAudioTrack ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-neutral-900/70 border border-neutral-800/80 text-[11px]">
-          <span className="text-neutral-400">
-            Load any local MP3, WAV, FLAC, or M4A onto Deck {deck} for Live STFT + Studio AI (HTDemucs) stem isolation.
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg bg-neutral-900/70 border border-neutral-800/80 ${
+            compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-2 text-[11px]'
+          }`}
+        >
+          <span className="text-neutral-400 truncate">
+            Load local audio (MP3/WAV/FLAC/M4A) on Deck {deck} for Live STFT + Studio AI stems.
           </span>
           <button
             type="button"
             onClick={onLoadLocalForStems}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
-              isA ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-fuchsia-600 hover:bg-fuchsia-500'
-            }`}
+            className={`rounded-lg font-bold text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+              compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
+            } ${isA ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-fuchsia-600 hover:bg-fuchsia-500'}`}
           >
             <Upload className="w-3 h-3" />
-            <span>Load Local to Deck {deck}</span>
+            <span>Load Local</span>
           </button>
         </div>
       ) : (
         <>
           {/* 5 Stem Isolate / Mute Pads */}
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className={`grid grid-cols-5 ${compact ? 'gap-1' : 'gap-1.5'}`}>
             {STEM_LIST.map((stem) => {
               const ch = stems[stem.id];
               const effective = effectiveGains[stem.id];
@@ -307,12 +317,14 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
               const isSoloed = ch.solo && !ch.muted;
 
               return (
-                <div key={stem.id} className="flex flex-col gap-1">
+                <div key={stem.id} className={`flex flex-col ${compact ? 'gap-0.5' : 'gap-1'}`}>
                   {/* Primary Pad: Click to Isolate (Solo / Mute Everything Else) */}
                   <button
                     type="button"
                     onClick={() => onChangeStems(toggleIsolateStem(stems, stem.id))}
-                    className={`w-full px-1.5 py-2 rounded-lg border text-center transition cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                    className={`w-full rounded-lg border text-center transition cursor-pointer flex flex-col items-center justify-center ${
+                      compact ? 'px-1 py-1 gap-0' : 'px-1.5 py-2 gap-0.5'
+                    } ${
                       isSoloed
                         ? stem.accentSolo
                         : isAudible
@@ -321,10 +333,10 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
                     }`}
                     title={`Click to isolate ${stem.label} (mutes all other stems). Click again to restore full mix.`}
                   >
-                    <span className="text-[11px] font-bold leading-tight whitespace-nowrap">
+                    <span className={`${compact ? 'text-[10px]' : 'text-[11px]'} font-bold leading-tight whitespace-nowrap`}>
                       {stem.label}
                     </span>
-                    <span className="text-[9px] font-mono uppercase tracking-wider opacity-85 whitespace-nowrap">
+                    <span className="text-[8.5px] font-mono uppercase tracking-wider opacity-85 whitespace-nowrap leading-tight">
                       {isSoloed ? 'Solo' : isAudible ? `${Math.round(effective * 100)}%` : 'Muted'}
                     </span>
                   </button>
@@ -333,7 +345,9 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeStems(toggleMuteStem(stems, stem.id))}
-                    className={`w-full py-1 rounded-md border text-[9px] font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                    className={`w-full rounded-md border text-[8.5px] font-mono font-bold uppercase tracking-wider flex items-center justify-center gap-0.5 transition cursor-pointer whitespace-nowrap ${
+                      compact ? 'py-0.5' : 'py-1'
+                    } ${
                       !isAudible
                         ? 'bg-red-950/50 border-red-500/40 text-red-300 hover:bg-red-900/50'
                         : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700'
@@ -393,7 +407,7 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
           </div>
 
           {/* 1-Click Remix Preset Strip */}
-          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1">
             {QUICK_PRESETS.map((preset) => {
               const isSelected =
                 (preset.id === 'full' && unity) ||
@@ -407,7 +421,9 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
                   key={preset.id}
                   type="button"
                   onClick={() => onChangeStems(applyStemPreset(preset.id))}
-                  className={`px-2 py-1 rounded-md text-[10px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`rounded-md font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    compact ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-2 py-1 text-[10px]'
+                  } ${
                     isSelected
                       ? isA
                         ? 'bg-cyan-600 text-white'
@@ -419,9 +435,11 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
                 </button>
               );
             })}
-            <span className="ml-auto text-[9px] text-neutral-500 hidden sm:inline">
-              {isAiStemsActive ? 'Studio AI separation active' : 'Live STFT · Click AI Studio Split for zero-bleed stems'}
-            </span>
+            {!compact && (
+              <span className="ml-auto text-[9px] text-neutral-500 hidden sm:inline">
+                {isAiStemsActive ? 'Studio AI separation active' : 'Live STFT · Click AI Studio Split for zero-bleed stems'}
+              </span>
+            )}
           </div>
         </>
       )}

@@ -90,26 +90,6 @@ export const RACK_MODULES: RackModuleDefinition[] = [
 
   // 2. DJ & Sound Production
   {
-    id: 'dj_mixer',
-    name: 'DJ Dual-Deck Mixer & Faders',
-    shortName: 'DJ Mixer',
-    iconName: 'Sliders',
-    emoji: '🎚️',
-    category: 'dj',
-    badge: 'Pro Audio',
-    description: 'Dual-deck volume faders, crossfader, stem mutes, EQ 3-band & live mic talkover ducking',
-  },
-  {
-    id: 'ambient_filler',
-    name: 'Ambient Filler & Library Separation',
-    shortName: 'Ambient & Lib',
-    iconName: 'Radio',
-    emoji: '📻',
-    category: 'dj',
-    badge: 'Anti-Dead-Air',
-    description: 'Configure ambient playlists, separate Karaoke vs MP3 master folders, and singer outro auto-cue transitions',
-  },
-  {
     id: 'custom_fx',
     name: 'Soundboard Pads & Video Drops',
     shortName: 'Soundboard',
@@ -237,24 +217,6 @@ export interface HostModalDefinition {
 
 export const HOST_MODALS: HostModalDefinition[] = [
   {
-    id: 'ambient_filler',
-    name: 'Ambient Filler & Library Separation',
-    shortName: 'Ambient & Libs',
-    emoji: '📻',
-    category: 'dj',
-    badge: 'Anti-Dead-Air',
-    description: 'Configure ambient playlists, separate 257k master folders, and singer outro auto-cue transitions',
-  },
-  {
-    id: 'audition_transition',
-    name: 'Transition Audition & Normalizer',
-    shortName: 'Audition Crossfade',
-    emoji: '🎧',
-    category: 'dj',
-    badge: 'Private Preview',
-    description: 'Audition equal-power crossfades, applause stingers, and TTS singer announcements privately',
-  },
-  {
     id: 'midi_gear',
     name: 'Hardware MIDI Gear Controller',
     shortName: 'MIDI Gear',
@@ -360,7 +322,7 @@ export const PRESET_RACKS: Record<
     emoji: '🎤',
     description: 'Tailored for pure karaoke rotation: song queue, singer profiles, media vault, streaming & wishlist',
     moduleIds: ['karaoke', 'media', 'streaming', 'wishlist', 'migration'],
-    modalIds: ['request_song', 'ambient_filler', 'wishlist', 'venues'],
+    modalIds: ['request_song', 'wishlist', 'venues'],
   },
   karaoke_gameshow: {
     name: 'Karaoke + Game Show',
@@ -368,23 +330,23 @@ export const PRESET_RACKS: Record<
     emoji: '🎤🏆',
     description: 'The ultimate party combo: live singer rotation mixed with trivia battles, Fortune Wheel & vocal tournaments',
     moduleIds: ['karaoke', 'media', 'streaming', 'wheel', 'trivia', 'competition'],
-    modalIds: ['request_song', 'monthly_prizes', 'ambient_filler', 'venues'],
+    modalIds: ['request_song', 'monthly_prizes', 'venues'],
   },
   dj: {
-    name: 'DJ Only (Sound Producer)',
+    name: 'DJ Only (Dual-Deck Booth)',
     shortName: 'DJ Only',
     emoji: '🎧',
-    description: 'Tailored for live DJs: dual-deck audio mixer, 15-key macro pad, webcam monitor & queue',
-    moduleIds: ['dj_mixer', 'stream_deck', 'webcam', 'karaoke'],
-    modalIds: ['ambient_filler', 'audition_transition', 'midi_gear', 'venues'],
+    description: 'Tailored for live DJs: full Double-Deck DJ Booth, 15-key macro pad, webcam monitor & queue',
+    moduleIds: ['stream_deck', 'webcam', 'karaoke'],
+    modalIds: ['midi_gear', 'venues'],
   },
   dj_gameshow: {
     name: 'DJ + Game Show',
     shortName: 'DJ + Games',
     emoji: '🎧🏆',
     description: 'High-energy DJ performance plus interactive crowd game shows (Singer Bingo Jackpot, Fortune Wheel & Trivia)',
-    moduleIds: ['dj_mixer', 'stream_deck', 'trivia', 'music_bingo', 'wheel', 'polls'],
-    modalIds: ['midi_gear', 'ambient_filler', 'monthly_prizes', 'venues'],
+    moduleIds: ['stream_deck', 'trivia', 'music_bingo', 'wheel', 'polls'],
+    modalIds: ['midi_gear', 'monthly_prizes', 'venues'],
   },
   gameshow: {
     name: 'Game Show Only',

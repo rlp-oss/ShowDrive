@@ -79,6 +79,9 @@ export interface CrowdPilotKaraokeScreenProps {
   activeHostPreset?: string;
   onSelectRackPreset?: (preset: any) => void;
   onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
+  autoJumpToDualDeck?: boolean;
+  onToggleAutoJumpToDualDeck?: (next: boolean) => void;
+  onJumpToDualDeckNow?: () => void;
 }
 
 type LeftPanelId = 'singer_search' | 'now_performing' | 'queue_list';
@@ -100,6 +103,9 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   activeHostPreset = 'karaoke',
   onSelectRackPreset,
   onRequestLibraryTrackLoad,
+  autoJumpToDualDeck = false,
+  onToggleAutoJumpToDualDeck,
+  onJumpToDualDeckNow,
 }) => {
   const { currentSong, songQueue, roomCode } = roomState;
 
@@ -841,9 +847,9 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
         onDragStart={() => handleDragStart('queue_list')}
         onDragOver={(e) => e.preventDefault()}
         onDrop={() => handleDropOnLeft('queue_list')}
-        className={`bg-neutral-950 border border-neutral-800 rounded-xl p-2 flex flex-col shadow-md transition-all relative ${
-          isMax ? 'flex-1 min-h-[420px]' : 'flex-1 min-h-[220px]'
-        } ${draggedPanelId === 'queue_list' ? 'opacity-50 ring-2 ring-fuchsia-400' : ''}`}
+        className={`bg-neutral-950 border border-neutral-800 rounded-xl p-2 flex flex-col shadow-md transition-all relative flex-1 min-h-0 overflow-hidden ${
+          draggedPanelId === 'queue_list' ? 'opacity-50 ring-2 ring-fuchsia-400' : ''
+        }`}
       >
         <div className="flex items-center justify-between border-b border-neutral-850 pb-1 shrink-0">
           <div className="flex items-center gap-1.5 cursor-grab active:cursor-grabbing" title="Drag to reorder panel">
@@ -1022,11 +1028,11 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
 
 
   return (
-    <div className="w-full flex flex-col space-y-2">
+    <div className="w-full flex-1 min-h-0 flex flex-col gap-1.5 lg:overflow-hidden">
       {/* ========================================================================= */}
       {/* TOP STRIP: PRESETS / PAGE DROPDOWN + WORKSPACE LAYOUT & NAVIGATION BAR */}
       {/* ========================================================================= */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-1.5 shadow-md">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 bg-neutral-900 border border-neutral-800 rounded-xl px-2.5 py-1 shadow-md">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-black uppercase tracking-wider text-fuchsia-400">
             ShowDrive Karaoke
@@ -1044,8 +1050,8 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             className="bg-neutral-950 border border-neutral-700 text-white font-extrabold text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-400 cursor-pointer shadow-inner"
           >
             <option value="karaoke">🎤 ShowDrive Karaoke (Current)</option>
-            <option value="games">🎮 Games Hub (All 6 Games)</option>
-            <option value="dj_mixer">🎚️ DJ &amp; Audio Production</option>
+            <option value="games">🎮 Games Hub (All 5 Games)</option>
+            <option value="dual_deck">🎛️ DJ Mode (Double Deck)</option>
             <option value="media">📁 Media Vault (Library &amp; 3 Folders)</option>
             <option value="streaming">📺 Streaming Playlist Hub</option>
             <option value="webcam">📹 Host Cam &amp; OBS</option>
@@ -1054,7 +1060,25 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
         </div>
 
         {/* WORKSPACE JUMP NAVIGATION PILLS */}
-        <div className="flex items-center gap-1 text-[11px] flex-wrap">
+        <div className="flex items-center gap-1.5 text-[11px] flex-wrap">
+          {onToggleAutoJumpToDualDeck && (
+            <label
+              className={`px-2 py-0.5 rounded border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer select-none transition ${
+                autoJumpToDualDeck
+                  ? 'border-emerald-500/60 bg-emerald-950/60 text-emerald-300'
+                  : 'border-neutral-700 bg-neutral-950 text-neutral-300 hover:text-white'
+              }`}
+              title="Automatically fade back into the Dual-Deck DJ playlist where it left off when a karaoke song finishes"
+            >
+              <input
+                type="checkbox"
+                checked={autoJumpToDualDeck}
+                onChange={(e) => onToggleAutoJumpToDualDeck(e.target.checked)}
+                className="w-3 h-3 accent-emerald-500 cursor-pointer"
+              />
+              <span>Jump to Dual-Deck</span>
+            </label>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1120,11 +1144,11 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
       )}
 
       {/* ========================================================================= */}
-      {/* MAIN MODULAR WORKSTATION: FULL-WIDTH RESPONSIVE PANELS (ZERO OVERLAP) */}
+      {/* MAIN MODULAR WORKSTATION: VIEWPORT-FIT PANELS WITH INTERNAL SCROLLING */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2 items-stretch lg:overflow-hidden">
         {/* LEFT COLUMN (5 COLS): SINGER SEARCH & NOW PERFORMING */}
-        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2">
+        <div className="lg:col-span-5 bg-neutral-900 border border-neutral-800 rounded-xl p-2 flex flex-col gap-1.5 min-h-0 lg:overflow-y-auto">
           {leftPanels
             .filter((panelId) => panelId !== 'queue_list')
             .map((panelId) => {
@@ -1135,7 +1159,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
         </div>
 
         {/* RIGHT COLUMN (7 COLS): LIVE ROTATION CUE LIST */}
-        <div className="lg:col-span-7 bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 flex flex-col shadow-xl space-y-2">
+        <div className="lg:col-span-7 bg-neutral-900 border border-neutral-800 rounded-xl p-2 flex flex-col min-h-0 lg:overflow-hidden">
           {renderQueueListPanel()}
         </div>
       </div>

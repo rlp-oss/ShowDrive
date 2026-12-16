@@ -1194,7 +1194,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const recordCueBookmark = useCallback((deck: 'A' | 'B', track: DjDeckTrack, posSec: number) => {
     const list = stateRef.current.playlist;
     const idx = Math.max(0, list.findIndex((t) => t.id === track.id));
-    setCueBookmark({
+    const nextBookmark: DjEmergencyCueBookmark = {
       trackId: track.id,
       playlistIndex: idx,
       positionSec: Math.max(0, Math.floor(posSec)),
@@ -1202,7 +1202,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       title: track.title,
       artist: track.artist,
       updatedAt: Date.now(),
-    });
+    };
+    stateRef.current.cueBookmark = nextBookmark;
+    setCueBookmark(nextBookmark);
+    try {
+      window.dispatchEvent(new CustomEvent('crowdpilot:dj-cue-updated', { detail: nextBookmark }));
+    } catch {}
   }, []);
 
   // Cleanly tear down a deck's YouTube IFrame player when switching that deck to a Local File
@@ -2627,17 +2632,23 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   }, []);
 
   // =========================================================================
-  // EMERGENCY KARAOKE -> DJ AUTO-FADE IN (RESUME EXACT SAVED CUE POSITION)
+  // KARAOKE -> DUAL-DECK AUTO-FADE IN (RESUME EXACT SAVED CUE & AUTO-PLAY)
   // =========================================================================
   useEffect(() => {
     const handleEmergencyDjFadeIn = (ev: Event) => {
-      const custom = ev as CustomEvent<{ durationMs?: number }>;
+      const custom = ev as CustomEvent<{ durationMs?: number; ensureAutoPlay?: boolean }>;
       const s = stateRef.current;
       const durationMs = Math.max(500, Math.min(10000, Number(custom.detail?.durationMs) || s.fadeDurationMs || 3500));
 
       if (activeFadeIntervalRef.current) {
         window.clearInterval(activeFadeIntervalRef.current);
         activeFadeIntervalRef.current = null;
+      }
+
+      // Ensure Auto-Play (auto-advance assigned playlist) is ON when resuming from Karaoke
+      if (custom.detail?.ensureAutoPlay !== false) {
+        stateRef.current.autoAdvanceQueue = true;
+        setAutoAdvanceQueue(true);
       }
 
       // 1. Resolve which track & timestamp to resume from
@@ -2656,7 +2667,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       }
 
       if (!targetTrack || !isTrackPlayableOnDeck(targetTrack)) {
-        // Fallback to active deck track if mixable, or first mixable track in playlist (O(1) without spreading 50k array)
+        // Fallback to active deck track if mixable, or first mixable track in assigned playlist
         if (isTrackPlayableOnDeck(s.deckATrack)) {
           targetTrack = s.deckATrack;
         } else if (isTrackPlayableOnDeck(s.deckBTrack)) {
@@ -2671,26 +2682,31 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       if (!targetTrack) {
         setFadeBanner({
           type: 'warn',
-          text: 'Emergency switch complete, but no playable Local or YouTube DJ track is loaded. Add a file or YouTube playlist below.',
+          text: 'Switched to Dual-Deck DJ, but no playable Local or YouTube track is assigned in your playlist yet. Add tracks below.',
         });
         return;
       }
+
+      // Pause the opposite deck immediately so only the resumed playlist track plays
+      const otherDeck: 'A' | 'B' = targetDeck === 'A' ? 'B' : 'A';
+      pauseDeckImmediate(otherDeck);
 
       // 2. Focus crossfader onto target deck & start fade multiplier at 0
       setIsAutoFading(true);
       setCrossfader(targetDeck === 'A' ? 0 : 1);
       if (targetDeck === 'A') {
         fadeMultiplierARef.current = 0;
+        fadeMultiplierBRef.current = 1;
       } else {
         fadeMultiplierBRef.current = 0;
+        fadeMultiplierARef.current = 1;
       }
 
       // 3. Load/seek track to saved cue position and start playing silently at 0%
       const loadedOnTarget = targetDeck === 'A' ? s.deckATrack : s.deckBTrack;
       if (loadedOnTarget?.id === targetTrack.id) {
         seekDeck(targetDeck, resumeSec);
-        // Start playback if not already playing
-        const currentlyPlaying = targetDeck === 'A' ? s.deckAPlaying : s.deckBPlaying;
+        const currentlyPlaying = targetDeck === 'A' ? stateRef.current.deckAPlaying : stateRef.current.deckBPlaying;
         if (!currentlyPlaying) {
           toggleDeckPlayPause(targetDeck);
         }
@@ -2701,7 +2717,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
       setFadeBanner({
         type: 'success',
-        text: `Emergency Fade-In: Resuming "${targetTrack.title}" on Deck ${targetDeck} from ${formatClock(resumeSec)} (${(durationMs / 1000).toFixed(1)}s fade)`,
+        text: `Dual-Deck Auto-Play Resumed: "${targetTrack.title}" on Deck ${targetDeck} from ${formatClock(resumeSec)} (${(durationMs / 1000).toFixed(1)}s fade)`,
       });
 
       // 4. Ramp target deck fade multiplier from 0 -> 1 smoothly
@@ -2730,12 +2746,73 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       }, stepMs);
     };
 
+    const handleDjFadeOutForKaraoke = (ev: Event) => {
+      const custom = ev as CustomEvent<{ durationMs?: number }>;
+      const s = stateRef.current;
+      const isAnyPlaying = s.deckAPlaying || s.deckBPlaying;
+      if (!isAnyPlaying) return;
+
+      const durationMs = Math.max(400, Math.min(8000, Number(custom.detail?.durationMs) || s.fadeDurationMs || 2500));
+      if (activeFadeIntervalRef.current) {
+        window.clearInterval(activeFadeIntervalRef.current);
+        activeFadeIntervalRef.current = null;
+      }
+
+      // Bookmark exact live playback position before fading out so returning resumes at the exact second
+      const activeDeck: 'A' | 'B' = s.deckAPlaying ? 'A' : 'B';
+      const activeTrack = activeDeck === 'A' ? s.deckATrack : s.deckBTrack;
+      if (activeTrack) {
+        const exactPos = getLiveDeckTime(activeDeck);
+        recordCueBookmark(activeDeck, activeTrack, exactPos);
+      }
+
+      setIsAutoFading(true);
+      const stepMs = 75;
+      const totalSteps = Math.max(1, Math.round(durationMs / stepMs));
+      let step = 0;
+
+      activeFadeIntervalRef.current = window.setInterval(() => {
+        step += 1;
+        const progress = Math.min(1, step / totalSteps);
+        const eased = Math.cos((progress * Math.PI) / 2);
+        fadeMultiplierARef.current = eased;
+        fadeMultiplierBRef.current = eased;
+        applyLiveAudioGains();
+
+        if (progress >= 1) {
+          if (activeFadeIntervalRef.current) {
+            window.clearInterval(activeFadeIntervalRef.current);
+            activeFadeIntervalRef.current = null;
+          }
+          // Bookmark final position right before pausing cleanly
+          const latest = stateRef.current;
+          const finalDeck: 'A' | 'B' | null = latest.deckAPlaying ? 'A' : latest.deckBPlaying ? 'B' : null;
+          if (finalDeck) {
+            const finalTrack = finalDeck === 'A' ? latest.deckATrack : latest.deckBTrack;
+            if (finalTrack) {
+              recordCueBookmark(finalDeck, finalTrack, getLiveDeckTime(finalDeck));
+            }
+          }
+          pauseDeckImmediate('A');
+          pauseDeckImmediate('B');
+          fadeMultiplierARef.current = 1;
+          fadeMultiplierBRef.current = 1;
+          applyLiveAudioGains();
+          setIsAutoFading(false);
+        }
+      }, stepMs);
+    };
+
     window.addEventListener('crowdpilot:dj-emergency-fade-in', handleEmergencyDjFadeIn);
-    return () => window.removeEventListener('crowdpilot:dj-emergency-fade-in', handleEmergencyDjFadeIn);
-  }, [applyLiveAudioGains, isTrackPlayableOnDeck, loadTrackToDeck, seekDeck, toggleDeckPlayPause]);
+    window.addEventListener('crowdpilot:dj-fade-out-for-karaoke', handleDjFadeOutForKaraoke);
+    return () => {
+      window.removeEventListener('crowdpilot:dj-emergency-fade-in', handleEmergencyDjFadeIn);
+      window.removeEventListener('crowdpilot:dj-fade-out-for-karaoke', handleDjFadeOutForKaraoke);
+    };
+  }, [applyLiveAudioGains, getLiveDeckTime, isTrackPlayableOnDeck, loadTrackToDeck, pauseDeckImmediate, recordCueBookmark, seekDeck, toggleDeckPlayPause]);
 
   // =========================================================================
-  // FADE BACK TO KARAOKE (FADE OUT DJ DECK, BOOKMARK EXACT CUE, RESUME STAGE)
+  // FADE TO KARAOKE (FADE OUT DJ DECK, BOOKMARK EXACT CUE, JUMP TO KARAOKE)
   // =========================================================================
   const handleFadeBackToKaraoke = useCallback(() => {
     const s = stateRef.current;
@@ -2747,30 +2824,24 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
     // Bookmark the currently active DJ deck's exact playback timestamp before fading out
     const activeDeck: 'A' | 'B' | null = s.deckAPlaying ? 'A' : s.deckBPlaying ? 'B' : null;
-    if (activeDeck === 'A' && s.deckATrack) {
-      const exactPos =
-        s.deckATrack.source === 'local_file' && audioARef.current
-          ? audioARef.current.currentTime
-          : s.deckATrack.source === 'youtube' && ytPlayerARef.current && ytReadyARef.current
-            ? ytPlayerARef.current.getCurrentTime()
-            : s.deckATime;
-      recordCueBookmark('A', s.deckATrack, exactPos);
-    } else if (activeDeck === 'B' && s.deckBTrack) {
-      const exactPos =
-        s.deckBTrack.source === 'local_file' && audioBRef.current
-          ? audioBRef.current.currentTime
-          : s.deckBTrack.source === 'youtube' && ytPlayerBRef.current && ytReadyBRef.current
-            ? ytPlayerBRef.current.getCurrentTime()
-            : s.deckBTime;
-      recordCueBookmark('B', s.deckBTrack, exactPos);
+    if (activeDeck) {
+      const activeTrack = activeDeck === 'A' ? s.deckATrack : s.deckBTrack;
+      if (activeTrack) {
+        recordCueBookmark(activeDeck, activeTrack, getLiveDeckTime(activeDeck));
+      }
     }
 
-    setIsAutoFading(true);
-    // Switch workspace back to Venue Karaoke & kick off Karaoke fade-in simultaneously
+    const hadPlayingDeck = Boolean(activeDeck);
+    // Switch workspace to Live Karaoke Venue
     onSwitchMode('venue');
-    window.dispatchEvent(new CustomEvent('crowdpilot:karaoke-fade-in', { detail: { durationMs } }));
+    if (roomState.currentSong) {
+      window.dispatchEvent(new CustomEvent('crowdpilot:karaoke-fade-in', { detail: { durationMs } }));
+    }
 
-    // Smoothly fade out active DJ decks over durationMs, then pause and restore fade multipliers
+    if (!hadPlayingDeck) return;
+
+    setIsAutoFading(true);
+    // Smoothly fade out active DJ decks over durationMs, then pause cleanly at exact position
     const stepMs = 75;
     const totalSteps = Math.max(1, Math.round(durationMs / stepMs));
     let step = 0;
@@ -2788,16 +2859,23 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           window.clearInterval(activeFadeIntervalRef.current);
           activeFadeIntervalRef.current = null;
         }
-        // Pause both DJ decks cleanly at their exact position
-        if (stateRef.current.deckAPlaying) toggleDeckPlayPause('A');
-        if (stateRef.current.deckBPlaying) toggleDeckPlayPause('B');
+        const latest = stateRef.current;
+        const finalDeck: 'A' | 'B' | null = latest.deckAPlaying ? 'A' : latest.deckBPlaying ? 'B' : null;
+        if (finalDeck) {
+          const finalTrack = finalDeck === 'A' ? latest.deckATrack : latest.deckBTrack;
+          if (finalTrack) {
+            recordCueBookmark(finalDeck, finalTrack, getLiveDeckTime(finalDeck));
+          }
+        }
+        pauseDeckImmediate('A');
+        pauseDeckImmediate('B');
         fadeMultiplierARef.current = 1;
         fadeMultiplierBRef.current = 1;
         applyLiveAudioGains();
         setIsAutoFading(false);
       }
     }, stepMs);
-  }, [applyLiveAudioGains, onSwitchMode, recordCueBookmark, toggleDeckPlayPause]);
+  }, [applyLiveAudioGains, getLiveDeckTime, onSwitchMode, pauseDeckImmediate, recordCueBookmark, roomState.currentSong]);
 
   // =========================================================================
   // HARDWARE WEB MIDI CONTROLLER BINDING (ACTIVE WHEN DJ STUDIO IS VISIBLE)
@@ -3965,51 +4043,55 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         : `${deckGainSnap.totalGainDb.toFixed(1)} dB`;
 
     return (
-      <div className={`rounded-2xl bg-neutral-900/90 border ${accentBorder} p-4 flex flex-col gap-3`}>
+      <div className={`rounded-xl bg-neutral-900/90 border ${accentBorder} p-2.5 flex flex-col gap-1.5 h-full`}>
         {/* Deck Header */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <div
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+              className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
                 isA ? 'bg-cyan-950/60 border-cyan-500/40' : 'bg-fuchsia-950/60 border-fuchsia-500/40'
               }`}
             >
-              <Disc3 className={`w-5 h-5 ${accentText} ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '3s' }} />
+              <Disc3 className={`w-4 h-4 ${accentText} ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '3s' }} />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className={`text-xs font-black uppercase tracking-wider ${accentText}`}>Deck {deck}</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`text-[11px] font-black uppercase tracking-wider shrink-0 ${accentText}`}>Deck {deck}</span>
                 {track && (
-                  <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${getSourceAccent(track.source)}`}>
+                  <span className={`px-1 py-0 rounded border text-[9px] font-bold shrink-0 ${getSourceAccent(track.source)}`}>
                     {getSourceLabel(track.source)}
                   </span>
                 )}
                 {isMutedByCrossfader && (
-                  <span className="px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-950/60 text-amber-300 text-[10px] font-bold">
-                    Crossfader on Deck {isA ? 'B' : 'A'}
+                  <span className="px-1 py-0 rounded border border-amber-500/50 bg-amber-950/60 text-amber-300 text-[9px] font-bold shrink-0">
+                    XF on {isA ? 'B' : 'A'}
                   </span>
                 )}
                 {cueBookmark?.deck === deck && cueBookmark?.trackId === track?.id && (
-                  <span className="text-[10px] font-mono text-amber-300 flex items-center gap-1">
-                    <Bookmark className="w-3 h-3" /> Cue {formatClock(cueSec)}
+                  <span className="text-[9px] font-mono text-amber-300 flex items-center gap-0.5 shrink-0">
+                    <Bookmark className="w-2.5 h-2.5" /> {formatClock(cueSec)}
                   </span>
                 )}
               </div>
-              <h3 className="text-sm font-bold text-white truncate">
-                {track ? track.title : 'Empty Deck — Load from Crate'}
-              </h3>
-              <p className="text-[11px] text-neutral-400 truncate">
-                {track ? track.artist : 'Local file, YouTube, Spotify, Amazon Music, Apple Music'}
-              </p>
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <h3 className="text-xs font-bold text-white truncate">
+                  {track ? track.title : 'Empty Deck — Load from Crate'}
+                </h3>
+                {track?.artist && (
+                  <span className="text-[10px] text-neutral-400 truncate hidden sm:inline">
+                    · {track.artist}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               disabled={!track}
               onClick={() => handleLaunchVdjForTrack(track, deck)}
-              className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0 ${
+              className={`px-2 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0 ${
                 isPlaying
                   ? 'bg-neutral-900 border-amber-500/40 text-amber-300 hover:bg-amber-950/40'
                   : 'bg-violet-600/20 hover:bg-violet-600/35 border-violet-500/40 text-violet-200'
@@ -4023,15 +4105,15 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <Film className={`w-3 h-3 ${isPlaying ? 'text-amber-300' : 'text-violet-300'}`} />
               <span>VDJ</span>
             </button>
-            <div className="text-right font-mono tabular-nums shrink-0">
-              <div className="text-sm font-bold text-white">{formatClock(curTime)}</div>
-              <div className="text-[10px] text-neutral-500">/ {formatClock(duration)}</div>
+            <div className="text-right font-mono tabular-nums shrink-0 leading-tight">
+              <span className="text-xs font-bold text-white">{formatClock(curTime)}</span>
+              <span className="text-[10px] text-neutral-500"> / {formatClock(duration)}</span>
             </div>
           </div>
         </div>
 
         {/* Media Viewport (YouTube Player, Official Platform Embed, or Local Waveform Deck) */}
-        <div className="relative rounded-xl overflow-hidden bg-neutral-950 border border-neutral-800 h-[180px] flex items-center justify-center">
+        <div className="relative rounded-lg overflow-hidden bg-neutral-950 border border-neutral-800 h-[88px] xl:h-[96px] 2xl:h-[112px] flex items-center justify-center shrink-0">
           {/* Always keep YT mount div in DOM so YT.Player stays alive across track switches */}
           <div
             ref={ytMountRef}
@@ -4169,8 +4251,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         )}
 
         {/* Scrub Bar + Transport Controls (for Local Files & YouTube) */}
-        <div className="space-y-2">
-          <div className="relative pt-1">
+        <div className="space-y-1">
+          <div className="relative pt-0.5">
             <input
               type="range"
               min={0}
@@ -4193,15 +4275,15 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 disabled={!canControlDeck}
                 onClick={() => toggleDeckPlayPause(deck)}
-                className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${accentBg}`}
+                className={`px-3 py-1 rounded-lg text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${accentBg}`}
               >
-                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                 <span>{isPlaying ? 'Pause' : 'Play'}</span>
               </button>
 
@@ -4221,7 +4303,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                     triggerDeckCue(deck);
                   }
                 }}
-                className="px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 active:bg-amber-500/45 border border-amber-500/40 text-amber-300 text-xs font-black tracking-wide transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 select-none tabular-nums"
+                className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:bg-amber-500/45 border border-amber-500/40 text-amber-300 text-[11px] font-black tracking-wide transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 select-none tabular-nums"
                 title={`Jump to Cue (${formatClock(cueSec)}) — when paused at cue, hold CUE to preview`}
               >
                 {cueSec > 0 ? `CUE ${formatClock(cueSec)}` : 'CUE'}
@@ -4231,29 +4313,29 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 type="button"
                 disabled={!canControlDeck}
                 onClick={() => setDeckCueHere(deck)}
-                className={`px-2.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 border ${
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 border ${
                   isCueJustSet
                     ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
                     : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200'
                 }`}
                 title="Set Cue Point at Current Position (works while paused or playing)"
               >
-                {isCueJustSet ? `Cue Set ${formatClock(cueSetFlash.sec)}` : 'Set Cue'}
+                {isCueJustSet ? `Set ${formatClock(cueSetFlash.sec)}` : 'Set Cue'}
               </button>
 
               <button
                 type="button"
                 disabled={!canControlDeck}
                 onClick={() => stopDeck(deck)}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer disabled:opacity-40"
+                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer disabled:opacity-40"
                 title="Stop & Reset Deck"
               >
-                <Square className="w-3.5 h-3.5" />
+                <Square className="w-3 h-3" />
               </button>
             </div>
 
             {/* Pitch / Tempo Slider (Local Audio) */}
-            <div className="flex items-center gap-2 text-[11px] font-mono text-neutral-400">
+            <div className="flex items-center gap-1.5 text-[10px] font-mono text-neutral-400">
               <span>Tempo</span>
               <input
                 type="range"
@@ -4263,13 +4345,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 value={pitch}
                 disabled={track?.source !== 'local_file'}
                 onChange={(e) => setPitch(Number(e.target.value))}
-                className="w-20 accent-neutral-400 disabled:opacity-35"
+                className="w-16 accent-neutral-400 disabled:opacity-35"
               />
               <button
                 type="button"
                 disabled={track?.source !== 'local_file'}
                 onClick={() => setPitch(1.0)}
-                className="text-[10px] text-neutral-300 hover:text-white cursor-pointer disabled:opacity-35 tabular-nums w-11 text-right"
+                className="text-[10px] text-neutral-300 hover:text-white cursor-pointer disabled:opacity-35 tabular-nums w-10 text-right"
                 title="Click to reset pitch to 0%"
               >
                 {((pitch - 1) * 100 >= 0 ? '+' : '') + ((pitch - 1) * 100).toFixed(1)}%
@@ -4279,10 +4361,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
 
         {/* 3-Band EQ Strip (Active on Local Files via Web Audio BiquadFilters) */}
-        <div className="pt-2 border-t border-neutral-800/80 grid grid-cols-3 gap-2">
+        <div className="pt-1 border-t border-neutral-800/80 grid grid-cols-3 gap-1.5">
           {(['high', 'mid', 'low'] as const).map((band) => (
-            <div key={band} className="bg-neutral-950/70 rounded-xl px-2.5 py-1.5 border border-neutral-800/80">
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase">
+            <div key={band} className="bg-neutral-950/70 rounded-lg px-2 py-1 border border-neutral-800/80">
+              <div className="flex items-center justify-between text-[9.5px] font-mono uppercase">
                 <span className="text-neutral-400">{band}</span>
                 <button
                   type="button"
@@ -4301,7 +4383,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 value={eq[band]}
                 disabled={track?.source !== 'local_file'}
                 onChange={(e) => setEq((prev) => ({ ...prev, [band]: Number(e.target.value) }))}
-                className={`w-full h-1 mt-1 disabled:opacity-35 ${isA ? 'accent-cyan-500' : 'accent-fuchsia-500'}`}
+                className={`w-full h-1 mt-0.5 disabled:opacity-35 ${isA ? 'accent-cyan-500' : 'accent-fuchsia-500'}`}
               />
             </div>
           ))}
@@ -4309,6 +4391,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
         {/* 5-Stem Real-Time Spectral STFT + Studio AI (HTDemucs v4) Isolator */}
         <DeckStemMixer
+          compact={true}
           deck={deck}
           stems={isA ? deckAStems : deckBStems}
           onChangeStems={isA ? setDeckAStems : setDeckBStems}
@@ -4329,46 +4412,29 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           onCloneToOppositeDeck={() => handleCloneDeckForStemRemix(deck)}
         />
 
-        {/* Per-Deck Universal Gain-Staging & Track Trim Strip */}
-        <div className="bg-neutral-950/80 rounded-xl px-2.5 py-2 border border-neutral-800/80 space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <SlidersHorizontal
-                className={`w-3 h-3 shrink-0 ${normPrefs.enabled ? 'text-emerald-400' : 'text-neutral-500'}`}
-              />
-              <span className="font-bold uppercase tracking-wider text-neutral-300 whitespace-nowrap">
-                Gain Stage
+        {/* Per-Deck Universal Gain-Staging & Track Trim Strip (Single Compact Row) */}
+        <div className="bg-neutral-950/80 rounded-lg px-2 py-1 border border-neutral-800/80 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <SlidersHorizontal
+              className={`w-3 h-3 shrink-0 ${normPrefs.enabled ? 'text-emerald-400' : 'text-neutral-500'}`}
+            />
+            <span className="font-bold uppercase tracking-wider text-neutral-400 whitespace-nowrap">Gain</span>
+            <span
+              className={`tabular-nums font-bold whitespace-nowrap ${
+                normPrefs.enabled ? 'text-emerald-300' : 'text-neutral-500'
+              }`}
+            >
+              {normPrefs.enabled && track ? formattedDeckGain : 'Bypass'}
+            </span>
+            {normPrefs.enabled && isLocalWebAudioTrack && deckTelemetry.rmsDbfs !== null && (
+              <span className="text-cyan-300 tabular-nums hidden 2xl:inline">
+                RMS {deckTelemetry.rmsDbfs.toFixed(1)}
               </span>
-              <span
-                className={`tabular-nums font-bold whitespace-nowrap ${
-                  normPrefs.enabled ? 'text-emerald-300' : 'text-neutral-500'
-                }`}
-              >
-                {normPrefs.enabled && track ? formattedDeckGain : 'Bypass'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-neutral-400 tabular-nums shrink-0">
-              {normPrefs.enabled && isLocalWebAudioTrack && deckTelemetry.rmsDbfs !== null ? (
-                <>
-                  <span className="text-cyan-300">RMS {deckTelemetry.rmsDbfs.toFixed(1)}</span>
-                  {deckTelemetry.limiterReductionDb < -0.5 && (
-                    <span className="text-amber-300">{deckTelemetry.limiterReductionDb.toFixed(1)} GR</span>
-                  )}
-                </>
-              ) : (
-                <span className="text-neutral-500">
-                  {normPrefs.enabled
-                    ? isLocalWebAudioTrack
-                      ? 'Auto-RMS Ready'
-                      : `${deckGainSnap.sourceLabel} Profile`
-                    : 'Unity'}
-                </span>
-              )}
-            </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-2 text-[10px] font-mono">
-            <span className="text-neutral-400 uppercase whitespace-nowrap">Track Trim</span>
+          <div className="flex items-center gap-1.5 flex-1 max-w-[210px] min-w-[130px]">
+            <span className="text-neutral-500 uppercase whitespace-nowrap">Trim</span>
             <input
               type="range"
               min={-6}
@@ -4384,8 +4450,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               aria-label={`Deck ${deck} per-track gain trim`}
               className="flex-1 h-1 accent-emerald-400 cursor-pointer disabled:opacity-35"
             />
-            <span className="text-neutral-200 tabular-nums w-12 text-right">
-              {deckTrackTrimDb > 0 ? `+${deckTrackTrimDb.toFixed(1)}` : deckTrackTrimDb.toFixed(1)} dB
+            <span className="text-neutral-200 tabular-nums w-11 text-right">
+              {deckTrackTrimDb > 0 ? `+${deckTrackTrimDb.toFixed(1)}` : deckTrackTrimDb.toFixed(1)}dB
             </span>
             <button
               type="button"
@@ -4395,7 +4461,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 const updated = saveTrackTrim(deckTrackNormKey, 0);
                 setTrackTrims(updated);
               }}
-              className="p-1 rounded bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white cursor-pointer disabled:opacity-30"
+              className="p-0.5 rounded bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white cursor-pointer disabled:opacity-30"
               title="Reset saved trim for this track to 0.0 dB"
             >
               <RotateCcw className="w-2.5 h-2.5" />
@@ -4407,7 +4473,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   };
 
   return (
-    <div className="w-full space-y-4">
+    <div className="w-full flex flex-col gap-1.5 lg:h-full lg:overflow-hidden">
       {/* Hidden native HTML5 Audio elements for Deck A & Deck B local file playback */}
       <audio
         ref={audioARef}
@@ -4478,41 +4544,36 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       />
 
       {/* TOP STUDIO CONTROL BAR */}
-      <div className="rounded-2xl bg-neutral-900/90 border border-neutral-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2">
-            <Disc3 className="w-5 h-5 text-cyan-400" />
-            <div>
-              <h2 className="text-sm font-black text-white tracking-tight">Double-Deck DJ Booth</h2>
-              <p className="text-[11px] text-neutral-400">
-                Local Library + YouTube / Spotify / Amazon / Apple + Hardware MIDI
-              </p>
-            </div>
+      <div className="shrink-0 rounded-xl bg-neutral-900/90 border border-neutral-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <Disc3 className="w-4 h-4 text-cyan-400 shrink-0" />
+            <h2 className="text-xs font-black text-white tracking-tight whitespace-nowrap">Double-Deck DJ Booth</h2>
           </div>
 
           {cueBookmark && (
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-[11px]">
-              <Bookmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="text-neutral-400">Saved Cue:</span>
-              <span className="text-white font-semibold max-w-[180px] truncate">{cueBookmark.title}</span>
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[10px]">
+              <Bookmark className="w-3 h-3 text-amber-400 shrink-0" />
+              <span className="text-neutral-400">Cue:</span>
+              <span className="text-white font-semibold max-w-[170px] truncate">{cueBookmark.title}</span>
               <span className="font-mono text-amber-300 tabular-nums">{formatClock(cueBookmark.positionSec)}</span>
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* VDJ Official Music Video Preview Toggle Button */}
           <button
             type="button"
             onClick={handleToggleTopVdjButton}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
               vdjOpen
                 ? 'bg-violet-600 text-white border-violet-400 shadow-sm shadow-violet-500/30'
                 : 'bg-violet-950/50 border-violet-500/40 text-violet-200 hover:bg-violet-900/60'
             }`}
             title="Open VDJ Official Music Video Preview Screen (Official Releases Only)"
           >
-            <Film className="w-3.5 h-3.5" />
+            <Film className="w-3 h-3" />
             <span>{vdjOpen ? 'VDJ Active' : 'VDJ Video'}</span>
           </button>
 
@@ -4520,15 +4581,15 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           <button
             type="button"
             onClick={() => setIsMidiModalOpen(true)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
               midiDevices.length > 0
                 ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950'
                 : 'bg-neutral-950 border-neutral-700 text-neutral-200 hover:border-cyan-500/50'
             }`}
           >
-            <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+            <Sliders className="w-3 h-3 text-cyan-400" />
             <span>
-              {midiDevices.length > 0 ? `MIDI: ${midiDevices[0].name.slice(0, 18)}` : 'Connect MIDI Controller'}
+              {midiDevices.length > 0 ? `MIDI: ${midiDevices[0].name.slice(0, 16)}` : 'MIDI'}
             </span>
           </button>
 
@@ -4540,44 +4601,42 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               setMicTalkover(next);
               onSetMicTalkover(next);
             }}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
               micTalkover
                 ? 'bg-amber-500 text-neutral-950 border-amber-400'
                 : 'bg-neutral-950 border-neutral-700 text-neutral-200 hover:text-white'
             }`}
           >
-            <Mic className="w-3.5 h-3.5" />
-            <span>{micTalkover ? 'Talkover -80%' : 'Mic Talkover'}</span>
+            <Mic className="w-3 h-3" />
+            <span>{micTalkover ? 'Talkover -80%' : 'Talkover'}</span>
           </button>
 
           {/* Booth Setup, Licensing & Hardware Guide Toggle */}
           <button
             type="button"
             onClick={() => setShowBoothGuide((v) => !v)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
               showBoothGuide
                 ? 'bg-amber-950/60 border-amber-500/50 text-amber-200'
                 : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white'
             }`}
             title="Licensing, streaming DRM, hardware MIDI, and pre-show soundcheck guide"
           >
-            <Info className="w-3.5 h-3.5 text-amber-400" />
-            <span>Booth Guide</span>
+            <Info className="w-3 h-3 text-amber-400" />
+            <span>Guide</span>
           </button>
 
-          {/* Fade Back to Karaoke Stage */}
-          {roomState.currentSong && (
-            <button
-              type="button"
-              disabled={isAutoFading}
-              onClick={handleFadeBackToKaraoke}
-              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-              title="Fade out DJ deck, save exact cue timestamp, and smoothly fade Karaoke stage back in"
-            >
-              <Tv2 className="w-3.5 h-3.5" />
-              <span>Fade Back to Karaoke</span>
-            </button>
-          )}
+          {/* Fade Out Dual-Deck & Jump to Karaoke Stage (always available to bookmark spot and switch) */}
+          <button
+            type="button"
+            disabled={isAutoFading}
+            onClick={handleFadeBackToKaraoke}
+            className="px-3 py-1 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            title="Fade out DJ deck, save exact cue timestamp, and switch cleanly to Karaoke"
+          >
+            <Tv2 className="w-3 h-3" />
+            <span>{roomState.currentSong ? 'Fade to Karaoke' : 'Jump to Karaoke'}</span>
+          </button>
         </div>
       </div>
 
@@ -4620,9 +4679,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
       )}
 
-      {/* COLLAPSIBLE HOST BOOTH LICENSING, DRM & HARDWARE COMPATIBILITY NOTICE */}
+      {/* COLLAPSIBLE HOST BOOTH LICENSING, DRM & HARDWARE COMPATIBILITY NOTICE (Docked Overlay so decks stay viewport-locked) */}
       {showBoothGuide && (
-        <div className="rounded-2xl bg-neutral-900/95 border border-amber-500/35 p-4 space-y-3">
+        <div className="fixed inset-x-4 bottom-4 z-40 max-w-5xl mx-auto rounded-2xl bg-neutral-950/95 backdrop-blur-md border border-amber-500/45 p-4 space-y-3 shadow-2xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
@@ -4680,9 +4739,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
       )}
 
-      {/* VDJ OFFICIAL RELEASE MUSIC VIDEO PREVIEW SCREEN */}
+      {/* VDJ OFFICIAL RELEASE MUSIC VIDEO PREVIEW SCREEN (Docked Floating Drawer — preserves 100vh VirtualDJ deck fit) */}
       {vdjOpen && (
-        <div className="rounded-2xl bg-neutral-900/95 border border-violet-500/40 p-4 space-y-3">
+        <div
+          className={`fixed bottom-3 right-3 z-40 rounded-2xl bg-neutral-950/95 backdrop-blur-md border border-violet-500/50 p-3.5 space-y-2.5 shadow-2xl max-h-[82vh] overflow-y-auto ${
+            vdjExpanded ? 'w-[min(96vw,1060px)]' : 'w-[min(94vw,760px)]'
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2.5 min-w-0">
               <div className="flex items-center gap-1.5 text-violet-300 font-black text-xs uppercase tracking-wider">
@@ -5059,31 +5122,31 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       )}
 
       {/* MAIN DUAL-DECK + CENTER 2-CHANNEL MIXER WORKSPACE */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+      <div className="shrink-0 grid grid-cols-1 xl:grid-cols-12 gap-2 items-stretch">
         {/* DECK A */}
         <div className="xl:col-span-5">{renderDeckPanel('A')}</div>
 
         {/* CENTER 2-CHANNEL DJ MIXER */}
-        <div className="xl:col-span-2 rounded-2xl bg-neutral-900/90 border border-neutral-800 p-4 flex flex-col justify-between gap-4">
+        <div className="xl:col-span-2 rounded-xl bg-neutral-900/90 border border-neutral-800 p-2.5 flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-black uppercase tracking-wider text-neutral-300">2-Ch Mixer</span>
+            <span className="text-[11px] font-black uppercase tracking-wider text-neutral-300">2-Ch Mixer</span>
             <button
               type="button"
               onClick={() => setIsMasterMuted((m) => !m)}
-              className={`p-1.5 rounded-lg border cursor-pointer transition ${
+              className={`p-1 rounded-lg border cursor-pointer transition ${
                 isMasterMuted
                   ? 'bg-rose-950/70 border-rose-500/50 text-rose-300'
                   : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white'
               }`}
               title={isMasterMuted ? 'Unmute Master' : 'Mute Master'}
             >
-              {isMasterMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              {isMasterMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
             </button>
           </div>
 
           {/* Master Volume */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] font-mono">
+          <div className="space-y-0.5">
+            <div className="flex items-center justify-between text-[10px] font-mono">
               <span className="text-neutral-400">MASTER</span>
               <span className="text-white font-bold tabular-nums">{Math.round(masterVolume * 100)}%</span>
             </div>
@@ -5094,16 +5157,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               step={0.01}
               value={masterVolume}
               onChange={(e) => setMasterVolume(Number(e.target.value))}
-              className="w-full accent-emerald-500"
+              className="w-full h-1.5 accent-emerald-500"
             />
           </div>
 
-          {/* Universal Room Gain-Staging Bus (Synced Across Karaoke, DJ, Ambient & Stage) */}
-          <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[10px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1 whitespace-nowrap">
+          {/* Universal Room Gain-Staging Bus (Synced Across Karaoke, DJ & Stage) */}
+          <div className="p-1.5 rounded-lg bg-neutral-950 border border-neutral-800 space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9.5px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1 whitespace-nowrap">
                 <SlidersHorizontal
-                  className={`w-3 h-3 ${normPrefs.enabled ? 'text-emerald-400' : 'text-neutral-500'}`}
+                  className={`w-2.5 h-2.5 ${normPrefs.enabled ? 'text-emerald-400' : 'text-neutral-500'}`}
                 />
                 <span>Room Gain</span>
               </span>
@@ -5113,7 +5176,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   const next = updateNormalizationPrefs({ enabled: !normPrefs.enabled });
                   setNormPrefs(next);
                 }}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                className={`px-1.5 py-0 rounded text-[9px] font-mono font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
                   normPrefs.enabled
                     ? 'bg-emerald-600 text-white'
                     : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
@@ -5137,7 +5200,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                       const next = updateNormalizationPrefs({ targetPreset: presetKey });
                       setNormPrefs(next);
                     }}
-                    className={`py-1 rounded-lg text-[10px] font-mono font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                    className={`py-0.5 rounded text-[9px] font-mono font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap ${
                       active
                         ? 'bg-emerald-600 text-white'
                         : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
@@ -5150,25 +5213,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               })}
             </div>
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[10px] font-mono">
-                <span className="text-neutral-400">TRIM</span>
-                <button
-                  type="button"
-                  disabled={!normPrefs.enabled || normPrefs.roomTrimDb === 0}
-                  onClick={() => {
-                    const next = updateNormalizationPrefs({ roomTrimDb: 0 });
-                    setNormPrefs(next);
-                  }}
-                  className="text-neutral-200 hover:text-white tabular-nums cursor-pointer disabled:opacity-60"
-                  title="Click to reset Universal Room Trim to 0.0 dB"
-                >
-                  {normPrefs.roomTrimDb > 0
-                    ? `+${normPrefs.roomTrimDb.toFixed(1)}`
-                    : normPrefs.roomTrimDb.toFixed(1)}{' '}
-                  dB
-                </button>
-              </div>
+            <div className="flex items-center gap-1 text-[9px] font-mono">
+              <span className="text-neutral-500">TRIM</span>
               <input
                 type="range"
                 min={-6}
@@ -5181,8 +5227,22 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   setNormPrefs(next);
                 }}
                 aria-label="Universal room trim decibels"
-                className="w-full h-1 accent-emerald-400 cursor-pointer disabled:opacity-35"
+                className="flex-1 h-1 accent-emerald-400 cursor-pointer disabled:opacity-35"
               />
+              <button
+                type="button"
+                disabled={!normPrefs.enabled || normPrefs.roomTrimDb === 0}
+                onClick={() => {
+                  const next = updateNormalizationPrefs({ roomTrimDb: 0 });
+                  setNormPrefs(next);
+                }}
+                className="text-neutral-200 hover:text-white tabular-nums cursor-pointer disabled:opacity-60 w-8 text-right"
+                title="Click to reset Universal Room Trim to 0.0 dB"
+              >
+                {normPrefs.roomTrimDb > 0
+                  ? `+${normPrefs.roomTrimDb.toFixed(1)}`
+                  : normPrefs.roomTrimDb.toFixed(1)}
+              </button>
             </div>
 
             <button
@@ -5192,22 +5252,25 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 const next = updateNormalizationPrefs({ limiterEnabled: !normPrefs.limiterEnabled });
                 setNormPrefs(next);
               }}
-              className={`w-full py-1 px-2 rounded-lg border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-40 whitespace-nowrap ${
+              className={`w-full py-0.5 px-1.5 rounded border text-[9.5px] font-bold flex items-center justify-center gap-1 cursor-pointer transition disabled:opacity-40 whitespace-nowrap ${
                 normPrefs.limiterEnabled
                   ? 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
                   : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
               }`}
-              title="Web Audio -2 dB brickwall peak limiter across Deck A, Deck B, Karaoke Vault & Ambient Filler"
+              title="Web Audio -2 dB brickwall peak limiter across Deck A, Deck B & Karaoke Vault"
             >
-              <ShieldCheck className="w-3 h-3 shrink-0" />
-              <span>Limiter: {normPrefs.limiterEnabled ? '-2 dB ON' : 'OFF'}</span>
+              <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+              <span>Limiter: {normPrefs.limiterEnabled ? '-2 dB' : 'OFF'}</span>
             </button>
           </div>
 
           {/* Channel A & B Faders */}
-          <div className="grid grid-cols-2 gap-3 py-1">
-            <div className="p-2.5 rounded-xl bg-neutral-950 border border-cyan-500/30 flex flex-col items-center gap-2">
-              <span className="text-[10px] font-black text-cyan-400 uppercase">CH A</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="p-1.5 rounded-lg bg-neutral-950 border border-cyan-500/30 flex flex-col items-center gap-1">
+              <div className="w-full flex items-center justify-between text-[9px] font-mono">
+                <span className="font-black text-cyan-400">CH A</span>
+                <span className="text-cyan-300 tabular-nums">{Math.round(deckAVolume * 100)}%</span>
+              </div>
               <input
                 type="range"
                 min={0}
@@ -5215,16 +5278,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 step={0.01}
                 value={deckAVolume}
                 onChange={(e) => setDeckAVolume(Number(e.target.value))}
-                className="w-full accent-cyan-500"
+                className="w-full h-1 accent-cyan-500"
                 aria-label="Deck A Channel Volume"
               />
-              <span className="text-[11px] font-mono text-cyan-300 tabular-nums">
-                {Math.round(deckAVolume * 100)}%
-              </span>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-neutral-950 border border-fuchsia-500/30 flex flex-col items-center gap-2">
-              <span className="text-[10px] font-black text-fuchsia-400 uppercase">CH B</span>
+            <div className="p-1.5 rounded-lg bg-neutral-950 border border-fuchsia-500/30 flex flex-col items-center gap-1">
+              <div className="w-full flex items-center justify-between text-[9px] font-mono">
+                <span className="font-black text-fuchsia-400">CH B</span>
+                <span className="text-fuchsia-300 tabular-nums">{Math.round(deckBVolume * 100)}%</span>
+              </div>
               <input
                 type="range"
                 min={0}
@@ -5232,21 +5295,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 step={0.01}
                 value={deckBVolume}
                 onChange={(e) => setDeckBVolume(Number(e.target.value))}
-                className="w-full accent-fuchsia-500"
+                className="w-full h-1 accent-fuchsia-500"
                 aria-label="Deck B Channel Volume"
               />
-              <span className="text-[11px] font-mono text-fuchsia-300 tabular-nums">
-                {Math.round(deckBVolume * 100)}%
-              </span>
             </div>
           </div>
 
           {/* Crossfader + Auto-Fade Buttons */}
-          <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5">
-            <div className="flex items-center justify-between text-[10px] font-black uppercase">
-              <span className="text-cyan-400">Deck A</span>
+          <div className="p-2 rounded-lg bg-neutral-950 border border-neutral-800 space-y-1.5">
+            <div className="flex items-center justify-between text-[9px] font-black uppercase">
+              <span className="text-cyan-400">A</span>
               <span className="text-neutral-400">Crossfader</span>
-              <span className="text-fuchsia-400">Deck B</span>
+              <span className="text-fuchsia-400">B</span>
             </div>
             <input
               type="range"
@@ -5255,45 +5315,45 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               step={0.01}
               value={crossfader}
               onChange={(e) => setCrossfader(Number(e.target.value))}
-              className="w-full accent-white"
+              className="w-full h-1.5 accent-white"
               aria-label="DJ Crossfader"
             />
             <div className="grid grid-cols-3 gap-1">
               <button
                 type="button"
                 onClick={() => runAutoCrossfade(0)}
-                className="py-1 rounded-lg bg-cyan-950/70 hover:bg-cyan-900/80 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold cursor-pointer"
+                className="py-0.5 rounded bg-cyan-950/70 hover:bg-cyan-900/80 border border-cyan-500/40 text-cyan-300 text-[9.5px] font-bold cursor-pointer"
               >
                 Fade A
               </button>
               <button
                 type="button"
                 onClick={() => setCrossfader(0.5)}
-                className="py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[10px] font-bold cursor-pointer"
+                className="py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[9.5px] font-bold cursor-pointer"
               >
                 50/50
               </button>
               <button
                 type="button"
                 onClick={() => runAutoCrossfade(1)}
-                className="py-1 rounded-lg bg-fuchsia-950/70 hover:bg-fuchsia-900/80 border border-fuchsia-500/40 text-fuchsia-300 text-[10px] font-bold cursor-pointer"
+                className="py-0.5 rounded bg-fuchsia-950/70 hover:bg-fuchsia-900/80 border border-fuchsia-500/40 text-fuchsia-300 text-[9.5px] font-bold cursor-pointer"
               >
                 Fade B
               </button>
             </div>
           </div>
 
-          {/* Emergency Fade Duration & Continuous Auto-DJ */}
-          <div className="space-y-2 pt-1 border-t border-neutral-800/80">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-neutral-400 font-semibold">Fade Time</span>
-              <div className="flex items-center gap-1">
+          {/* Emergency Fade Duration, Continuous Auto-DJ & Stem Mashup */}
+          <div className="space-y-1 pt-1 border-t border-neutral-800/80">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-neutral-400 font-semibold">Fade</span>
+              <div className="flex items-center gap-0.5">
                 {[2000, 3500, 5000].map((ms) => (
                   <button
                     key={ms}
                     type="button"
                     onClick={() => onChangeFadeDurationMs(ms)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer ${
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold cursor-pointer ${
                       fadeDurationMs === ms
                         ? 'bg-cyan-600 text-white'
                         : 'bg-neutral-950 text-neutral-400 hover:text-white border border-neutral-800'
@@ -5308,22 +5368,22 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <button
               type="button"
               onClick={() => setAutoAdvanceQueue((v) => !v)}
-              className={`w-full py-1.5 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+              className={`w-full py-1 px-2 rounded-lg border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition ${
                 autoAdvanceQueue
                   ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
                   : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
               }`}
             >
-              <Repeat className="w-3.5 h-3.5" />
+              <Repeat className="w-3 h-3" />
               <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
             </button>
 
             {/* Cross-Deck Live Stem Mashup Controls */}
-            <div className="pt-2 border-t border-neutral-800/80 space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+            <div className="pt-1 border-t border-neutral-800/80 space-y-1">
+              <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-neutral-400">
                 <span className="flex items-center gap-1">
-                  <Layers className="w-3 h-3 text-cyan-400" />
-                  Stem Mashup
+                  <Layers className="w-2.5 h-2.5 text-cyan-400" />
+                  Mashup
                 </span>
                 {(!isFullMixUnity(deckAStems) || !isFullMixUnity(deckBStems)) && (
                   <button
@@ -5332,9 +5392,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                       setDeckAStems(createDefaultDeckStems());
                       setDeckBStems(createDefaultDeckStems());
                     }}
-                    className="text-[10px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
+                    className="text-[9px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
                   >
-                    Reset Both
+                    Reset
                   </button>
                 )}
               </div>
@@ -5346,10 +5406,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                     setDeckBStems(applyStemPreset('drums_bass'));
                     setCrossfader(0.5);
                   }}
-                  className="py-1.5 px-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-cyan-500/40 text-[10px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                  className="py-1 px-1 rounded bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-cyan-500/40 text-[9.5px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
                   title="Isolate Vocals on Deck A + Drums & Bass on Deck B and center crossfader"
                 >
-                  A Vox × B Beat
+                  A Vox×B
                 </button>
                 <button
                   type="button"
@@ -5358,10 +5418,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                     setDeckAStems(applyStemPreset('drums_bass'));
                     setCrossfader(0.5);
                   }}
-                  className="py-1.5 px-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-fuchsia-500/40 text-[10px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                  className="py-1 px-1 rounded bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-fuchsia-500/40 text-[9.5px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
                   title="Isolate Vocals on Deck B + Drums & Bass on Deck A and center crossfader"
                 >
-                  B Vox × A Beat
+                  B Vox×A
                 </button>
               </div>
             </div>
@@ -5372,66 +5432,66 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         <div className="xl:col-span-5">{renderDeckPanel('B')}</div>
       </div>
 
-      {/* DJ CRATE: LOCAL LIBRARY, MULTI-PLATFORM URL IMPORTER & YOUTUBE MUSIC SEARCH */}
-      <div className="rounded-2xl bg-neutral-900/90 border border-neutral-800 p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-neutral-950 border border-neutral-800 overflow-x-auto max-w-full">
+      {/* DJ CRATE: VIRTUALDJ-STYLE FLEX-FILL BOTTOM BROWSER (Scrolls Internally, Zero Outer Page Scroll) */}
+      <div className="flex-1 min-h-[180px] flex flex-col overflow-hidden rounded-xl bg-neutral-900/90 border border-neutral-800 p-2.5 gap-1.5">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={() => setCrateTab('queue')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 crateTab === 'queue' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <ListMusic className="w-3.5 h-3.5" />
-              <span>DJ Playlist Crate ({playlist.length.toLocaleString()})</span>
+              <span>DJ Crate ({playlist.length.toLocaleString()})</span>
             </button>
             <button
               type="button"
               onClick={() => setCrateTab('stems_vault')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 crateTab === 'stems_vault' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>Saved Stems Vault ({stemCatalogEntries.length})</span>
+              <span>Saved Stems ({stemCatalogEntries.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setCrateTab('url_import')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 crateTab === 'url_import' ? 'bg-fuchsia-600 text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span>Import URL / Playlist</span>
+              <span>Import URL</span>
             </button>
             <button
               type="button"
               onClick={() => setCrateTab('search')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 crateTab === 'search' ? 'bg-rose-600 text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <Search className="w-3.5 h-3.5" />
-              <span>YouTube Music Search</span>
+              <span>YouTube Search</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3 h-3" />
               <span>Add Local Files</span>
             </button>
             <button
               type="button"
               disabled={isRestoringFolder}
               onClick={handleMountPersistentFolder}
-              className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               title={
                 isPersistentFolderSupported()
                   ? 'Mount a local music folder with persistent 1-click reconnect across page refreshes (Chrome/Edge)'
@@ -5439,11 +5499,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               }
             >
               {isRestoringFolder ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+                <Loader2 className="w-3 h-3 animate-spin text-cyan-400" />
               ) : (
-                <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
+                <FolderOpen className="w-3 h-3 text-cyan-400" />
               )}
-              <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 16)}` : 'Mount Music Folder'}</span>
+              <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 14)}` : 'Mount Folder'}</span>
             </button>
           </div>
         </div>
@@ -5531,21 +5591,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
         {/* TAB 1: URL / PLAYLIST IMPORTER */}
         {crateTab === 'url_import' && (
-          <form onSubmit={handleImportStreamingUrl} className="space-y-3">
+          <form onSubmit={handleImportStreamingUrl} className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="url"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 placeholder="Paste YouTube, YouTube Music, Spotify, Amazon Music, Apple Music, or SoundCloud single/playlist URL..."
-                className="flex-1 px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-700 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-neutral-950 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
               />
               <button
                 type="submit"
                 disabled={isImportingUrl || !urlInput.trim()}
-                className="px-5 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-4 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {isImportingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                {isImportingUrl ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
                 <span>Load into DJ Crate</span>
               </button>
             </div>
@@ -5558,68 +5618,68 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
         {/* TAB 2: YOUTUBE MUSIC SEARCH */}
         {crateTab === 'search' && (
-          <div className="space-y-3">
-            <form onSubmit={handleMusicSearch} className="flex flex-col sm:flex-row gap-2">
+          <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+            <form onSubmit={handleMusicSearch} className="shrink-0 flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search any song, artist, remix, or dance floor hit on YouTube Music..."
-                className="flex-1 px-3.5 py-2.5 rounded-xl bg-neutral-950 border border-neutral-700 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-rose-500"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-neutral-950 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-rose-500"
               />
               <button
                 type="submit"
                 disabled={isSearching || !searchQuery.trim()}
-                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {isSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
                 <span>Search</span>
               </button>
             </form>
 
             {searchResults.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+              <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-1.5 overflow-y-auto pr-1 content-start">
                 {searchResults.map((item) => (
                   <div
                     key={item.id}
-                    className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2"
+                    className="p-2 rounded-lg bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       {item.thumbnailUrl ? (
                         <img
                           src={item.thumbnailUrl}
                           alt={item.title}
-                          className="w-10 h-10 rounded-lg object-cover shrink-0"
+                          className="w-8 h-8 rounded object-cover shrink-0"
                         />
                       ) : (
-                        <div className="w-10 h-10 rounded-lg bg-neutral-900 flex items-center justify-center shrink-0">
-                          <Music className="w-4 h-4 text-neutral-500" />
+                        <div className="w-8 h-8 rounded bg-neutral-900 flex items-center justify-center shrink-0">
+                          <Music className="w-3.5 h-3.5 text-neutral-500" />
                         </div>
                       )}
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">{item.title}</div>
-                        <div className="text-[11px] text-neutral-400 truncate">{item.artist}</div>
+                        <div className="text-[10px] text-neutral-400 truncate">{item.artist}</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleAddSearchResultToCrate(item, 'A')}
-                        className="px-2 py-1 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold cursor-pointer"
+                        className="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold cursor-pointer"
                       >
                         Deck A
                       </button>
                       <button
                         type="button"
                         onClick={() => handleAddSearchResultToCrate(item, 'B')}
-                        className="px-2 py-1 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/40 border border-fuchsia-500/40 text-fuchsia-300 text-[10px] font-bold cursor-pointer"
+                        className="px-2 py-1 rounded bg-fuchsia-600/20 hover:bg-fuchsia-600/40 border border-fuchsia-500/40 text-fuchsia-300 text-[10px] font-bold cursor-pointer"
                       >
                         Deck B
                       </button>
                       <button
                         type="button"
                         onClick={() => handleAddSearchResultToCrate(item)}
-                        className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[10px] font-bold cursor-pointer"
+                        className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[10px] font-bold cursor-pointer"
                       >
                         + Crate
                       </button>
@@ -5633,39 +5693,41 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
         {/* TAB: SAVED STEMS VAULT (Searchable On-Device Catalog Linked to Original Tracks) */}
         {crateTab === 'stems_vault' && (
-          <StemVaultPanel
-            entries={stemCatalogEntries}
-            loadingEntryKey={loadingVaultKey}
-            autoSaveAiSplits={autoSaveAiSplits}
-            onToggleAutoSave={setAutoSaveAiSplits}
-            onLoadStemPackToDeck={handleLoadStemPackToDeck}
-            onUpdateEntryMetadata={handleUpdateStemVaultMetadata}
-            onDeleteEntry={handleDeleteStemVaultEntry}
-            deckAActiveCacheKey={deckATrack ? buildTrackStemKey(deckATrack) : null}
-            deckBActiveCacheKey={deckBTrack ? buildTrackStemKey(deckBTrack) : null}
-          />
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+            <StemVaultPanel
+              entries={stemCatalogEntries}
+              loadingEntryKey={loadingVaultKey}
+              autoSaveAiSplits={autoSaveAiSplits}
+              onToggleAutoSave={setAutoSaveAiSplits}
+              onLoadStemPackToDeck={handleLoadStemPackToDeck}
+              onUpdateEntryMetadata={handleUpdateStemVaultMetadata}
+              onDeleteEntry={handleDeleteStemVaultEntry}
+              deckAActiveCacheKey={deckATrack ? buildTrackStemKey(deckATrack) : null}
+              deckBActiveCacheKey={deckBTrack ? buildTrackStemKey(deckBTrack) : null}
+            />
+          </div>
         )}
 
         {/* TAB 3: DJ PLAYLIST QUEUE / CRATE LIST (Paginated & Instant-Searchable for 50,000+ Tracks) */}
         {crateTab === 'queue' && (
-          <div className="space-y-3">
+          <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
             {/* Search & Filter Toolbar */}
             {playlist.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative flex-1 min-w-[220px]">
-                  <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={crateSearchQuery}
                     onChange={(e) => setCrateSearchQuery(e.target.value)}
                     placeholder={`Search ${playlist.length.toLocaleString()} crate tracks by title, artist, filename, or folder...`}
-                    className="w-full pl-8 pr-8 py-2 rounded-xl bg-neutral-950 border border-neutral-800 focus:border-cyan-500 text-xs text-white placeholder-neutral-500 focus:outline-none"
+                    className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 focus:border-cyan-500 text-xs text-white placeholder-neutral-500 focus:outline-none"
                   />
                   {crateSearchQuery && (
                     <button
                       type="button"
                       onClick={() => setCrateSearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
                       title="Clear search"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -5673,11 +5735,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[11px]">
+                <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[10px]">
                   <button
                     type="button"
                     onClick={() => setCrateSourceFilter('all')}
-                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap ${
+                    className={`px-2 py-0.5 rounded font-bold cursor-pointer transition whitespace-nowrap ${
                       crateSourceFilter === 'all' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
@@ -5686,7 +5748,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setCrateSourceFilter('local')}
-                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap ${
+                    className={`px-2 py-0.5 rounded font-bold cursor-pointer transition whitespace-nowrap ${
                       crateSourceFilter === 'local' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
@@ -5695,7 +5757,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setCrateSourceFilter('streaming')}
-                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap ${
+                    className={`px-2 py-0.5 rounded font-bold cursor-pointer transition whitespace-nowrap ${
                       crateSourceFilter === 'streaming' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
                     }`}
                   >
@@ -5705,13 +5767,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               </div>
             )}
 
-            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
               {playlist.length === 0 ? (
-                <div className="py-8 text-center text-xs text-neutral-500">
+                <div className="py-6 text-center text-xs text-neutral-500">
                   Your DJ crate is empty. Add local audio files, paste a Spotify / Amazon / YouTube playlist URL, or search YouTube Music.
                 </div>
               ) : paginatedCrateTracks.length === 0 ? (
-                <div className="py-8 text-center text-xs text-neutral-500">
+                <div className="py-6 text-center text-xs text-neutral-500">
                   No tracks matched &ldquo;{crateSearchQuery}&rdquo;. Try another artist, title, or folder name.
                 </div>
               ) : (
@@ -5725,7 +5787,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   return (
                     <div
                       key={track.id}
-                      className={`p-2.5 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition ${
+                      className={`px-2.5 py-1.5 rounded-lg border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition ${
                         isBookmarked
                           ? 'bg-amber-950/20 border-amber-500/40'
                           : 'bg-neutral-950/80 border-neutral-800 hover:border-neutral-700'

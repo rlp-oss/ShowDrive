@@ -594,6 +594,53 @@ export default function App() {
   const [isWishlistModalOpen, setIsWishlistModalOpen] = useState(false);
   const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
 
+  // Karaoke -> Dual-Deck Auto-Jump Checkbox State (persisted) & Live Dual-Deck Cue Mirror
+  const [autoJumpToDualDeck, setAutoJumpToDualDeck] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('showdrive_auto_jump_dual_deck') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [djCueBookmark, setDjCueBookmark] = useState<{
+    title: string;
+    artist: string;
+    positionSec: number;
+    deck: 'A' | 'B';
+  } | null>(() => {
+    try {
+      const raw = localStorage.getItem('crowdpilot_dj_dual_deck_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed?.cueBookmark || null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    const onCueUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (detail && typeof detail.title === 'string') {
+        setDjCueBookmark({
+          title: detail.title,
+          artist: detail.artist || '',
+          positionSec: Number(detail.positionSec) || 0,
+          deck: detail.deck === 'B' ? 'B' : 'A',
+        });
+      }
+    };
+    window.addEventListener('crowdpilot:dj-cue-updated', onCueUpdated);
+    return () => window.removeEventListener('crowdpilot:dj-cue-updated', onCueUpdated);
+  }, []);
+
+  const handleToggleAutoJumpToDualDeck = (next: boolean) => {
+    setAutoJumpToDualDeck(next);
+    try {
+      localStorage.setItem('showdrive_auto_jump_dual_deck', String(next));
+    } catch {}
+  };
+
   // Host trivia answer tracking
   const [hostAnswerIndex, setHostAnswerIndex] = useState<number | undefined>(undefined);
   const [lastQuestionId, setLastQuestionId] = useState<string | null>(null);
@@ -1701,18 +1748,21 @@ export default function App() {
 
     if (presetId === 'karaoke') {
       handleSetMode('karaoke');
+      handleSetMasterStreamMode('venue');
       setHostConsoleTab('karaoke');
     } else if (presetId === 'karaoke_gameshow') {
       handleSetMode('mixed');
+      handleSetMasterStreamMode('venue');
       setHostConsoleTab('karaoke');
     } else if (presetId === 'dj') {
       handleSetMode('mixed');
-      setHostConsoleTab('dj_mixer');
+      handleSetMasterStreamMode('dj');
     } else if (presetId === 'dj_gameshow') {
       handleSetMode('trivia');
-      setHostConsoleTab('dj_mixer');
+      handleSetMasterStreamMode('dj');
     } else if (presetId === 'gameshow') {
       handleSetMode('trivia');
+      handleSetMasterStreamMode('games');
       setHostConsoleTab('trivia');
     }
   };
@@ -1980,15 +2030,19 @@ export default function App() {
       type: 'UPDATE_LIVE_STREAM_STUDIO',
       payload: { masterMode: 'dj' },
     });
-    // 3. Smoothly fade in DJ playlist from its last saved cue position
+    // 3. Smoothly fade in Dual-Deck assigned playlist from its last saved cue position with Auto-Play ON
     window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('crowdpilot:dj-emergency-fade-in', { detail: { durationMs } }));
+      window.dispatchEvent(
+        new CustomEvent('crowdpilot:dj-emergency-fade-in', {
+          detail: { durationMs, ensureAutoPlay: true },
+        })
+      );
     }, 60);
   };
 
   const handleSetMasterStreamMode = (mode: LiveStreamMasterMode) => {
-    // If switching to DJ Mode while a karaoke song is actively playing and Auto-Fade is enabled,
-    // smoothly fade out Karaoke and fade in the DJ playlist from its last saved cue position!
+    // Switching to DJ Mode while a karaoke song is actively playing and Auto-Fade is enabled:
+    // smoothly fade out Karaoke and fade in Dual-Deck playlist from its last saved cue position!
     if (
       mode === 'dj' &&
       masterStreamMode !== 'dj' &&
@@ -1997,6 +2051,15 @@ export default function App() {
     ) {
       triggerEmergencyFadeToDj(djFadeDurationMs);
       return;
+    }
+
+    // Switching FROM DJ Dual-Deck to Live Karaoke: fade out Dual-Deck & bookmark exact playback timestamp
+    if (mode === 'venue' && masterStreamMode === 'dj') {
+      window.dispatchEvent(
+        new CustomEvent('crowdpilot:dj-fade-out-for-karaoke', {
+          detail: { durationMs: djFadeDurationMs || 2500 },
+        })
+      );
     }
 
     setMasterStreamMode(mode);
@@ -2244,14 +2307,14 @@ export default function App() {
       />
 
       {/* Main Multi-Console Body */}
-      <main className={`flex-1 w-full py-4 transition-all duration-200 ${
+      <main className={`flex-1 w-full transition-all duration-200 ${
         currentView === 'host'
-          ? 'max-w-[1920px] mx-auto px-3 sm:px-5 lg:px-6'
-          : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'
+          ? 'max-w-[1920px] mx-auto px-2 sm:px-3 py-1.5 flex flex-col min-h-0'
+          : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4'
       }`}>
         {checkoutBanner && (
           <div
-            className={`mb-4 px-4 py-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+            className={`mb-2 px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-3 shrink-0 ${
               checkoutBanner.type === 'success'
                 ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
                 : checkoutBanner.type === 'error'
@@ -2271,12 +2334,12 @@ export default function App() {
         )}
 
         {currentView === 'host' && (
-          <div className="w-full space-y-3">
+          <div className="w-full flex flex-col gap-1.5 lg:h-[calc(100vh-68px)] lg:min-h-[620px] lg:overflow-hidden">
             {hasActiveHostPlan ? (
               <>
                 {/* HOST WORKSPACE BAR: PLAN STATUS & MASTER LIVE STREAMING MODE SWITCH */}
                 <div
-                  className={`px-4 py-2.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+                  className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
                     remainingPlanMs < 1000 * 3600 * 2
                       ? 'bg-amber-950/50 border-amber-500/40 text-amber-200'
                       : 'bg-neutral-900/90 border-neutral-800 text-neutral-200'
@@ -2426,7 +2489,7 @@ export default function App() {
                 </div>
 
                 {/* KEEP-ALIVE WORKSPACES: All 3 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
-                <div className={masterStreamMode === 'dj' ? 'block' : 'hidden'}>
+                <div className={masterStreamMode === 'dj' ? 'flex-1 min-h-0 flex flex-col lg:overflow-hidden' : 'hidden'}>
                   <WorkspaceErrorBoundary moduleName="DJ Dual-Deck Studio">
                     <Suspense fallback={<WorkspaceLoader label="DJ Dual-Deck Studio" />}>
                       <DjDualDeckStudio
@@ -2446,7 +2509,7 @@ export default function App() {
                   </WorkspaceErrorBoundary>
                 </div>
 
-                <div className={masterStreamMode === 'games' ? 'block' : 'hidden'}>
+                <div className={masterStreamMode === 'games' ? 'flex-1 min-h-0 overflow-y-auto pr-0.5' : 'hidden'}>
                   <WorkspaceErrorBoundary moduleName="Game Mode Studio">
                     <Suspense fallback={<WorkspaceLoader label="Game Mode Studio" />}>
                       <GameModeStudio
@@ -2494,7 +2557,7 @@ export default function App() {
                   </WorkspaceErrorBoundary>
                 </div>
 
-                <div className={masterStreamMode === 'venue' ? 'block' : 'hidden'}>
+                <div className={masterStreamMode === 'venue' ? 'flex-1 min-h-0 flex flex-col lg:overflow-hidden' : 'hidden'}>
                   <WorkspaceErrorBoundary moduleName="Karaoke Console">
                     <Suspense fallback={<WorkspaceLoader label="Karaoke Console" />}>
                       <HostConsole
@@ -2581,6 +2644,10 @@ export default function App() {
               onSaveSingerProfiles={handleSaveSingerProfiles}
               onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
               onUpdateVdjStage={handleUpdateVdjStage}
+              autoJumpToDualDeck={autoJumpToDualDeck}
+              onToggleAutoJumpToDualDeck={handleToggleAutoJumpToDualDeck}
+              onAutoJumpToDualDeck={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
+              djCueBookmark={djCueBookmark}
             />
                     </Suspense>
                   </WorkspaceErrorBoundary>
@@ -2854,14 +2921,19 @@ export default function App() {
                 setIsVenueModalOpen(true);
                 return;
               }
+              if (tab === 'dj_mixer') {
+                handleSetMasterStreamMode('dj');
+                setCurrentView('host');
+                return;
+              }
               let targetTab = 'overview';
               if (['media', 'library', 'vault', 'folders'].includes(tab)) targetTab = 'media';
-              else if (['fx', 'soundboard', 'sfx', 'custom_fx'].includes(tab)) targetTab = 'custom_fx';
+              else if (['fx', 'soundboard', 'sfx', 'custom_fx'].includes(tab)) targetTab = 'karaoke';
               else if (tab === 'migration') targetTab = 'migration';
               else if (tab === 'wishlist') targetTab = 'wishlist';
               else if (['games', 'competition'].includes(tab)) targetTab = 'competition';
               else if (['rack', 'rack_builder'].includes(tab)) targetTab = 'karaoke';
-              else if (['trivia', 'wheel', 'music_bingo', 'webcam', 'dj_mixer', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
+              else if (['trivia', 'wheel', 'music_bingo', 'webcam', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
 
               setHostConsoleTab(targetTab);
               setCurrentView('host');

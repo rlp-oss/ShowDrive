@@ -1923,8 +1923,14 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         }
         handleDrop(e);
       }}
-      className={`relative bg-neutral-900 border transition-all duration-200 shadow-2xl ${
-        dockMode ? 'rounded-2xl p-4 space-y-3' : 'rounded-3xl p-5 md:p-6 space-y-4'
+      className={`relative bg-neutral-900 border transition-all duration-200 shadow-xl ${
+        dockMode
+          ? dockSize === 'collapsed'
+            ? 'shrink-0 rounded-xl px-2.5 py-1.5'
+            : dockSize === 'expanded'
+              ? 'shrink-0 rounded-xl p-2.5 flex flex-col gap-1.5 lg:h-[400px] xl:h-[460px] lg:overflow-hidden'
+              : 'shrink-0 rounded-xl p-2.5 flex flex-col gap-1.5 lg:h-[210px] xl:h-[238px] lg:overflow-hidden'
+          : 'rounded-3xl p-5 md:p-6 space-y-4'
       } ${
         isDragOver && !libraryReadOnly ? 'border-amber-400 bg-neutral-900/95 ring-4 ring-amber-400/20' : 'border-neutral-800'
       }`}
@@ -1953,22 +1959,26 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       )}
 
       {/* UNIFIED LIBRARY FILE DISPLAY HEADER BAR */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 border-b border-neutral-800 pb-3">
+      <div
+        className={`shrink-0 flex flex-col xl:flex-row xl:items-center justify-between gap-2 ${
+          dockMode && dockSize === 'collapsed' ? '' : 'border-b border-neutral-800 pb-1.5'
+        }`}
+      >
         {/* Left: Brand Title & Segmented Library Views */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="flex items-center gap-2 pr-1">
-            <div className="w-8 h-8 rounded-lg bg-neutral-800 border border-neutral-700 flex items-center justify-center text-cyan-400 shrink-0">
-              <FolderSync className="w-4 h-4" />
+          <div className="flex items-center gap-1.5 pr-1">
+            <div className="w-7 h-7 rounded-lg bg-neutral-800 border border-neutral-700 flex items-center justify-center text-cyan-400 shrink-0">
+              <FolderSync className="w-3.5 h-3.5" />
             </div>
             <div className="leading-tight">
-              <h2 className="text-sm font-bold text-white whitespace-nowrap">Media Library</h2>
-              <div className="text-[11px] text-neutral-400 font-mono tabular-nums whitespace-nowrap">
+              <h2 className="text-xs font-bold text-white whitespace-nowrap">Media Library</h2>
+              <div className="text-[10px] text-neutral-400 font-mono tabular-nums whitespace-nowrap">
                 {totalVaultCount.toLocaleString()} tracks · {databases.length} folders
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-neutral-950 border border-neutral-800 rounded-xl">
+          <div className="flex items-center gap-0.5 p-0.5 bg-neutral-950 border border-neutral-800 rounded-lg">
             <button
               type="button"
               onClick={() => {
@@ -2040,8 +2050,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         </div>
 
         {/* Center: Always-Visible Unified Search Bar */}
-        <div className="flex-1 min-w-[220px] relative">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" />
+        <div className="flex-1 min-w-[200px] relative">
+          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -2051,13 +2061,13 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
               if (dockMode && dockSize === 'collapsed') updateDockSize('split');
             }}
             placeholder="Search library by title, artist, subfolder, or disc ID..."
-            className="w-full bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none transition"
+            className="w-full bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none transition"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
               title="Clear search"
             >
               <X className="w-3.5 h-3.5" />
@@ -2066,53 +2076,53 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         </div>
 
         {/* Right: Folder / URL Destination Button + Dock Height Toggle */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {!libraryReadOnly ? (
             <button
               type="button"
               onClick={() => setIsDestinationModalOpen(true)}
-              className="h-9 px-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer shadow-sm"
+              className="h-7 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer shadow-sm"
               title="Connect a local folder, Google Drive link, or streaming URL destination"
             >
-              <FolderPlus className="w-3.5 h-3.5" />
+              <FolderPlus className="w-3 h-3" />
               <span>Folder / URL</span>
             </button>
           ) : (
             <div
-              className="h-9 px-3 rounded-xl bg-neutral-950 border border-neutral-800 text-amber-300 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="h-7 px-2.5 rounded-lg bg-neutral-950 border border-neutral-800 text-amber-300 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0"
               title="Master library editing is restricted to Admins"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <Lock className="w-3 h-3" />
               <span>Library Locked</span>
             </div>
           )}
 
           {dockMode && (
-            <div className="flex items-center bg-neutral-950 border border-neutral-800 rounded-xl p-0.5">
+            <div className="flex items-center bg-neutral-950 border border-neutral-800 rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => updateDockSize(dockSize === 'collapsed' ? 'split' : 'collapsed')}
-                className={`h-8 px-2 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                className={`h-6 px-2 rounded-md text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   dockSize === 'collapsed'
                     ? 'bg-neutral-800 text-cyan-300'
                     : 'text-neutral-400 hover:text-white'
                 }`}
                 title={dockSize === 'collapsed' ? 'Open Library' : 'Collapse to Search Bar'}
               >
-                {dockSize === 'collapsed' ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                {dockSize === 'collapsed' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                 <span className="hidden sm:inline">{dockSize === 'collapsed' ? 'Open' : 'Hide'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => updateDockSize(dockSize === 'expanded' ? 'split' : 'expanded')}
-                className={`h-8 px-2 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                className={`h-6 px-2 rounded-md text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
                   dockSize === 'expanded'
                     ? 'bg-neutral-800 text-cyan-300'
                     : 'text-neutral-400 hover:text-white'
                 }`}
                 title={dockSize === 'expanded' ? 'Normal Split Height' : 'Expand Library Height'}
               >
-                {dockSize === 'expanded' ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                {dockSize === 'expanded' ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
               </button>
             </div>
           )}
@@ -2160,12 +2170,12 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
       {/* BODY (Hidden cleanly when Dock is collapsed to Search Bar) */}
       {(!dockMode || dockSize !== 'collapsed') && (
-        <>
+        <div className={dockMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}>
           {/* TAB 1: TRACKS ARCHIVE */}
           {activeTab === 'tracks' && (
-            <div className="space-y-3">
+            <div className={dockMode ? 'flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden' : 'space-y-3'}>
               {/* Compact Filter Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {[
                     { id: 'all', label: `All (${trackSummary.formatCounts.all.toLocaleString()})` },
@@ -2230,12 +2240,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
               {/* Tracks List */}
               <div
-                className={`space-y-1.5 overflow-y-auto pr-1 ${
-                  dockMode
-                    ? dockSize === 'expanded'
-                      ? 'max-h-[620px]'
-                      : 'max-h-[340px]'
-                    : 'max-h-[460px]'
+                className={`space-y-1 overflow-y-auto pr-1 ${
+                  dockMode ? 'flex-1 min-h-0' : 'max-h-[460px]'
                 }`}
               >
             {filteredTracks.length === 0 ? (
@@ -2442,7 +2448,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
       {/* TAB 2: CONNECTED FOLDERS & DATABASES */}
       {activeTab === 'databases' && (
-        <div className="space-y-4">
+        <div className={dockMode ? 'flex-1 min-h-0 overflow-y-auto pr-1 space-y-3' : 'space-y-4'}>
           {/* Google Drive Deep Subdirectory Auth Status Bar */}
           <div className="p-3.5 rounded-2xl bg-neutral-950 border border-blue-500/30 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2824,7 +2830,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
       {/* TAB 3: PLAYLIST BUILDER */}
       {activeTab === 'playlists' && (
-        <div className="space-y-4">
+        <div className={dockMode ? 'flex-1 min-h-0 overflow-y-auto pr-1 space-y-3' : 'space-y-4'}>
           <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -2926,9 +2932,11 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
           {/* TAB 4: STREAMING (YOUTUBE / SPOTIFY PLAYLIST HUB) */}
           {activeTab === 'streaming' && streamingSlot && (
-            <div className="pt-1">{streamingSlot}</div>
+            <div className={dockMode ? 'flex-1 min-h-0 overflow-y-auto pr-1 pt-1' : 'pt-1'}>
+              {streamingSlot}
+            </div>
           )}
-        </>
+        </div>
       )}
 
       {/* MODAL: FOLDER & URL DESTINATIONS (Opened from Library Header) */}

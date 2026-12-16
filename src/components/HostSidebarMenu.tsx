@@ -224,36 +224,6 @@ export const HostSidebarMenu: React.FC<HostSidebarMenuProps> = ({
       isOpen: isAuthModalOpen,
       onToggle: onToggleAuthModal,
     },
-    ...(onToggleAmbientModal
-      ? [
-          {
-            id: 'ambient_filler',
-            name: 'Ambient Filler & Library Separation',
-            shortName: 'Ambient Filler Music',
-            emoji: '📻',
-            category: 'audio' as const,
-            description: 'Autoplay background music between singers, folder separation & auto-cue',
-            badge: 'Anti-Dead-Air',
-            isOpen: isAmbientModalOpen,
-            onToggle: onToggleAmbientModal,
-          },
-        ]
-      : []),
-    ...(onToggleAuditionModal
-      ? [
-          {
-            id: 'audition_transition',
-            name: 'Transition Audition & Loudness Normalizer',
-            shortName: 'Transition Audition',
-            emoji: '🎚️',
-            category: 'audio' as const,
-            description: 'Preview crossfades, test voice ducking & calibrate -14 LUFS auto-gain',
-            badge: '-14 LUFS',
-            isOpen: isAuditionModalOpen,
-            onToggle: onToggleAuditionModal,
-          },
-        ]
-      : []),
     ...(onToggleMidiModal
       ? [
           {
@@ -316,7 +286,6 @@ export const HostSidebarMenu: React.FC<HostSidebarMenuProps> = ({
   // Screen Decks (replaces the top scrolling horizontal tab bar)
   const deckItems = [
     { id: 'karaoke', name: 'Song Queue & Rotation', emoji: '🎤', category: 'karaoke', desc: 'Singer queue, live lyrics & rotation' },
-    { id: 'dj_mixer', name: 'DJ Dual-Deck Mixer', emoji: '🎚️', category: 'dj', desc: 'Volume faders, crossfader, stem mutes & EQ' },
     { id: 'media', name: 'Media Vault (Local & Cloud Library)', emoji: '📁', category: 'karaoke', desc: 'Deep subfolder scanner for MP3/CDG/MP4' },
     { id: 'trivia', name: 'Crowd Trivia Board', emoji: '🎯', category: 'gameshow', desc: 'Live trivia rounds with real-time scoring' },
     { id: 'wheel', name: 'Fortune Prize Wheel', emoji: '🎡', category: 'gameshow', desc: 'Tiered venue prize ladder spins' },

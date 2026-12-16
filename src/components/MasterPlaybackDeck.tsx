@@ -163,6 +163,15 @@ interface MasterPlaybackDeckProps {
   onLoadToDeck: (payload: { songId?: string; autoplay?: boolean }) => void;
   onOpenStreamingTab: () => void;
   onUpdateVdjStage?: (patch: Partial<VdjStageState>) => void;
+  autoJumpToDualDeck?: boolean;
+  onToggleAutoJumpToDualDeck?: (next: boolean) => void;
+  onAutoJumpToDualDeck?: () => void;
+  djCueBookmark?: {
+    title: string;
+    artist: string;
+    positionSec: number;
+    deck: 'A' | 'B';
+  } | null;
 }
 
 interface KaraokeVideoCandidate {
@@ -173,7 +182,49 @@ interface KaraokeVideoCandidate {
 }
 
 export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPlaybackDeckProps>(
-  ({ currentSong, songQueue, vdjStageState, onUpdateSongStatus, onLoadToDeck, onOpenStreamingTab, onUpdateVdjStage }, ref) => {
+  (
+    {
+      currentSong,
+      songQueue,
+      vdjStageState,
+      onUpdateSongStatus,
+      onLoadToDeck,
+      onOpenStreamingTab,
+      onUpdateVdjStage,
+      autoJumpToDualDeck = false,
+      onToggleAutoJumpToDualDeck,
+      onAutoJumpToDualDeck,
+      djCueBookmark = null,
+    },
+    ref
+  ) => {
+    const autoJumpToDualDeckRef = useRef<boolean>(autoJumpToDualDeck);
+    autoJumpToDualDeckRef.current = autoJumpToDualDeck;
+    const onAutoJumpToDualDeckRef = useRef<(() => void) | undefined>(onAutoJumpToDualDeck);
+    onAutoJumpToDualDeckRef.current = onAutoJumpToDualDeck;
+    const lastAutoJumpSongKeyRef = useRef<string | null>(null);
+
+    const notifyDualDeckFadeOutForKaraoke = useCallback(() => {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('crowdpilot:dj-fade-out-for-karaoke', { detail: { durationMs: 2500 } })
+        );
+      } catch {}
+    }, []);
+
+    const triggerAutoJumpAfterSongEnd = useCallback(
+      (endedSongId?: string) => {
+        if (!autoJumpToDualDeckRef.current || !onAutoJumpToDualDeckRef.current) return;
+        const guardKey = `${endedSongId || 'deck'}::${Math.floor(Date.now() / 3000)}`;
+        if (lastAutoJumpSongKeyRef.current === guardKey) return;
+        lastAutoJumpSongKeyRef.current = guardKey;
+        if (endedSongId) {
+          onUpdateSongStatus(endedSongId, 'completed');
+        }
+        onAutoJumpToDualDeckRef.current();
+      },
+      [onUpdateSongStatus]
+    );
     const [isCompact, setIsCompact] = useState(false);
     const [isPlayingLocal, setIsPlayingLocal] = useState(false);
     const [currentTimeSec, setCurrentTimeSec] = useState(0);
@@ -687,6 +738,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   setIsPlayingLocal(true);
                   setHasEnded(false);
                   setEmbedError(null);
+                  notifyDualDeckFadeOutForKaraoke();
                   const d = ev.target.getDuration();
                   if (Number.isFinite(d) && d > 0) setDurationSec(Math.floor(d));
                   const pos = ev.target.getCurrentTime();
@@ -721,6 +773,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                     isPlaying: false,
                     positionSec: 0,
                   });
+                  triggerAutoJumpAfterSongEnd(currentSongRef.current?.id);
                 }
               },
               onError: (ev) => {
@@ -975,6 +1028,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       if (!currentSong) {
         if (nextQueuedSong) {
           userRequestedPlayRef.current = true;
+          notifyDualDeckFadeOutForKaraoke();
           onLoadToDeck({ songId: nextQueuedSong.id, autoplay: true });
         }
         return;
@@ -982,6 +1036,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
 
       const nextPlaying = !(activeYouTubeId || activeDirectMediaUrl ? isPlayingLocal : currentSong.status === 'playing');
       userRequestedPlayRef.current = nextPlaying;
+
+      if (nextPlaying) {
+        notifyDualDeckFadeOutForKaraoke();
+      }
 
       if (nextPlaying && autopilotAudioEngine.isPlaying()) {
         try {
@@ -1032,6 +1090,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       activeYouTubeId,
       activeDirectMediaUrl,
       isPlayingLocal,
+      notifyDualDeckFadeOutForKaraoke,
       onLoadToDeck,
       onUpdateSongStatus,
       applyStagedOutputVolume,
@@ -1041,6 +1100,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
 
     const handleFinishAndNext = useCallback(() => {
       userRequestedPlayRef.current = false;
+      const finishedSongId = currentSong?.id;
       if (currentSong) {
         if (ytPlayerRef.current && ytReadyRef.current) {
           try {
@@ -1057,6 +1117,15 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
       }
       if (!nextQueuedSong && vdjStageModeRef.current === 'karaoke') {
         onUpdateVdjStage?.({ active: false, mode: 'karaoke', isPlaying: false });
+      }
+      if (autoJumpToDualDeckRef.current && onAutoJumpToDualDeckRef.current) {
+        if (nextQueuedSong) {
+          onLoadToDeck({ songId: nextQueuedSong.id, autoplay: false });
+        }
+        const guardKey = `${finishedSongId || 'deck'}::${Math.floor(Date.now() / 3000)}`;
+        lastAutoJumpSongKeyRef.current = guardKey;
+        onAutoJumpToDualDeckRef.current();
+        return;
       }
       if (nextQueuedSong) {
         onLoadToDeck({ songId: nextQueuedSong.id, autoplay: false });
@@ -1180,7 +1249,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
     return (
       <section
         aria-label="Master Playback Deck"
-        className="w-full bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden"
+        className="shrink-0 w-full bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden"
       >
         {/* Hidden HTML5 audio element for direct Local Vault / Google Drive files routed through Web Audio Gain-Staging */}
         <audio
@@ -1190,6 +1259,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
             userRequestedPlayRef.current = false;
             setIsPlayingLocal(false);
             setHasEnded(true);
+            triggerAutoJumpAfterSongEnd(currentSongRef.current?.id);
           }}
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;
@@ -1200,21 +1270,21 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
         <div
           className={
             isCompact
-              ? 'px-4 py-2.5 flex flex-wrap items-center justify-between gap-3'
-              : 'p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center'
+              ? 'px-3 py-1.5 flex flex-wrap items-center justify-between gap-2'
+              : 'p-2.5 flex flex-col lg:flex-row items-stretch gap-3'
           }
         >
           {/* LEFT: Video Viewport (always mounted in DOM) */}
           <div
             className={
               isCompact
-                ? 'flex items-center gap-3 min-w-0 flex-1'
-                : 'lg:col-span-5 w-full'
+                ? 'flex items-center gap-2.5 min-w-0 flex-1'
+                : 'w-full lg:w-[216px] xl:w-[244px] shrink-0 flex items-center'
             }
           >
             <div
               className={`relative bg-black border border-neutral-800 overflow-hidden shrink-0 ${
-                isCompact ? 'w-28 aspect-video rounded-lg' : 'w-full aspect-video rounded-xl'
+                isCompact ? 'w-20 aspect-video rounded-md' : 'w-full aspect-video rounded-lg'
               }`}
             >
               {/* YouTube IFrame API Host — stays mounted whenever a YouTube track is active */}
@@ -1225,41 +1295,36 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
 
               {/* Non-YouTube Local Track Card or Idle State */}
               {!activeYouTubeId && (
-                <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-neutral-950">
+                <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-neutral-950">
                   {currentSong ? (
                     <>
                       {isSearchingKaraokeVideo ? (
-                        <Loader2 className={`${isCompact ? 'w-5 h-5' : 'w-9 h-9 mb-2'} text-fuchsia-400 animate-spin`} />
+                        <Loader2 className={`${isCompact ? 'w-4 h-4' : 'w-6 h-6 mb-1'} text-fuchsia-400 animate-spin`} />
                       ) : (
                         <Disc3
-                          className={`${isCompact ? 'w-5 h-5' : 'w-10 h-10 mb-2'} ${
+                          className={`${isCompact ? 'w-4 h-4' : 'w-6 h-6 mb-1'} ${
                             isPlaying ? 'text-emerald-400 animate-spin' : 'text-neutral-500'
                           }`}
                         />
                       )}
                       {!isCompact && (
                         <>
-                          <p className="text-sm font-semibold text-white truncate max-w-full">
+                          <p className="text-[11px] font-semibold text-white truncate max-w-full">
                             {currentSong.songTitle}
                           </p>
-                          <p className="text-xs text-neutral-400 mt-0.5 truncate max-w-full">
+                          <p className="text-[10px] text-neutral-400 truncate max-w-full">
                             {isSearchingKaraokeVideo
-                              ? 'Matching karaoke lyric video for Big Screen...'
-                              : `${currentSong.singerName} · ${currentSong.artist} · ${sourceLabel}`}
+                              ? 'Matching lyric video...'
+                              : `${currentSong.singerName} · ${sourceLabel}`}
                           </p>
-                          {karaokeSearchNote && (
-                            <p className="text-[11px] text-amber-300/90 mt-1.5 max-w-xs leading-snug">
-                              {karaokeSearchNote}
-                            </p>
-                          )}
                           {!isSearchingKaraokeVideo && !activeDirectMediaUrl && (
                             <button
                               type="button"
                               onClick={() => void lookupKaraokeVideoForSong(currentSong)}
-                              className="mt-2.5 h-8 px-3 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+                              className="mt-1.5 h-6 px-2 rounded bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
                             >
-                              <Search className="w-3.5 h-3.5" />
-                              <span>Find Karaoke Video</span>
+                              <Search className="w-3 h-3" />
+                              <span>Find Video</span>
                             </button>
                           )}
                         </>
@@ -1267,30 +1332,27 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                     </>
                   ) : (
                     <>
-                      <Youtube className={`${isCompact ? 'w-5 h-5' : 'w-9 h-9 mb-2'} text-neutral-600`} />
+                      <Youtube className={`${isCompact ? 'w-4 h-4' : 'w-6 h-6 mb-1'} text-neutral-600`} />
                       {!isCompact && (
                         <>
-                          <p className="text-sm font-semibold text-neutral-200">No track loaded on Master Deck</p>
-                          <p className="text-xs text-neutral-500 mt-1 max-w-xs">
-                            Paste a YouTube playlist or click Load Next on any queued song to cue it here.
-                          </p>
-                          <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
+                          <p className="text-[11px] font-semibold text-neutral-300">Karaoke Deck Ready</p>
+                          <div className="flex flex-wrap items-center justify-center gap-1 mt-1.5">
                             {nextQueuedSong && (
                               <button
                                 type="button"
                                 onClick={() => onLoadToDeck({ songId: nextQueuedSong.id, autoplay: false })}
-                                className="h-9 px-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold whitespace-nowrap shrink-0 transition cursor-pointer"
+                                className="h-6 px-2 rounded bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-[10px] font-bold whitespace-nowrap shrink-0 transition cursor-pointer"
                               >
-                                Load First in Queue
+                                Load #1
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={onOpenStreamingTab}
-                              className="h-9 px-3.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition cursor-pointer"
+                              className="h-6 px-2 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-[10px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition cursor-pointer"
                             >
-                              <Upload className="w-3.5 h-3.5" />
-                              <span>Import YouTube Playlist</span>
+                              <Upload className="w-2.5 h-2.5" />
+                              <span>Import YT</span>
                             </button>
                           </div>
                         </>
@@ -1304,8 +1366,8 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
             {/* Compact Mode Inline Title & Metadata */}
             {isCompact && (
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-[11px] text-neutral-400">
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
+                <div className="flex items-center gap-1.5 text-[10px] text-neutral-400">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} />
                   <span className="font-semibold text-neutral-300 uppercase tracking-wider">{statusLabel}</span>
                   {currentSong && (
                     <>
@@ -1316,42 +1378,59 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                     </>
                   )}
                 </div>
-                <p className="text-sm font-bold text-white truncate">
-                  {currentSong ? currentSong.songTitle : 'Master Deck Idle'}
-                </p>
-                <p className="text-xs text-neutral-400 truncate">
-                  {currentSong
-                    ? `${currentSong.singerName} · ${currentSong.artist} · ${sourceLabel}`
-                    : nextQueuedSong
-                    ? `Up next: ${nextQueuedSong.singerName} · ${nextQueuedSong.songTitle}`
-                    : 'Paste a YouTube playlist or queue a song to start'}
+                <p className="text-xs font-bold text-white truncate">
+                  {currentSong ? `${currentSong.songTitle} — ${currentSong.singerName}` : 'Master Deck Idle'}
                 </p>
               </div>
             )}
           </div>
 
           {/* RIGHT: Master Transport Controls & Track Info */}
-          <div className={isCompact ? 'flex items-center gap-2 shrink-0' : 'lg:col-span-7 flex flex-col justify-between gap-3.5 min-w-0'}>
+          <div className={isCompact ? 'flex items-center gap-1.5 shrink-0' : 'flex-1 flex flex-col justify-between gap-1.5 min-w-0'}>
             {!isCompact && (
               <>
-                {/* Top Status & Collapse Row */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs text-neutral-400">
-                    <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
-                    <span className="font-semibold text-neutral-200 uppercase tracking-wider text-[11px]">
-                      Master Deck · {statusLabel}
+                {/* Row 1: Track Title, Status & Stage Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
+                    <h2 className="text-sm font-bold text-white truncate">
+                      {currentSong ? currentSong.songTitle : 'Ready for Next Track'}
+                    </h2>
+                    <span className="text-xs text-neutral-400 truncate hidden sm:inline">
+                      {currentSong
+                        ? `· ${currentSong.singerName} · ${currentSong.artist}`
+                        : '· Load Next from Queue or Media Library'}
                     </span>
                     {currentSong?.keyShift ? (
-                      <>
-                        <span className="text-neutral-600">·</span>
-                        <span className="font-mono tabular-nums text-amber-300">
-                          Key {currentSong.keyShift > 0 ? `+${currentSong.keyShift}` : currentSong.keyShift}
-                        </span>
-                      </>
+                      <span className="font-mono text-[11px] tabular-nums text-amber-300 shrink-0">
+                        Key {currentSong.keyShift > 0 ? `+${currentSong.keyShift}` : currentSong.keyShift}
+                      </span>
                     ) : null}
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {matchedKaraokeCandidates.length > 1 && (
+                      <div className="hidden xl:flex items-center gap-1">
+                        {matchedKaraokeCandidates.slice(0, 3).map((cand, idx) => (
+                          <button
+                            key={cand.youtubeId}
+                            type="button"
+                            onClick={() => {
+                              setMatchedKaraokeVideoId(cand.youtubeId);
+                              setEmbedError(null);
+                            }}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition cursor-pointer ${
+                              activeYouTubeId === cand.youtubeId
+                                ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-200'
+                                : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                            }`}
+                            title={cand.title}
+                          >
+                            Alt #{idx + 1}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {onUpdateVdjStage && (
                       <button
                         type="button"
@@ -1366,18 +1445,18 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                             onUpdateVdjStage({ active: false, mode: 'karaoke', isPlaying: false });
                           }
                         }}
-                        className={`h-8 px-2.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 ${
+                        className={`h-7 px-2 rounded-lg border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 ${
                           sendKaraokeToStage && vdjStageState?.active && vdjStageState?.mode === 'karaoke'
-                            ? 'bg-fuchsia-600 border-fuchsia-400 text-white shadow-sm shadow-fuchsia-500/30'
+                            ? 'bg-fuchsia-600 border-fuchsia-400 text-white'
                             : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200'
                         }`}
-                        title="Play Karaoke in the exact same Big Screen Stage Video Window that VDJ music videos use"
+                        title="Play Karaoke in the Big Screen Stage Video Window"
                       >
-                        <MonitorPlay className="w-3.5 h-3.5" />
+                        <MonitorPlay className="w-3 h-3" />
                         <span>
                           {sendKaraokeToStage && vdjStageState?.active && vdjStageState?.mode === 'karaoke'
-                            ? 'Live on Big Screen'
-                            : 'Send to Big Screen'}
+                            ? 'On Big Screen'
+                            : 'Big Screen'}
                         </span>
                       </button>
                     )}
@@ -1386,94 +1465,60 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                         href={`https://www.youtube.com/watch?v=${activeYouTubeId}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-xs text-neutral-400 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+                        className="h-7 px-2 rounded-lg bg-neutral-950 border border-neutral-800 text-[11px] text-neutral-400 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0 transition"
                         title="Open video directly on YouTube"
                       >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>YouTube</span>
+                        <ExternalLink className="w-3 h-3" />
+                        <span>YT</span>
                       </a>
                     )}
                     <button
                       type="button"
                       onClick={() => setIsCompact(true)}
-                      className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+                      className="h-7 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
                       title="Collapse Master Deck (music keeps playing)"
                     >
-                      <Minimize2 className="w-3.5 h-3.5" />
-                      <span>Compact</span>
+                      <Minimize2 className="w-3 h-3" />
+                      <span>Mini</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Song Title & Zero-Pill Metadata */}
-                <div className="min-w-0">
-                  <h2 className="text-lg sm:text-xl font-bold text-white truncate">
-                    {currentSong ? currentSong.songTitle : 'Ready for Next Track'}
-                  </h2>
-                  <p className="text-sm text-neutral-400 truncate mt-0.5">
-                    {currentSong
-                      ? `${currentSong.singerName} · ${currentSong.artist} · ${sourceLabel}`
-                      : 'Select Load Next on any song in your queue, YouTube playlist, or Media Vault'}
-                  </p>
-                  {matchedKaraokeCandidates.length > 1 && (
-                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                        Karaoke Video:
-                      </span>
-                      {matchedKaraokeCandidates.slice(0, 4).map((cand, idx) => (
-                        <button
-                          key={cand.youtubeId}
-                          type="button"
-                          onClick={() => {
-                            setMatchedKaraokeVideoId(cand.youtubeId);
-                            setEmbedError(null);
-                          }}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition cursor-pointer ${
-                            activeYouTubeId === cand.youtubeId
-                              ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-200'
-                              : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
-                          }`}
-                          title={cand.title}
-                        >
-                          Alt #{idx + 1}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
                 {/* Inline Embed Error Banner (when YouTube blocks embedding) */}
                 {embedError && (
-                  <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span>{embedError}</span>
+                  <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">{embedError}</span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {activeYouTubeId && (
                         <a
                           href={`https://www.youtube.com/watch?v=${activeYouTubeId}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="h-8 px-3 rounded-lg bg-amber-500 text-neutral-950 font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                          className="h-6 px-2 rounded bg-amber-500 text-neutral-950 font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
                         >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Open on YouTube</span>
+                          <ExternalLink className="w-3 h-3" />
+                          <span>YouTube</span>
                         </a>
                       )}
                       <button
                         type="button"
                         onClick={handleSkipToNext}
-                        className="h-8 px-3 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                        className="h-6 px-2 rounded bg-neutral-800 hover:bg-neutral-700 text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        Skip Track
+                        Skip
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* Scrubbable Timeline */}
-                <div className="space-y-1">
+                {/* Row 2: Single-Line Scrubbable Timeline */}
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-10 shrink-0">
+                    {formatClock(currentTimeSec)}
+                  </span>
                   <input
                     type="range"
                     min={0}
@@ -1482,24 +1527,23 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                     disabled={!currentSong}
                     onChange={(e) => handleSeek(Number(e.target.value))}
                     aria-label="Seek playback position"
-                    className="w-full h-1.5 bg-neutral-800 rounded-lg accent-emerald-500 cursor-pointer disabled:opacity-40"
+                    className="flex-1 h-1.5 bg-neutral-800 rounded-lg accent-emerald-500 cursor-pointer disabled:opacity-40"
                   />
-                  <div className="flex items-center justify-between text-xs font-mono tabular-nums text-neutral-400">
-                    <span>{formatClock(currentTimeSec)}</span>
-                    <span>{formatClock(durationSec)}</span>
-                  </div>
+                  <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-10 text-right shrink-0">
+                    {formatClock(durationSec)}
+                  </span>
                 </div>
               </>
             )}
 
-            {/* Authoritative Single Master Transport Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
+            {/* Row 3: Authoritative Single Master Transport Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
                   onClick={handleTogglePlayPause}
                   disabled={!currentSong && !nextQueuedSong}
-                  className={`h-11 px-5 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`h-8 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     isPlaying
                       ? 'bg-amber-500 hover:bg-amber-400 text-neutral-950'
                       : 'bg-emerald-500 hover:bg-emerald-400 text-neutral-950'
@@ -1507,13 +1551,13 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 >
                   {isPlaying ? (
                     <>
-                      <Pause className="w-4 h-4 fill-current" />
+                      <Pause className="w-3.5 h-3.5 fill-current" />
                       <span>Pause</span>
                     </>
                   ) : (
                     <>
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>{currentSong ? 'Play' : 'Load & Play Next'}</span>
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>{currentSong ? 'Play' : 'Load & Play'}</span>
                     </>
                   )}
                 </button>
@@ -1522,10 +1566,10 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   type="button"
                   onClick={handleStopPlayback}
                   disabled={!currentSong && !isPlaying}
-                  className="h-11 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Stop playback and reset to 0:00"
                 >
-                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <Square className="w-3 h-3 fill-current" />
                   <span>Stop</span>
                 </button>
 
@@ -1533,14 +1577,14 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   type="button"
                   onClick={handleFinishAndNext}
                   disabled={!currentSong}
-                  className={`h-11 px-4 rounded-xl text-xs font-semibold border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`h-8 px-3 rounded-lg text-xs font-semibold border flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     hasEnded
                       ? 'bg-cyan-500 hover:bg-cyan-400 text-neutral-950 border-cyan-400 font-bold'
                       : 'bg-neutral-800 hover:bg-neutral-700 text-white border-neutral-700'
                   }`}
                   title="Mark current song complete and load next in queue"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Finish &amp; Next</span>
                 </button>
 
@@ -1548,33 +1592,33 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   type="button"
                   onClick={handleSkipToNext}
                   disabled={!currentSong && !nextQueuedSong}
-                  className="h-11 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Skip current track and load next in queue"
                 >
-                  <SkipForward className="w-4 h-4" />
+                  <SkipForward className="w-3.5 h-3.5" />
                   <span>Skip</span>
                 </button>
               </div>
 
               {/* Volume Normalization Toggle, Master Volume & Compact Expand */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={handleToggleNormalization}
                   aria-pressed={normPrefs.enabled}
-                  className={`h-10 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
                     normPrefs.enabled
                       ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300 hover:bg-emerald-950'
                       : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
                   }`}
                   title={
                     normPrefs.enabled
-                      ? `Volume Normalization Active (${targetConfig.shortLabel} gain-staging across all incoming sources). Click to bypass.`
+                      ? `Volume Normalization Active (${targetConfig.shortLabel}). Click to bypass.`
                       : 'Enable automatic gain-staging volume normalization across all karaoke sources'
                   }
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Normalize: {normPrefs.enabled ? 'ON' : 'OFF'}</span>
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Norm: {normPrefs.enabled ? 'ON' : 'OFF'}</span>
                   {normPrefs.enabled && !isCompact && (
                     <span className="font-mono text-[10px] tabular-nums text-emerald-200/90 pl-1 border-l border-emerald-500/30">
                       {formattedTotalGain}
@@ -1586,7 +1630,7 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   <button
                     type="button"
                     onClick={() => setShowNormDetails((v) => !v)}
-                    className={`h-10 px-2.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    className={`h-8 px-2 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                       showNormDetails
                         ? 'bg-cyan-950/60 border-cyan-500/50 text-cyan-300'
                         : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:text-white'
@@ -1600,11 +1644,11 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                 <button
                   type="button"
                   onClick={handleToggleMute}
-                  className="h-10 w-10 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                  className="h-8 w-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white flex items-center justify-center transition cursor-pointer"
                   title={isMuted ? 'Unmute' : 'Mute'}
                   aria-label={isMuted ? 'Unmute' : 'Mute'}
                 >
-                  {isMuted || volume === 0 ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+                  {isMuted || volume === 0 ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5" />}
                 </button>
                 {!isCompact && (
                   <>
@@ -1615,9 +1659,9 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                       value={isMuted ? 0 : volume}
                       onChange={(e) => handleVolumeChange(Number(e.target.value))}
                       aria-label="Master Deck Volume"
-                      className="w-24 h-1.5 bg-neutral-800 rounded-lg accent-cyan-400 cursor-pointer"
+                      className="w-20 h-1.5 bg-neutral-800 rounded-lg accent-cyan-400 cursor-pointer"
                     />
-                    <span className="w-9 text-right text-xs font-mono tabular-nums text-neutral-400">
+                    <span className="w-8 text-right text-[11px] font-mono tabular-nums text-neutral-400">
                       {isMuted ? 0 : volume}%
                     </span>
                   </>
@@ -1626,19 +1670,62 @@ export const MasterPlaybackDeck = forwardRef<MasterPlaybackDeckHandle, MasterPla
                   <button
                     type="button"
                     onClick={() => setIsCompact(false)}
-                    className="h-10 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+                    className="h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
                     title="Expand Master Deck video view"
                   >
-                    <Maximize2 className="w-3.5 h-3.5" />
+                    <Maximize2 className="w-3 h-3" />
                     <span>Expand</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Gain-Staging Telemetry & Controls Drawer (Expanded Mode) */}
-            {!isCompact && (normPrefs.enabled || showNormDetails) && (
-              <div className="p-3 rounded-xl bg-neutral-950/90 border border-neutral-800 space-y-2.5">
+            {/* Row 4: JUMP TO DUAL-DECK CHECKBOX & LIVE CUE HANDOFF STRIP */}
+            {onToggleAutoJumpToDualDeck && !isCompact && (
+              <div
+                className={`rounded-lg border px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 transition ${
+                  autoJumpToDualDeck
+                    ? 'bg-emerald-950/50 border-emerald-500/50'
+                    : 'bg-neutral-950/80 border-neutral-800'
+                }`}
+              >
+                <label className="flex items-center gap-2 cursor-pointer select-none min-w-0 flex-1">
+                  <input
+                    type="checkbox"
+                    checked={autoJumpToDualDeck}
+                    onChange={(e) => onToggleAutoJumpToDualDeck(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer shrink-0"
+                  />
+                  <span className="text-[11px] font-bold text-white whitespace-nowrap shrink-0">
+                    Jump to Dual-Deck after song
+                  </span>
+                  <span className="text-[10px] text-neutral-400 truncate hidden md:inline">
+                    ·{' '}
+                    {autoJumpToDualDeck
+                      ? djCueBookmark
+                        ? `Resumes "${djCueBookmark.title}" on Deck ${djCueBookmark.deck} @ ${formatClock(djCueBookmark.positionSec)} (Auto-Play ON)`
+                        : 'Fades back into Dual-Deck playlist (Auto-Play ON)'
+                      : 'Auto-fades back to Dual-Deck playlist where it left off'}
+                  </span>
+                </label>
+
+                {onAutoJumpToDualDeck && (
+                  <button
+                    type="button"
+                    onClick={onAutoJumpToDualDeck}
+                    className="h-6 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+                    title="Fade out karaoke now and resume Dual-Deck DJ playlist from its saved cue position"
+                  >
+                    <Disc3 className="w-3 h-3" />
+                    <span>Fade → Dual-Deck</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Gain-Staging Telemetry & Controls Drawer (Opens on Demand via Gain Stage Button) */}
+            {!isCompact && showNormDetails && (
+              <div className="p-2.5 rounded-lg bg-neutral-950/90 border border-neutral-800 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="font-bold uppercase tracking-wider text-neutral-300">
