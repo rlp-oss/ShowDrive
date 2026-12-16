@@ -166,6 +166,11 @@ interface DjDualDeckStudioProps {
   gameShowsSlot?: React.ReactNode;
   mediaLibrarySlot?: React.ReactNode;
   sundayStudioSlot?: React.ReactNode;
+  externalTabRequest?: {
+    tab: 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'sunday_studio' | 'games';
+    expand?: boolean;
+    nonce: number;
+  } | null;
   onLaunchBigScreen?: () => void;
   onOpenHostCam?: () => void;
   onOpenAudience?: () => void;
@@ -460,6 +465,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   gameShowsSlot,
   mediaLibrarySlot,
   sundayStudioSlot,
+  externalTabRequest = null,
   onLaunchBigScreen,
   onOpenHostCam,
   onOpenAudience,
@@ -587,6 +593,14 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     workflowMode === 'dj' ? 'queue' : 'rotation'
   );
   const [dockExpanded, setDockExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!externalTabRequest) return;
+    setCrateTab(externalTabRequest.tab);
+    if (typeof externalTabRequest.expand === 'boolean') {
+      setDockExpanded(externalTabRequest.expand);
+    }
+  }, [externalTabRequest?.nonce]);
   const [autoFadeToMusicAfterKaraoke, setAutoFadeToMusicAfterKaraoke] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     const raw = window.localStorage.getItem('showdrive_auto_fade_to_deck_b');
@@ -3566,7 +3580,72 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       });
     };
     window.addEventListener('showdrive:load-deck', handleDirectDeckLoad);
-    return () => window.removeEventListener('showdrive:load-deck', handleDirectDeckLoad);
+
+    const handleLoadAutoMixPlaylist = (ev: Event) => {
+      const custom = ev as CustomEvent<{
+        name?: string;
+        tracks?: Array<{
+          id: string;
+          title: string;
+          artist: string;
+          durationSec?: number;
+          format?: string;
+          source?: string;
+          streamUrl?: string;
+          youtubeId?: string;
+          spotifyUri?: string;
+          filePath?: string;
+          genre?: string;
+          bpm?: number;
+          addedAt?: number;
+        }>;
+        autoplay?: boolean;
+      }>;
+      const incoming = custom.detail?.tracks;
+      if (!Array.isArray(incoming) || incoming.length === 0) return;
+
+      const djTracks: DjDeckTrack[] = incoming.map((t) => {
+        const isVideo = t.format === 'mp4' || t.format === 'avi' || t.format === 'wmv';
+        const mappedSource: DjDeckTrack['source'] =
+          t.source === 'youtube' || t.youtubeId
+            ? 'youtube'
+            : t.source === 'spotify' || t.spotifyUri
+            ? 'spotify'
+            : 'local_file';
+        return {
+          id: t.id,
+          title: t.title,
+          artist: t.artist,
+          durationSec: t.durationSec || 210,
+          source: mappedSource,
+          streamUrl: t.streamUrl,
+          youtubeId: t.youtubeId,
+          spotifyUri: t.spotifyUri,
+          localFileName: t.filePath,
+          isVideo,
+          genre: t.genre,
+          bpm: t.bpm,
+          addedAt: t.addedAt || Date.now(),
+        };
+      });
+
+      setPlaylist(djTracks);
+      setAutoAdvanceQueue(true);
+      loadTrackToDeck('A', djTracks[0], { autoplay: Boolean(custom.detail?.autoplay), startSec: 0 });
+      if (djTracks.length > 1) {
+        loadTrackToDeck('B', djTracks[1], { autoplay: false, startSec: 0 });
+      }
+      setFadeBanner({
+        type: 'success',
+        text: `AutoMix active: "${custom.detail?.name || 'AutoMix Playlist'}" (${djTracks.length} tracks · Auto-Advance ON)`,
+      });
+    };
+
+    window.addEventListener('showdrive:load-automix-playlist', handleLoadAutoMixPlaylist);
+    return () => {
+      window.removeEventListener('showdrive:load-deck', handleDirectDeckLoad);
+      window.removeEventListener('showdrive:load-automix-playlist', handleLoadAutoMixPlaylist);
+    };
   }, [loadTrackToDeck]);
 
   // =========================================================================
@@ -6916,7 +6995,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
         {/* TAB: FULL MEDIA LIBRARY (Local Drives, Google Drive, Playlists) */}
         {mediaLibrarySlot && (
-          <div className={crateTab === 'library' ? 'flex-1 min-h-0 overflow-y-auto pr-0.5' : 'hidden'}>
+          <div className={crateTab === 'library' ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hidden'}>
             {mediaLibrarySlot}
           </div>
         )}

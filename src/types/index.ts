@@ -643,14 +643,34 @@ export interface MediaDatabase {
   libraryRole?: LibraryRole;
 }
 
+export interface MediaFolderNode {
+  name: string;
+  path: string;
+  trackCount: number;
+  directTrackCount: number;
+  children: MediaFolderNode[];
+}
+
+export interface MediaDatabaseFolderTree {
+  databaseId: string;
+  name: string;
+  source: MediaSourceType;
+  folderUrl: string;
+  totalTracks: number;
+  rootDirectTrackCount: number;
+  children: MediaFolderNode[];
+}
+
 export interface Playlist {
   id: string;
   name: string;
   description: string;
   trackIds: string[];
   createdAt: number;
+  updatedAt?: number;
   targetDurationMin?: number;
   tags?: string[];
+  sortMode?: string;
 }
 
 // --- SINGER HISTORY, VISITS & BADGES ---

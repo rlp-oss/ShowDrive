@@ -66,7 +66,10 @@ import {
 } from './utils/videoOutputRouter';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera } from 'lucide-react';
+import { LibrarySeparationSettings } from './types';
+import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from './data/librarySeparationConfig';
+import { useStreamingPlayback } from './hooks/useStreamingPlayback';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, FolderOpen } from 'lucide-react';
 
 // Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
 const DjDualDeckStudio = lazy(() =>
@@ -77,6 +80,15 @@ const GameModeStudio = lazy(() =>
 );
 const MediaDatabaseManager = lazy(() =>
   import('./components/MediaDatabaseManager').then((m) => ({ default: m.MediaDatabaseManager }))
+);
+const StreamingPlaylistHub = lazy(() =>
+  import('./components/StreamingPlaylistHub').then((m) => ({ default: m.StreamingPlaylistHub }))
+);
+const AmbientFillerConfigModal = lazy(() =>
+  import('./components/AmbientFillerConfigModal').then((m) => ({ default: m.AmbientFillerConfigModal }))
+);
+const TransitionAuditionModal = lazy(() =>
+  import('./components/TransitionAuditionModal').then((m) => ({ default: m.TransitionAuditionModal }))
 );
 const SundayRecordingDawStudio = lazy(() =>
   import('./components/SundayRecordingDawStudio').then((m) => ({ default: m.SundayRecordingDawStudio }))
@@ -588,7 +600,24 @@ export default function App() {
   // Venue Manager & AI Expert Modal state
   const [isVenueModalOpen, setIsVenueModalOpen] = useState(false);
   const [isAiExpertModalOpen, setIsAiExpertModalOpen] = useState(false);
-  const [hostConsoleTab, setHostConsoleTab] = useState<string>('karaoke');
+  const [, setHostConsoleTab] = useState<string>('karaoke');
+  const [dualDeckTabRequest, setDualDeckTabRequest] = useState<{
+    tab: 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'sunday_studio' | 'games';
+    expand?: boolean;
+    nonce: number;
+  } | null>(null);
+  const [libraryTabRequest, setLibraryTabRequest] = useState<{
+    tab: 'tracks' | 'databases' | 'playlists' | 'streaming';
+    nonce: number;
+  } | null>(null);
+  const streamingPlayback = useStreamingPlayback(4);
+  const [librarySeparationSettings, setLibrarySeparationSettings] = useState<LibrarySeparationSettings>(() => {
+    try {
+      const saved = localStorage.getItem('crowdpilot_library_separation');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return DEFAULT_LIBRARY_SEPARATION_SETTINGS;
+  });
 
   // Host Subscription & Licensing state (hydrated from server for authenticated user)
   const [currentSubscription, setCurrentSubscription] = useState<HostSubscriptionStatus>({
@@ -1830,6 +1859,58 @@ export default function App() {
     });
   };
 
+  const handleNavigateHostTab = (tab: string, options?: { expand?: boolean }) => {
+    const normalized = (tab || '').toLowerCase();
+    setHostConsoleTab(normalized || 'karaoke');
+    setCurrentView('host');
+
+    const now = Date.now();
+    if (['media', 'library', 'vault', 'folders', 'databases', 'playlists'].includes(normalized)) {
+      setDualDeckTabRequest({
+        tab: 'library',
+        expand: options?.expand ?? true,
+        nonce: now,
+      });
+      setLibraryTabRequest({
+        tab:
+          normalized === 'folders' || normalized === 'databases'
+            ? 'databases'
+            : normalized === 'playlists'
+              ? 'playlists'
+              : 'tracks',
+        nonce: now,
+      });
+      return;
+    }
+    if (normalized === 'streaming') {
+      setDualDeckTabRequest({ tab: 'library', expand: options?.expand ?? true, nonce: now });
+      setLibraryTabRequest({ tab: 'streaming', nonce: now });
+      return;
+    }
+    if (normalized === 'sunday_studio') {
+      setDualDeckTabRequest({ tab: 'sunday_studio', expand: options?.expand ?? true, nonce: now });
+      return;
+    }
+    if (['games', 'trivia', 'wheel', 'music_bingo', 'competition', 'polls'].includes(normalized)) {
+      if (!includeGameShows) handleToggleIncludeGameShows(true);
+      setDualDeckTabRequest({ tab: 'games', expand: options?.expand, nonce: now });
+      return;
+    }
+    if (normalized === 'dj' || normalized === 'dj_mixer') {
+      setDualDeckTabRequest({ tab: 'queue', expand: options?.expand, nonce: now });
+      return;
+    }
+    if (normalized === 'webcam') {
+      setActiveUtilityModal('webcam');
+      return;
+    }
+    if (normalized === 'players') {
+      setActiveUtilityModal('audience');
+      return;
+    }
+    setDualDeckTabRequest({ tab: 'rotation', expand: options?.expand, nonce: now });
+  };
+
   const handleSelectHostPreset = (presetId: RackPresetId) => {
     setActiveHostPreset(presetId);
     try {
@@ -1839,21 +1920,23 @@ export default function App() {
     if (presetId === 'karaoke') {
       handleSetMode('karaoke');
       handleSetMasterStreamMode('venue');
-      setHostConsoleTab('karaoke');
+      handleNavigateHostTab('karaoke', { expand: false });
     } else if (presetId === 'karaoke_gameshow') {
       handleSetMode('mixed');
       handleSetMasterStreamMode('venue');
-      setHostConsoleTab('karaoke');
+      handleNavigateHostTab('karaoke', { expand: false });
     } else if (presetId === 'dj') {
       handleSetMode('mixed');
       handleSetMasterStreamMode('dj');
+      handleNavigateHostTab('dj', { expand: false });
     } else if (presetId === 'dj_gameshow') {
       handleSetMode('trivia');
       handleSetMasterStreamMode('dj');
+      handleNavigateHostTab('games', { expand: false });
     } else if (presetId === 'gameshow') {
       handleSetMode('trivia');
       handleSetMasterStreamMode('games');
-      setHostConsoleTab('trivia');
+      handleNavigateHostTab('games', { expand: false });
     }
   };
 
@@ -2375,8 +2458,7 @@ export default function App() {
         onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
         onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
         onNavigateToHostTab={(tab) => {
-          setCurrentView('host');
-          setHostConsoleTab(tab);
+          handleNavigateHostTab(tab);
         }}
         onQueueSong={(song) => {
           setPendingLibraryLoad({
@@ -2548,6 +2630,16 @@ export default function App() {
 
                     <button
                       type="button"
+                      onClick={() => handleNavigateHostTab('library', { expand: true })}
+                      className="sd-brand-cyan px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Open Media Library (Local Drives, Google Drive, Playlists & Streaming)"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Media Library</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setIsPreGigChecklistOpen(true)}
                       className="sd-brand-btn px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       title="60-Second Pre-Gig Booth Checklist & Live Keyboard Shortcuts (?)"
@@ -2595,15 +2687,41 @@ export default function App() {
                         onLaunchBigScreen={() => setIsVideoSettingsOpen(true)}
                         onOpenHostCam={() => setActiveUtilityModal('webcam')}
                         onOpenAudience={() => setActiveUtilityModal('audience')}
+                        externalTabRequest={dualDeckTabRequest}
                         mediaLibrarySlot={
                           <Suspense fallback={<WorkspaceLoader label="Media Library" />}>
                             <MediaDatabaseManager
                               dockMode={true}
+                              embeddedInTab={true}
                               djDeckMode={true}
+                              externalTabRequest={libraryTabRequest}
+                              libraryReadOnly={Boolean(
+                                currentUser?.hostPermissions?.isAssignedShowHost &&
+                                  !currentUser.hostPermissions.canModifyLibraries
+                              )}
+                              playlistsReadOnly={Boolean(
+                                currentUser?.hostPermissions?.isAssignedShowHost &&
+                                  !currentUser.hostPermissions.canModifyPlaylists
+                              )}
                               onQueueTrack={handleSubmitSong}
                               onLoadTrackToDeck={(song) => handleLoadToDeck({ song, autoplay: false })}
                               onLoadDjDeckTrack={handleLoadMediaTrackToDeck}
                               onRequestLibraryTrackLoad={setPendingLibraryLoad}
+                              streamingSlot={
+                                <Suspense fallback={<WorkspaceLoader label="Streaming Hub" />}>
+                                  <StreamingPlaylistHub
+                                    embeddedMode={true}
+                                    playback={streamingPlayback}
+                                    roomState={roomState}
+                                    currentSubscription={currentSubscription}
+                                    onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+                                    onQueueSong={handleSubmitSong}
+                                    onLoadToDeck={handleLoadToDeck}
+                                    onUpdateSongStatus={handleUpdateSongStatus}
+                                    onRequestLibraryTrackLoad={setPendingLibraryLoad}
+                                  />
+                                </Suspense>
+                              }
                             />
                           </Suspense>
                         }
@@ -3029,8 +3147,7 @@ export default function App() {
               else if (['rack', 'rack_builder'].includes(tab)) targetTab = 'karaoke';
               else if (['trivia', 'wheel', 'music_bingo', 'webcam', 'streaming', 'polls', 'players', 'monthly_prizes', 'karaoke'].includes(tab)) targetTab = tab;
 
-              setHostConsoleTab(targetTab);
-              setCurrentView('host');
+              handleNavigateHostTab(targetTab);
             }}
           />
         )}
@@ -3110,7 +3227,58 @@ export default function App() {
             onOpenAuditionModal={() => setIsAuditionModalOpen(true)}
             onOpenMidiModal={() => setIsMidiModalOpen(true)}
             onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
-            onNavigateHostTab={(tab) => setHostConsoleTab(tab)}
+            onNavigateHostTab={(tab) => handleNavigateHostTab(tab)}
+          />
+        )}
+
+        {isAmbientModalOpen && (
+          <AmbientFillerConfigModal
+            isOpen={isAmbientModalOpen}
+            onClose={() => setIsAmbientModalOpen(false)}
+            settings={librarySeparationSettings}
+            onSaveSettings={(nextSettings) => {
+              setLibrarySeparationSettings(nextSettings);
+              try {
+                localStorage.setItem('crowdpilot_library_separation', JSON.stringify(nextSettings));
+              } catch {}
+            }}
+            currentKaraokeSong={
+              roomState.currentSong
+                ? { songTitle: roomState.currentSong.songTitle, singerName: roomState.currentSong.singerName }
+                : null
+            }
+            nextKaraokeSong={
+              roomState.songQueue[0]
+                ? { songTitle: roomState.songQueue[0].songTitle, singerName: roomState.songQueue[0].singerName }
+                : null
+            }
+            onTriggerVirtualHostCue={(cueType) => handleTriggerVirtualHostCue(cueType as any)}
+            onOpenAuditionModal={() => {
+              setIsAmbientModalOpen(false);
+              setIsAuditionModalOpen(true);
+            }}
+          />
+        )}
+
+        {isAuditionModalOpen && (
+          <TransitionAuditionModal
+            isOpen={isAuditionModalOpen}
+            onClose={() => setIsAuditionModalOpen(false)}
+            currentSong={roomState.currentSong}
+            nextSong={roomState.songQueue[0] || null}
+            transitionRules={librarySeparationSettings.transitionRules}
+            onApplyRulesToLive={(updatedRules) => {
+              setLibrarySeparationSettings((prev) => {
+                const next: LibrarySeparationSettings = {
+                  ...prev,
+                  transitionRules: { ...prev.transitionRules, ...updatedRules },
+                };
+                try {
+                  localStorage.setItem('crowdpilot_library_separation', JSON.stringify(next));
+                } catch {}
+                return next;
+              });
+            }}
           />
         )}
 

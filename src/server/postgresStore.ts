@@ -26,6 +26,7 @@ export interface StoredUserRow {
 
 export interface TrackQueryOptions {
   databaseId?: string | null;
+  folderPrefix?: string | null;
   format?: string | null;
   query?: string;
   archived?: 'true' | 'false' | 'all';
@@ -580,6 +581,20 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
     whereParams.push(dbFilter);
     whereParts.push(`database_id = $${whereParams.length}`);
   }
+  const normalizedFolderPrefix = opts.folderPrefix
+    ? opts.folderPrefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    : '';
+  if (normalizedFolderPrefix) {
+    if (normalizedFolderPrefix === '__root__') {
+      whereParts.push(`POSITION('/' IN TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/'))) = 0`);
+    } else {
+      const escapedPrefix = normalizedFolderPrefix.replace(/[%_\\]/g, '\\$&');
+      whereParams.push(`${escapedPrefix}/%`);
+      whereParts.push(
+        `TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/')) ILIKE $${whereParams.length} ESCAPE '\\'`
+      );
+    }
+  }
   if (archivedMode === 'true') {
     whereParts.push(`is_archived = TRUE`);
   } else if (archivedMode !== 'all') {
@@ -715,6 +730,56 @@ export async function loadPlaylistsFromPg(): Promise<Playlist[]> {
     targetDurationMin: r.target_duration_min !== null && r.target_duration_min !== undefined ? Number(r.target_duration_min) : undefined,
     tags: Array.isArray(r.tags) ? r.tags : undefined,
   }));
+}
+
+export async function getFolderDirCountsFromPg(
+  archivedMode: 'true' | 'false' | 'all' = 'false'
+): Promise<Array<{ databaseId: string; dirPath: string; trackCount: number }>> {
+  if (!isPostgresEnabled() || !pool) return [];
+  const whereClause =
+    archivedMode === 'all'
+      ? ''
+      : archivedMode === 'true'
+      ? 'WHERE is_archived = TRUE'
+      : 'WHERE is_archived = FALSE';
+
+  const res = await pool.query(
+    `SELECT
+       database_id,
+       CASE
+         WHEN POSITION('/' IN TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/'))) > 0
+           THEN REGEXP_REPLACE(TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/')), '/[^/]+$', '')
+         ELSE ''
+       END AS dir_path,
+       COUNT(*)::int AS track_count
+     FROM cp_media_tracks
+     ${whereClause}
+     GROUP BY database_id, dir_path`
+  );
+  return res.rows.map((r) => ({
+    databaseId: String(r.database_id),
+    dirPath: String(r.dir_path || ''),
+    trackCount: Number(r.track_count) || 0,
+  }));
+}
+
+export async function getTracksByIdsFromPg(trackIds: string[]): Promise<MediaTrack[]> {
+  if (!isPostgresEnabled() || !pool || trackIds.length === 0) return [];
+  const res = await pool.query(
+    `SELECT * FROM cp_media_tracks WHERE id = ANY($1::text[])`,
+    [trackIds]
+  );
+  const byId = new Map<string, MediaTrack>();
+  for (const row of res.rows) {
+    const mapped = mapTrackRow(row);
+    byId.set(mapped.id, mapped);
+  }
+  return trackIds.map((id) => byId.get(id)).filter((t): t is MediaTrack => Boolean(t));
+}
+
+export async function deletePlaylistFromPg(playlistId: string): Promise<void> {
+  if (!isPostgresEnabled() || !pool) return;
+  await pool.query(`DELETE FROM cp_playlists WHERE id = $1`, [playlistId]);
 }
 
 export async function upsertPlaylistToPg(playlist: Playlist): Promise<void> {

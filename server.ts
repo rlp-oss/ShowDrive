@@ -70,6 +70,8 @@ import {
   MediaDatabase,
   MediaSourceType,
   MediaTrack,
+  MediaFolderNode,
+  MediaDatabaseFolderTree,
   TriviaQuestion,
   TriviaTopic,
   EraTarget,
@@ -148,10 +150,13 @@ import {
   countTracksInPg,
   bulkInsertTracksToPg,
   queryTracksFromPg,
+  getFolderDirCountsFromPg,
+  getTracksByIdsFromPg,
   setTrackArchivedInPg,
   sampleTracksFromPg,
   loadPlaylistsFromPg,
   upsertPlaylistToPg,
+  deletePlaylistFromPg,
   loadAppSnapshotFromPg,
   saveAppSnapshotToPg,
   loadSubscriptionsFromPg,
@@ -4557,8 +4562,189 @@ const mediaTrackPathKeys = new Set<string>(
   mediaTracks.map((t) => `${t.databaseId}::${(t.filePath || `${t.artist}-${t.title}`).toLowerCase()}`)
 );
 
+function normalizeTrackFilePath(filePath?: string): string {
+  return (filePath || '').replace(/\\/g, '/').replace(/^\/+/, '').trim();
+}
+
+function extractTrackDirectoryPath(filePath?: string): string {
+  const norm = normalizeTrackFilePath(filePath);
+  const lastSlash = norm.lastIndexOf('/');
+  if (lastSlash <= 0) return '';
+  return norm.slice(0, lastSlash).replace(/\/+$/, '');
+}
+
+function buildFolderTreeNodes(dirCounts: Map<string, number>): {
+  rootDirectTrackCount: number;
+  totalTracks: number;
+  children: MediaFolderNode[];
+} {
+  interface MutableNode {
+    name: string;
+    path: string;
+    trackCount: number;
+    directTrackCount: number;
+    childrenMap: Map<string, MutableNode>;
+  }
+
+  let rootDirectTrackCount = 0;
+  let totalTracks = 0;
+  const rootChildren = new Map<string, MutableNode>();
+
+  for (const [rawDir, count] of dirCounts.entries()) {
+    if (count <= 0) continue;
+    totalTracks += count;
+    const cleanDir = rawDir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!cleanDir) {
+      rootDirectTrackCount += count;
+      continue;
+    }
+
+    const segments = cleanDir.split('/').filter(Boolean);
+    if (segments.length === 0) {
+      rootDirectTrackCount += count;
+      continue;
+    }
+
+    let currentMap = rootChildren;
+    let runningPath = '';
+    for (let idx = 0; idx < segments.length; idx++) {
+      const seg = segments[idx];
+      runningPath = runningPath ? `${runningPath}/${seg}` : seg;
+      const key = seg.toLowerCase();
+      let node = currentMap.get(key);
+      if (!node) {
+        node = {
+          name: seg,
+          path: runningPath,
+          trackCount: 0,
+          directTrackCount: 0,
+          childrenMap: new Map<string, MutableNode>(),
+        };
+        currentMap.set(key, node);
+      }
+      node.trackCount += count;
+      if (idx === segments.length - 1) {
+        node.directTrackCount += count;
+      }
+      currentMap = node.childrenMap;
+    }
+  }
+
+  const finalize = (map: Map<string, MutableNode>): MediaFolderNode[] =>
+    Array.from(map.values())
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+      .map((n) => ({
+        name: n.name,
+        path: n.path,
+        trackCount: n.trackCount,
+        directTrackCount: n.directTrackCount,
+        children: finalize(n.childrenMap),
+      }));
+
+  return {
+    rootDirectTrackCount,
+    totalTracks,
+    children: finalize(rootChildren),
+  };
+}
+
+app.get('/api/media/folder-tree', async (req: Request, res: Response) => {
+  const archived = req.query.archived;
+  const archivedMode: 'true' | 'false' | 'all' =
+    archived === 'true' ? 'true' : archived === 'all' ? 'all' : 'false';
+
+  const dbDirMaps = new Map<string, Map<string, number>>();
+  const ensureDbMap = (dbId: string) => {
+    let m = dbDirMaps.get(dbId);
+    if (!m) {
+      m = new Map<string, number>();
+      dbDirMaps.set(dbId, m);
+    }
+    return m;
+  };
+
+  if (isPostgresEnabled()) {
+    try {
+      const rows = await getFolderDirCountsFromPg(archivedMode);
+      for (const row of rows) {
+        const m = ensureDbMap(row.databaseId);
+        m.set(row.dirPath, (m.get(row.dirPath) || 0) + row.trackCount);
+      }
+    } catch (err) {
+      console.error('[ShowDrive DB] Failed building folder tree from Postgres:', err);
+      res.status(500).json({ error: 'Failed to load folder tree' });
+      return;
+    }
+  } else {
+    const showArchivedOnly = archivedMode === 'true';
+    const includeAll = archivedMode === 'all';
+    for (let i = 0; i < mediaTracks.length; i++) {
+      const t = mediaTracks[i];
+      const matchesArchive = includeAll ? true : showArchivedOnly ? Boolean(t.isArchived) : !t.isArchived;
+      if (!matchesArchive) continue;
+      const m = ensureDbMap(t.databaseId);
+      const dir = extractTrackDirectoryPath(t.filePath);
+      m.set(dir, (m.get(dir) || 0) + 1);
+    }
+  }
+
+  const trees: MediaDatabaseFolderTree[] = mediaDatabases.map((db) => {
+    const dirMap = dbDirMaps.get(db.id) || new Map<string, number>();
+    const built = buildFolderTreeNodes(dirMap);
+    return {
+      databaseId: db.id,
+      name: db.name,
+      source: db.source,
+      folderUrl: db.folderUrl,
+      totalTracks: built.totalTracks,
+      rootDirectTrackCount: built.rootDirectTrackCount,
+      children: built.children,
+    };
+  });
+
+  res.json({
+    trees,
+    totalTracks: trees.reduce((acc, item) => acc + item.totalTracks, 0),
+  });
+});
+
+app.post('/api/media/tracks/resolve', async (req: Request, res: Response) => {
+  const rawIds = Array.isArray(req.body?.trackIds) ? req.body.trackIds : [];
+  const trackIds: string[] = rawIds
+    .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+    .slice(0, 1000);
+
+  if (trackIds.length === 0) {
+    res.json({ tracks: [] });
+    return;
+  }
+
+  if (isPostgresEnabled()) {
+    try {
+      const tracks = await getTracksByIdsFromPg(trackIds);
+      res.json({ tracks });
+      return;
+    } catch (err) {
+      console.error('[ShowDrive DB] Failed resolving track IDs from Postgres:', err);
+      res.status(500).json({ error: 'Failed to resolve tracks' });
+      return;
+    }
+  }
+
+  const byId = new Map<string, MediaTrack>();
+  const idSet = new Set(trackIds);
+  for (let i = 0; i < mediaTracks.length; i++) {
+    const t = mediaTracks[i];
+    if (idSet.has(t.id)) {
+      byId.set(t.id, t);
+    }
+  }
+  const ordered = trackIds.map((id) => byId.get(id)).filter((t): t is MediaTrack => Boolean(t));
+  res.json({ tracks: ordered });
+});
+
 app.get('/api/media/tracks', async (req: Request, res: Response) => {
-  const { databaseId, format, query, archived } = req.query;
+  const { databaseId, folderPrefix, format, query, archived } = req.query;
   const rawLimit = Number(req.query.limit);
   const rawOffset = Number(req.query.offset);
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.floor(rawLimit)) : 100;
@@ -4566,6 +4752,10 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
   const archivedMode: 'true' | 'false' | 'all' =
     archived === 'true' ? 'true' : archived === 'all' ? 'all' : 'false';
   const dbFilter = databaseId && databaseId !== 'all' ? String(databaseId) : null;
+  const folderPrefixFilter =
+    typeof folderPrefix === 'string' && folderPrefix.trim()
+      ? folderPrefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+      : null;
   const fmtFilter = format && format !== 'all' ? String(format) : null;
   const qRaw = query ? String(query).trim() : '';
 
@@ -4573,6 +4763,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
     try {
       const pgResult = await queryTracksFromPg({
         databaseId: dbFilter,
+        folderPrefix: folderPrefixFilter,
         format: fmtFilter,
         query: qRaw,
         archived: archivedMode,
@@ -4591,6 +4782,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
   const showArchivedOnly = archivedMode === 'true';
   const includeAllArchivedState = archivedMode === 'all';
   const q = qRaw.toLowerCase();
+  const folderPrefixLower = folderPrefixFilter ? folderPrefixFilter.toLowerCase() : null;
 
   let activeCount = 0;
   let archivedCount = 0;
@@ -4609,6 +4801,15 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
   for (let i = 0; i < mediaTracks.length; i++) {
     const t = mediaTracks[i];
     if (dbFilter && t.databaseId !== dbFilter) continue;
+
+    if (folderPrefixLower) {
+      const normPath = normalizeTrackFilePath(t.filePath).toLowerCase();
+      if (folderPrefixLower === '__root__') {
+        if (normPath.includes('/')) continue;
+      } else {
+        if (!normPath.startsWith(`${folderPrefixLower}/`)) continue;
+      }
+    }
 
     if (t.isArchived) {
       archivedCount += 1;
@@ -4996,20 +5197,23 @@ app.get('/api/playlists', async (_req: Request, res: Response) => {
 
 app.post('/api/playlists', async (req: Request, res: Response) => {
   if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
-  const { name, description, trackIds, targetDurationMin, tags } = req.body;
-  if (!name) {
+  const { name, description, trackIds, targetDurationMin, tags, sortMode } = req.body;
+  if (!name || !String(name).trim()) {
     res.status(400).json({ error: 'Playlist name is required' });
     return;
   }
 
+  const now = Date.now();
   const newPlaylist: Playlist = {
     id: 'pl_' + crypto.randomUUID().slice(0, 8),
     name: String(name).trim(),
-    description: description?.trim() || '',
+    description: typeof description === 'string' ? description.trim() : '',
     trackIds: Array.from(new Set<string>(Array.isArray(trackIds) ? trackIds : [])),
-    createdAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
     targetDurationMin,
-    tags,
+    tags: Array.isArray(tags) ? tags : undefined,
+    sortMode: typeof sortMode === 'string' ? sortMode : undefined,
   };
 
   playlists.push(newPlaylist);
@@ -5018,6 +5222,77 @@ app.post('/api/playlists', async (req: Request, res: Response) => {
   }
   savePlaylistsToDisk();
   res.json({ playlist: newPlaylist });
+});
+
+app.put('/api/playlists/:id', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
+  const playlistId = String(req.params.id || '').trim();
+  if (!playlistId) {
+    res.status(400).json({ error: 'Playlist ID is required' });
+    return;
+  }
+
+  if (isPostgresEnabled() && playlists.length === 0) {
+    try {
+      const pgPlaylists = await loadPlaylistsFromPg();
+      playlists.splice(0, playlists.length, ...pgPlaylists);
+    } catch {
+      // continue with in-memory playlists
+    }
+  }
+
+  const pl = playlists.find((p) => p.id === playlistId);
+  if (!pl) {
+    res.status(404).json({ error: 'Playlist not found' });
+    return;
+  }
+
+  const { name, description, trackIds, targetDurationMin, tags, sortMode } = req.body || {};
+  if (typeof name === 'string' && name.trim()) {
+    pl.name = name.trim();
+  }
+  if (typeof description === 'string') {
+    pl.description = description.trim();
+  }
+  if (Array.isArray(trackIds)) {
+    pl.trackIds = Array.from(
+      new Set<string>(trackIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0))
+    );
+  }
+  if (targetDurationMin !== undefined) {
+    pl.targetDurationMin = Number(targetDurationMin) || 0;
+  }
+  if (Array.isArray(tags)) {
+    pl.tags = tags;
+  }
+  if (typeof sortMode === 'string') {
+    pl.sortMode = sortMode;
+  }
+  pl.updatedAt = Date.now();
+
+  if (isPostgresEnabled()) {
+    await upsertPlaylistToPg(pl).catch((err) => console.error('[ShowDrive DB] Failed updating playlist:', err));
+  }
+  savePlaylistsToDisk();
+  res.json({ playlist: pl });
+});
+
+app.delete('/api/playlists/:id', async (req: Request, res: Response) => {
+  if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
+  const playlistId = String(req.params.id || '').trim();
+  const idx = playlists.findIndex((p) => p.id === playlistId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Playlist not found' });
+    return;
+  }
+  playlists.splice(idx, 1);
+  if (isPostgresEnabled()) {
+    await deletePlaylistFromPg(playlistId).catch((err) =>
+      console.error('[ShowDrive DB] Failed deleting playlist:', err)
+    );
+  }
+  savePlaylistsToDisk();
+  res.json({ success: true, deletedId: playlistId });
 });
 
 app.post('/api/playlists/generate', async (req: Request, res: Response) => {

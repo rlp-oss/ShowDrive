@@ -1,5 +1,13 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { MediaDatabase, MediaTrack, Playlist, TrackFormat, MediaSourceType, SongRequest } from '../types';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import {
+  MediaDatabase,
+  MediaTrack,
+  MediaDatabaseFolderTree,
+  Playlist,
+  TrackFormat,
+  MediaSourceType,
+  SongRequest,
+} from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
 import {
   initGoogleDriveAuth,
@@ -27,6 +35,7 @@ import {
   Music,
   Video,
   Disc,
+  Disc3,
   FolderOpen,
   CheckCircle2,
   Archive,
@@ -59,9 +68,19 @@ import {
   Minimize2,
   FolderPlus,
   Lock,
+  GripVertical,
+  PanelLeft,
 } from 'lucide-react';
 
 import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
+import { LibraryFolderTreeMenu } from './LibraryFolderTreeMenu';
+import {
+  AutoMixPlaylistWindow,
+  AUTOMIX_DRAG_MIME,
+  AutoMixDragPayload,
+  AutoMixSortMode,
+  sortAutoMixTracks,
+} from './AutoMixPlaylistWindow';
 import {
   idbSaveDatabase,
   idbSaveDatabases,
@@ -78,6 +97,7 @@ interface MediaDatabaseManagerProps {
   onLoadTrackToDeck?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
   dockMode?: boolean;
+  embeddedInTab?: boolean;
   externalTabRequest?: { tab: 'tracks' | 'databases' | 'playlists' | 'streaming'; nonce: number } | null;
   streamingSlot?: React.ReactNode;
   djDeckMode?: boolean;
@@ -512,6 +532,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   onLoadTrackToDeck,
   onRequestLibraryTrackLoad,
   dockMode = false,
+  embeddedInTab = false,
   externalTabRequest = null,
   streamingSlot,
   djDeckMode = false,
@@ -576,13 +597,69 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     formatCounts: { all: 0, zip: 0, 'cdg+mp3': 0, mp4: 0, mp3: 0, wav: 0 },
   });
 
-  // Filters
+  // Filters & Folder Tree
   const [selectedFormat, setSelectedFormat] = useState<string>('all');
   const [selectedDbId, setSelectedDbId] = useState<string>('all');
+  const [selectedFolderPrefix, setSelectedFolderPrefix] = useState<string | null>(null);
+  const [folderTrees, setFolderTrees] = useState<MediaDatabaseFolderTree[]>([]);
+  const [folderTreeLoading, setFolderTreeLoading] = useState(false);
+  const [showFolderTree, setShowFolderTree] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = window.localStorage.getItem('showdrive_show_folder_tree');
+    return saved !== 'false';
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [expandedPlaylists, setExpandedPlaylists] = useState<Record<string, boolean>>({});
+
+  // Multi-select tracks for batch drag-and-drop into AutoMix
+  const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
+  const lastClickedTrackIdxRef = useRef<number | null>(null);
+
+  // Hideable AutoMix Playlist Window state (persisted draft)
+  const [showAutoMixWindow, setShowAutoMixWindow] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = window.localStorage.getItem('showdrive_show_automix_window');
+    return saved !== 'false';
+  });
+  const [autoMixTracks, setAutoMixTracks] = useState<MediaTrack[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('showdrive_automix_draft');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed?.tracks) ? parsed.tracks : [];
+    } catch {
+      return [];
+    }
+  });
+  const [autoMixName, setAutoMixName] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'AutoMix Set';
+    try {
+      const raw = window.localStorage.getItem('showdrive_automix_draft');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return typeof parsed?.name === 'string' && parsed.name.trim() ? parsed.name : 'AutoMix Set';
+    } catch {
+      return 'AutoMix Set';
+    }
+  });
+  const [autoMixPlaylistId, setAutoMixPlaylistId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.localStorage.getItem('showdrive_automix_draft');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return typeof parsed?.playlistId === 'string' ? parsed.playlistId : null;
+    } catch {
+      return null;
+    }
+  });
+  const [autoMixSortMode, setAutoMixSortMode] = useState<AutoMixSortMode>('custom');
+  const [autoMixDirty, setAutoMixDirty] = useState(false);
+  const [autoMixDropBusy, setAutoMixDropBusy] = useState(false);
+  const [autoMixSaving, setAutoMixSaving] = useState(false);
+  const [autoMixStatus, setAutoMixStatus] = useState<string | null>(null);
+  const [autoMixBtnDragOver, setAutoMixBtnDragOver] = useState(false);
 
   // Modals & Forms
   const [isNewDbModalOpen, setIsNewDbModalOpen] = useState(false);
@@ -796,10 +873,67 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Reset pagination when filters change
+  // Persist Folder Tree & AutoMix visibility and draft queue
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('showdrive_show_folder_tree', String(showFolderTree));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showFolderTree]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('showdrive_show_automix_window', String(showAutoMixWindow));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showAutoMixWindow]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        'showdrive_automix_draft',
+        JSON.stringify({
+          name: autoMixName,
+          playlistId: autoMixPlaylistId,
+          tracks: autoMixTracks.slice(0, 500),
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [autoMixName, autoMixPlaylistId, autoMixTracks]);
+
+  const showAutoMixNotice = useCallback((msg: string) => {
+    setAutoMixStatus(msg);
+    setTimeout(() => {
+      setAutoMixStatus((curr) => (curr === msg ? null : curr));
+    }, 3500);
+  }, []);
+
+  const fetchFolderTree = useCallback(async () => {
+    setFolderTreeLoading(true);
+    try {
+      const res = await safeFetchJson<{ trees: MediaDatabaseFolderTree[]; totalTracks?: number }>(
+        `/api/media/folder-tree?archived=${showArchived ? 'true' : 'false'}`,
+        undefined,
+        { trees: [] }
+      );
+      if (Array.isArray(res.data?.trees)) {
+        setFolderTrees(res.data.trees);
+      }
+    } finally {
+      setFolderTreeLoading(false);
+    }
+  }, [showArchived]);
+
+  // Reset pagination & multi-selection when filters change
   useEffect(() => {
     setTrackOffset(0);
-  }, [selectedFormat, selectedDbId, showArchived]);
+    setSelectedTrackIds([]);
+    lastClickedTrackIdxRef.current = null;
+  }, [selectedFormat, selectedDbId, selectedFolderPrefix, showArchived]);
 
   // Fetch paginated tracks from server (never pulls 250k tracks at once)
   const fetchTrackPage = async (offsetOverride?: number) => {
@@ -810,6 +944,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     params.set('archived', showArchived ? 'true' : 'false');
     if (selectedFormat !== 'all') params.set('format', selectedFormat);
     if (selectedDbId !== 'all') params.set('databaseId', selectedDbId);
+    if (selectedFolderPrefix) params.set('folderPrefix', selectedFolderPrefix);
     if (debouncedQuery.trim()) params.set('query', debouncedQuery.trim());
 
     const trackRes = await safeFetchJson<{
@@ -841,7 +976,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     }
   };
 
-  // Load databases, paginated tracks, and playlists (auto-restores from IndexedDB if server reset)
+  // Load databases, paginated tracks, folder tree, and playlists (auto-restores from IndexedDB if server reset)
   const fetchData = async (offsetOverride?: number) => {
     try {
       setLoading(true);
@@ -849,6 +984,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         safeFetchJson<{ databases: MediaDatabase[] }>('/api/media/databases', undefined, { databases: [] }),
         safeFetchJson<{ playlists: Playlist[] }>('/api/playlists', undefined, { playlists: [] }),
         fetchTrackPage(offsetOverride),
+        fetchFolderTree(),
       ]);
 
       const serverDbs = dbRes.data?.databases || [];
@@ -984,7 +1120,339 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   useEffect(() => {
     fetchTrackPage().catch(() => {});
-  }, [trackOffset, selectedFormat, selectedDbId, debouncedQuery, showArchived]);
+  }, [trackOffset, selectedFormat, selectedDbId, selectedFolderPrefix, debouncedQuery, showArchived]);
+
+  useEffect(() => {
+    void fetchFolderTree();
+  }, [fetchFolderTree]);
+
+  // AutoMix Playlist Handlers (drag-and-drop folder/selection/single, sort, rename, save, load, deck launch)
+  const appendTracksToAutoMix = useCallback(
+    (incoming: MediaTrack[], sourceLabel?: string) => {
+      if (!incoming || incoming.length === 0) {
+        showAutoMixNotice('No playable tracks found to add.');
+        return;
+      }
+      let addedCount = 0;
+      setAutoMixTracks((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const uniqueNew = incoming.filter((t) => !existingIds.has(t.id));
+        addedCount = uniqueNew.length;
+        if (uniqueNew.length === 0) return prev;
+        const combined = [...prev, ...uniqueNew];
+        return autoMixSortMode === 'custom' ? combined : sortAutoMixTracks(combined, autoMixSortMode);
+      });
+      setShowAutoMixWindow(true);
+      if (addedCount > 0) {
+        setAutoMixDirty(true);
+        showAutoMixNotice(
+          sourceLabel
+            ? `Added ${addedCount} ${addedCount === 1 ? 'track' : 'tracks'} from "${sourceLabel}"`
+            : `Added ${addedCount} ${addedCount === 1 ? 'track' : 'tracks'} to AutoMix`
+        );
+      } else {
+        showAutoMixNotice('Those tracks are already in AutoMix');
+      }
+    },
+    [autoMixSortMode, showAutoMixNotice]
+  );
+
+  const handleAddFolderToAutoMix = useCallback(
+    async (databaseId: string, folderPrefix: string | null, folderLabel: string) => {
+      setShowAutoMixWindow(true);
+      setAutoMixDropBusy(true);
+      try {
+        const params = new URLSearchParams();
+        params.set('limit', '500');
+        params.set('offset', '0');
+        params.set('archived', 'false');
+        if (databaseId && databaseId !== 'all') params.set('databaseId', databaseId);
+        if (folderPrefix) params.set('folderPrefix', folderPrefix);
+        const res = await safeFetchJson<{ tracks: MediaTrack[]; totalMatched?: number }>(
+          `/api/media/tracks?${params.toString()}`,
+          undefined,
+          { tracks: [] }
+        );
+        const fetched = res.data?.tracks || [];
+        appendTracksToAutoMix(fetched, folderLabel);
+      } finally {
+        setAutoMixDropBusy(false);
+      }
+    },
+    [appendTracksToAutoMix]
+  );
+
+  const handleAutoMixDropPayload = useCallback(
+    (payload: AutoMixDragPayload) => {
+      if (payload.kind === 'folder') {
+        void handleAddFolderToAutoMix(payload.databaseId, payload.folderPrefix, payload.label);
+      } else if (payload.kind === 'tracks' && Array.isArray(payload.tracks)) {
+        const label =
+          payload.tracks.length === 1
+            ? payload.tracks[0]?.title
+            : `${payload.tracks.length} selected songs`;
+        appendTracksToAutoMix(payload.tracks, label);
+      }
+    },
+    [appendTracksToAutoMix, handleAddFolderToAutoMix]
+  );
+
+  const handleAutoMixSortChange = useCallback((mode: AutoMixSortMode) => {
+    setAutoMixSortMode(mode);
+    if (mode !== 'custom') {
+      setAutoMixTracks((prev) => sortAutoMixTracks(prev, mode));
+      setAutoMixDirty(true);
+    }
+  }, []);
+
+  const handleAutoMixShuffle = useCallback(() => {
+    setAutoMixSortMode('custom');
+    setAutoMixTracks((prev) => {
+      const next = [...prev];
+      for (let i = next.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [next[i], next[j]] = [next[j], next[i]];
+      }
+      return next;
+    });
+    setAutoMixDirty(true);
+    showAutoMixNotice('Shuffled AutoMix order');
+  }, [showAutoMixNotice]);
+
+  const handleAutoMixReverse = useCallback(() => {
+    setAutoMixSortMode('custom');
+    setAutoMixTracks((prev) => [...prev].reverse());
+    setAutoMixDirty(true);
+    showAutoMixNotice('Reversed AutoMix order');
+  }, [showAutoMixNotice]);
+
+  const handleAutoMixReorder = useCallback((fromIdx: number, toIdx: number) => {
+    setAutoMixSortMode('custom');
+    setAutoMixTracks((prev) => {
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+    setAutoMixDirty(true);
+  }, []);
+
+  const handleAutoMixRemoveTrack = useCallback((trackId: string) => {
+    setAutoMixTracks((prev) => prev.filter((t) => t.id !== trackId));
+    setAutoMixDirty(true);
+  }, []);
+
+  const handleAutoMixClear = useCallback(() => {
+    setAutoMixTracks([]);
+    setAutoMixDirty(true);
+  }, []);
+
+  const handleAutoMixNew = useCallback(() => {
+    setAutoMixPlaylistId(null);
+    setAutoMixName(`AutoMix Set ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`);
+    setAutoMixTracks([]);
+    setAutoMixSortMode('custom');
+    setAutoMixDirty(false);
+    showAutoMixNotice('Started new AutoMix playlist');
+  }, [showAutoMixNotice]);
+
+  const handleSaveAutoMixPlaylist = useCallback(
+    async (mode: 'save' | 'save_as') => {
+      const trimmedName = autoMixName.trim();
+      if (!trimmedName || autoMixTracks.length === 0) return;
+      setAutoMixSaving(true);
+      try {
+        const totalDurationMin = Math.max(
+          1,
+          Math.round(autoMixTracks.reduce((acc, t) => acc + (t.durationSec || 0), 0) / 60)
+        );
+        const payload = {
+          name: trimmedName,
+          description: `AutoMix playlist (${autoMixTracks.length} tracks · ${totalDurationMin}m)`,
+          trackIds: autoMixTracks.map((t) => t.id),
+          targetDurationMin: totalDurationMin,
+          tags: ['AutoMix'],
+          sortMode: autoMixSortMode,
+        };
+
+        const isUpdating = mode === 'save' && Boolean(autoMixPlaylistId);
+        const url = isUpdating ? `/api/playlists/${encodeURIComponent(autoMixPlaylistId!)}` : '/api/playlists';
+        const res = await safeFetchJson<{ playlist?: Playlist; error?: string }>(url, {
+          method: isUpdating ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        const saved = res.data?.playlist;
+        if (saved) {
+          setAutoMixPlaylistId(saved.id);
+          setAutoMixDirty(false);
+          setPlaylists((prev) => {
+            const exists = prev.some((p) => p.id === saved.id);
+            const next = exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev];
+            void idbSavePlaylists(next);
+            return next;
+          });
+          showAutoMixNotice(isUpdating ? `Updated "${saved.name}"` : `Saved "${saved.name}"`);
+        } else {
+          showAutoMixNotice(res.data?.error || 'Could not save playlist');
+        }
+      } finally {
+        setAutoMixSaving(false);
+      }
+    },
+    [autoMixName, autoMixPlaylistId, autoMixSortMode, autoMixTracks, showAutoMixNotice]
+  );
+
+  const handleLoadSavedPlaylistIntoAutoMix = useCallback(
+    async (playlistId: string) => {
+      const target = playlists.find((p) => p.id === playlistId);
+      if (!target) return;
+      setShowAutoMixWindow(true);
+      setAutoMixDropBusy(true);
+      try {
+        const res = await safeFetchJson<{ tracks: MediaTrack[] }>('/api/media/tracks/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trackIds: target.trackIds }),
+        });
+        let resolved = res.data?.tracks || [];
+        if (resolved.length === 0 && target.trackIds.length > 0) {
+          const localById = new Map(tracks.map((t) => [t.id, t]));
+          resolved = target.trackIds.map((id) => localById.get(id)).filter((t): t is MediaTrack => Boolean(t));
+        }
+        setAutoMixPlaylistId(target.id);
+        setAutoMixName(target.name);
+        setAutoMixSortMode((target.sortMode as AutoMixSortMode) || 'custom');
+        setAutoMixTracks(resolved);
+        setAutoMixDirty(false);
+        showAutoMixNotice(`Loaded "${target.name}" (${resolved.length} tracks)`);
+      } finally {
+        setAutoMixDropBusy(false);
+      }
+    },
+    [playlists, showAutoMixNotice, tracks]
+  );
+
+  const handleDeleteSavedPlaylist = useCallback(
+    async (playlistId: string) => {
+      const res = await safeFetchJson<{ success?: boolean }>(`/api/playlists/${encodeURIComponent(playlistId)}`, {
+        method: 'DELETE',
+      });
+      if (res.data?.success) {
+        setPlaylists((prev) => {
+          const next = prev.filter((p) => p.id !== playlistId);
+          void idbSavePlaylists(next);
+          return next;
+        });
+        if (autoMixPlaylistId === playlistId) {
+          setAutoMixPlaylistId(null);
+          setAutoMixDirty(true);
+        }
+        showAutoMixNotice('Deleted saved playlist');
+      }
+    },
+    [autoMixPlaylistId, showAutoMixNotice]
+  );
+
+  const handleStartAutoMixOnDecks = useCallback(() => {
+    if (autoMixTracks.length === 0) return;
+    window.dispatchEvent(
+      new CustomEvent('showdrive:load-automix-playlist', {
+        detail: {
+          name: autoMixName.trim() || 'AutoMix Playlist',
+          tracks: autoMixTracks,
+          autoplay: true,
+        },
+      })
+    );
+    showAutoMixNotice(`Loaded ${autoMixTracks.length} tracks onto DJ Decks (AutoMix ON)`);
+  }, [autoMixName, autoMixTracks, showAutoMixNotice]);
+
+  // Multi-select helpers for Tracks list
+  const selectedTrackIdSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
+
+  const handleToggleSelectTrack = useCallback(
+    (trackId: string, rowIndex: number, shiftKey: boolean) => {
+      setSelectedTrackIds((prev) => {
+        const next = new Set(prev);
+        if (shiftKey && lastClickedTrackIdxRef.current !== null && lastClickedTrackIdxRef.current !== rowIndex) {
+          const start = Math.min(lastClickedTrackIdxRef.current, rowIndex);
+          const end = Math.max(lastClickedTrackIdxRef.current, rowIndex);
+          for (let i = start; i <= end; i++) {
+            const tr = tracks[i];
+            if (tr && !tr.isArchived) next.add(tr.id);
+          }
+        } else if (next.has(trackId)) {
+          next.delete(trackId);
+        } else {
+          next.add(trackId);
+        }
+        return Array.from(next);
+      });
+      lastClickedTrackIdxRef.current = rowIndex;
+    },
+    [tracks]
+  );
+
+  const handleSelectAllVisibleTracks = useCallback(() => {
+    const activeVisibleIds = tracks.filter((t) => !t.isArchived).map((t) => t.id);
+    if (activeVisibleIds.length > 0 && activeVisibleIds.every((id) => selectedTrackIdSet.has(id))) {
+      setSelectedTrackIds([]);
+    } else {
+      setSelectedTrackIds(activeVisibleIds);
+    }
+  }, [selectedTrackIdSet, tracks]);
+
+  const handleAddSelectedToAutoMix = useCallback(() => {
+    if (selectedTrackIds.length === 0) return;
+    const selected = tracks.filter((t) => selectedTrackIdSet.has(t.id));
+    appendTracksToAutoMix(selected, `${selected.length} selected songs`);
+    setSelectedTrackIds([]);
+  }, [appendTracksToAutoMix, selectedTrackIdSet, selectedTrackIds.length, tracks]);
+
+  const handleTrackRowDragStart = useCallback(
+    (e: React.DragEvent, track: MediaTrack) => {
+      const dragTracks =
+        selectedTrackIdSet.has(track.id) && selectedTrackIds.length > 1
+          ? tracks.filter((t) => selectedTrackIdSet.has(t.id))
+          : [track];
+      const payload: AutoMixDragPayload = {
+        kind: 'tracks',
+        tracks: dragTracks,
+      };
+      e.dataTransfer.setData(AUTOMIX_DRAG_MIME, JSON.stringify(payload));
+      e.dataTransfer.setData(
+        'text/plain',
+        dragTracks.length === 1 ? `${track.artist} - ${track.title}` : `${dragTracks.length} selected tracks`
+      );
+      e.dataTransfer.effectAllowed = 'copy';
+    },
+    [selectedTrackIdSet, selectedTrackIds.length, tracks]
+  );
+
+  // Fallback folder trees built from connected databases if server tree hasn't hydrated yet
+  const effectiveFolderTrees = useMemo<MediaDatabaseFolderTree[]>(() => {
+    if (folderTrees.length > 0) return folderTrees;
+    return databases.map((db) => ({
+      databaseId: db.id,
+      name: db.name,
+      source: db.source,
+      folderUrl: db.folderUrl,
+      totalTracks: db.trackCount || 0,
+      rootDirectTrackCount: db.trackCount || 0,
+      children: [],
+    }));
+  }, [databases, folderTrees]);
+
+  const activeFolderLabel = useMemo(() => {
+    if (selectedDbId === 'all' && !selectedFolderPrefix) return null;
+    const dbName = databases.find((d) => d.id === selectedDbId)?.name || 'Folder';
+    if (!selectedFolderPrefix) return dbName;
+    if (selectedFolderPrefix === '__root__') return `${dbName} / Root files`;
+    return `${dbName} / ${selectedFolderPrefix.replace(/\//g, ' / ')}`;
+  }, [databases, selectedDbId, selectedFolderPrefix]);
 
   // Process & save scanned tracks to database in safe memory-bounded batches
   const importScannedTracks = async (
@@ -1924,13 +2392,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         handleDrop(e);
       }}
       className={`relative bg-neutral-900 border transition-all duration-200 shadow-xl ${
-        dockMode
-          ? dockSize === 'collapsed'
-            ? 'shrink-0 rounded-xl px-2.5 py-1.5'
-            : dockSize === 'expanded'
-              ? 'shrink-0 rounded-xl p-2.5 flex flex-col gap-1.5 lg:h-[400px] xl:h-[460px] lg:overflow-hidden'
-              : 'shrink-0 rounded-xl p-2.5 flex flex-col gap-1.5 lg:h-[210px] xl:h-[238px] lg:overflow-hidden'
-          : 'rounded-3xl p-5 md:p-6 space-y-4'
+        embeddedInTab
+          ? 'flex-1 min-h-0 h-full rounded-xl p-2.5 flex flex-col gap-2 overflow-hidden'
+          : dockMode
+            ? dockSize === 'collapsed'
+              ? 'shrink-0 rounded-xl px-2.5 py-1.5'
+              : dockSize === 'expanded'
+                ? 'shrink-0 rounded-xl p-2.5 flex flex-col gap-1.5 lg:h-[400px] xl:h-[460px] lg:overflow-hidden'
+                : 'shrink-0 rounded-xl p-2.5 flex flex-col gap-1.5 lg:h-[210px] xl:h-[238px] lg:overflow-hidden'
+            : 'rounded-3xl p-5 md:p-6 space-y-4'
       } ${
         isDragOver && !libraryReadOnly ? 'border-amber-400 bg-neutral-900/95 ring-4 ring-amber-400/20' : 'border-neutral-800'
       }`}
@@ -1961,7 +2431,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       {/* UNIFIED LIBRARY FILE DISPLAY HEADER BAR */}
       <div
         className={`shrink-0 flex flex-col xl:flex-row xl:items-center justify-between gap-2 ${
-          dockMode && dockSize === 'collapsed' ? '' : 'border-b border-neutral-800 pb-1.5'
+          dockMode && !embeddedInTab && dockSize === 'collapsed' ? '' : 'border-b border-neutral-800 pb-1.5'
         }`}
       >
         {/* Left: Brand Title & Segmented Library Views */}
@@ -2075,8 +2545,69 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           )}
         </div>
 
-        {/* Right: Folder / URL Destination Button + Dock Height Toggle */}
+        {/* Right: Folder Tree Toggle, Hideable AutoMix Toggle, Folder/URL Button + Dock Height Toggle */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {activeTab === 'tracks' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowFolderTree((v) => !v)}
+                className={`h-7 px-2 rounded-lg text-[11px] font-semibold border flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  showFolderTree
+                    ? 'bg-neutral-800 text-white border-neutral-600'
+                    : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white'
+                }`}
+                title={showFolderTree ? 'Hide Folder Tree' : 'Show Folder Tree'}
+              >
+                <PanelLeft className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Folders</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAutoMixWindow((v) => !v)}
+                onDragOver={(e) => {
+                  const types = Array.from(e.dataTransfer.types || []);
+                  if (types.includes(AUTOMIX_DRAG_MIME)) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                    setAutoMixBtnDragOver(true);
+                  }
+                }}
+                onDragLeave={() => setAutoMixBtnDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setAutoMixBtnDragOver(false);
+                  const raw = e.dataTransfer.getData(AUTOMIX_DRAG_MIME);
+                  if (raw) {
+                    try {
+                      const parsed = JSON.parse(raw) as AutoMixDragPayload;
+                      handleAutoMixDropPayload(parsed);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }}
+                className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  autoMixBtnDragOver
+                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400 ring-1 ring-cyan-400/50'
+                    : showAutoMixWindow
+                    ? 'bg-neutral-800 text-white border-cyan-500/50'
+                    : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:text-white hover:border-neutral-700'
+                }`}
+                title={
+                  showAutoMixWindow
+                    ? 'Hide AutoMix Playlist Window'
+                    : 'Show AutoMix Playlist Window (or drop folders/tracks directly here)'
+                }
+              >
+                <Disc3 className="w-3.5 h-3.5 text-cyan-400" />
+                <span>AutoMix</span>
+                <span className="font-mono tabular-nums text-[10px] text-neutral-400">{autoMixTracks.length}</span>
+              </button>
+            </>
+          )}
+
           {!libraryReadOnly ? (
             <button
               type="button"
@@ -2097,7 +2628,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
             </div>
           )}
 
-          {dockMode && (
+          {dockMode && !embeddedInTab && (
             <div className="flex items-center bg-neutral-950 border border-neutral-800 rounded-lg p-0.5">
               <button
                 type="button"
@@ -2168,12 +2699,12 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         </div>
       )}
 
-      {/* BODY (Hidden cleanly when Dock is collapsed to Search Bar) */}
-      {(!dockMode || dockSize !== 'collapsed') && (
-        <div className={dockMode ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}>
+      {/* BODY (Hidden cleanly when Dock is collapsed to Search Bar; always visible in embedded tab mode) */}
+      {(!dockMode || embeddedInTab || dockSize !== 'collapsed') && (
+        <div className={dockMode || embeddedInTab ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : ''}>
           {/* TAB 1: TRACKS ARCHIVE */}
           {activeTab === 'tracks' && (
-            <div className={dockMode ? 'flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden' : 'space-y-3'}>
+            <div className={dockMode || embeddedInTab ? 'flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden' : 'space-y-3'}>
               {/* Compact Filter Strip */}
               <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2203,7 +2734,10 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={selectedDbId}
-                    onChange={(e) => setSelectedDbId(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedDbId(e.target.value);
+                      setSelectedFolderPrefix(null);
+                    }}
                     className="bg-neutral-950 border border-neutral-800 rounded-lg px-2.5 py-1 text-xs text-neutral-200 focus:outline-none focus:border-cyan-500 max-w-[220px]"
                     title="Filter by connected folder"
                   >
@@ -2238,213 +2772,396 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                 </div>
               </div>
 
-              {/* Tracks List */}
+              {/* Active Folder Breadcrumb & Multi-Select Action Bar */}
+              {(activeFolderLabel || selectedTrackIds.length > 0 || (!showArchived && filteredTracks.length > 0)) && (
+                <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    {!showArchived && filteredTracks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSelectAllVisibleTracks}
+                        className="flex items-center gap-1.5 text-[11px] text-neutral-300 hover:text-white whitespace-nowrap cursor-pointer"
+                        title="Select or deselect all visible tracks (Shift+click for ranges)"
+                      >
+                        {selectedTrackIds.length > 0 &&
+                        filteredTracks.filter((t) => !t.isArchived).every((t) => selectedTrackIdSet.has(t.id)) ? (
+                          <CheckSquare className="w-3.5 h-3.5 text-cyan-400" />
+                        ) : (
+                          <Square className="w-3.5 h-3.5 text-neutral-500" />
+                        )}
+                        <span>
+                          {selectedTrackIds.length > 0
+                            ? `${selectedTrackIds.length} selected`
+                            : 'Select tracks'}
+                        </span>
+                      </button>
+                    )}
+
+                    {activeFolderLabel && (
+                      <div className="flex items-center gap-1.5 text-[11px] text-neutral-300 min-w-0">
+                        <span className="text-neutral-600">·</span>
+                        <FolderTree className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate font-mono text-[11px] text-neutral-200">{activeFolderLabel}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedDbId('all');
+                            setSelectedFolderPrefix(null);
+                          }}
+                          className="text-neutral-400 hover:text-white cursor-pointer shrink-0"
+                          title="Clear folder filter"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {activeFolderLabel && !showArchived && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleAddFolderToAutoMix(
+                            selectedDbId,
+                            selectedFolderPrefix,
+                            activeFolderLabel
+                          )
+                        }
+                        className="h-6 px-2 rounded-md bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-cyan-300 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        title="Add all tracks in this folder to AutoMix"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Folder to AutoMix</span>
+                      </button>
+                    )}
+
+                    {selectedTrackIds.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleAddSelectedToAutoMix}
+                          className="h-6 px-2.5 rounded-md bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add {selectedTrackIds.length} to AutoMix</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTrackIds([])}
+                          className="h-6 px-2 rounded-md bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white text-[11px] whitespace-nowrap cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 3-Pane Studio Workspace: Expandable Folder Tree | Tracks List | Hideable AutoMix Window */}
               <div
-                className={`space-y-1 overflow-y-auto pr-1 ${
-                  dockMode ? 'flex-1 min-h-0' : 'max-h-[460px]'
+                className={`flex flex-col lg:flex-row gap-2 ${
+                  dockMode || embeddedInTab ? 'flex-1 min-h-0 overflow-hidden' : ''
                 }`}
               >
-            {filteredTracks.length === 0 ? (
-              <div className="text-center py-12 border border-neutral-800/80 rounded-2xl bg-neutral-950/40 space-y-3">
-                <FolderTree className="w-10 h-10 text-neutral-600 mx-auto" />
-                <div className="text-sm font-bold text-neutral-300">
-                  {showArchived ? 'No soft-archived tracks found' : 'No active tracks match your current filter'}
-                </div>
-                <p className="text-xs text-neutral-500 max-w-sm mx-auto">
-                  {showArchived
-                    ? 'Archived songs will appear here when you soft-remove them from active view.'
-                    : 'Scan a local folder with subdirectories to discover .zip packages, CDG, and MP4 karaoke tracks.'}
-                </p>
-                {!showArchived && (
-                  <button
-                    onClick={() => handlePickLocalDirectory()}
-                    className="py-1.5 px-3 rounded-xl bg-amber-500 text-neutral-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5" /> Scan Local Folder
-                  </button>
+                {/* Left Pane: Expandable Folder Tree Menu */}
+                {showFolderTree && (
+                  <LibraryFolderTreeMenu
+                    trees={effectiveFolderTrees}
+                    totalVaultCount={totalVaultCount}
+                    selectedDbId={selectedDbId}
+                    selectedFolderPrefix={selectedFolderPrefix}
+                    onSelectFolder={(dbId, prefix) => {
+                      setSelectedDbId(dbId);
+                      setSelectedFolderPrefix(prefix);
+                    }}
+                    onAddFolderToAutoMix={(dbId, prefix, label) => {
+                      void handleAddFolderToAutoMix(dbId, prefix, label);
+                    }}
+                    onConnectFolder={() => setIsDestinationModalOpen(true)}
+                    libraryReadOnly={libraryReadOnly}
+                    loading={folderTreeLoading}
+                  />
                 )}
-              </div>
-            ) : (
-              filteredTracks.map((track, trackIdx) => {
-                const badge = FORMAT_BADGES[track.format] || FORMAT_BADGES.mp3;
-                const pathParts = track.filePath ? track.filePath.split('/') : [];
-                const subfolderName = pathParts.length > 1 ? pathParts.slice(0, -1).join(' / ') : null;
 
-                return (
+                {/* Center Pane: Draggable & Multi-Selectable Tracks List */}
+                <div
+                  className={`flex-1 min-w-0 flex flex-col ${
+                    dockMode || embeddedInTab ? 'min-h-0 overflow-hidden' : ''
+                  }`}
+                >
                   <div
-                    key={`${track.id}_${trackIdx}`}
-                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 p-3 rounded-xl bg-neutral-950/70 border border-neutral-800 hover:border-neutral-700 transition"
+                    className={`space-y-1 overflow-y-auto pr-1 ${
+                      dockMode || embeddedInTab ? 'flex-1 min-h-0' : 'max-h-[480px]'
+                    }`}
                   >
-                    <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                      <span
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 whitespace-nowrap ${badge.color}`}
-                      >
-                        {badge.icon}
-                        {badge.label}
-                      </span>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                          <span className="font-bold text-sm text-white truncate max-w-full">{track.title}</span>
-                          {track.discId && (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded font-mono font-bold whitespace-nowrap shrink-0">
-                              {track.discId}
-                            </span>
-                          )}
-                          {track.key && (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-neutral-800 text-amber-300 rounded whitespace-nowrap shrink-0">
-                              {track.key}
-                            </span>
-                          )}
-                          {track.bpm && (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-neutral-800 text-neutral-400 rounded whitespace-nowrap shrink-0">
-                              {track.bpm} BPM
-                            </span>
-                          )}
-                          {track.source === 'youtube' && (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded font-semibold flex items-center gap-1 whitespace-nowrap shrink-0">
-                              <Youtube className="w-2.5 h-2.5" /> YouTube
-                            </span>
-                          )}
-                          {track.source === 'spotify' && (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded font-semibold flex items-center gap-1 whitespace-nowrap shrink-0">
-                              <Headphones className="w-2.5 h-2.5" /> Spotify B2B
-                            </span>
-                          )}
-                          {track.source === 'karafun' && (
-                            <span className="text-[10px] px-1.5 py-0.5 bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded font-semibold flex items-center gap-1 whitespace-nowrap shrink-0">
-                              <Radio className="w-2.5 h-2.5" /> KaraFun
-                            </span>
-                          )}
+                    {filteredTracks.length === 0 ? (
+                      <div className="text-center py-12 border border-neutral-800/80 rounded-2xl bg-neutral-950/40 space-y-3">
+                        <FolderTree className="w-10 h-10 text-neutral-600 mx-auto" />
+                        <div className="text-sm font-bold text-neutral-300">
+                          {showArchived ? 'No soft-archived tracks found' : 'No active tracks match your current filter'}
                         </div>
+                        <p className="text-xs text-neutral-500 max-w-sm mx-auto">
+                          {showArchived
+                            ? 'Archived songs will appear here when you soft-remove them from active view.'
+                            : 'Scan a local folder with subdirectories to discover .zip packages, CDG, and MP4 karaoke tracks.'}
+                        </p>
+                        {!showArchived && (
+                          <button
+                            onClick={() => handlePickLocalDirectory()}
+                            className="py-1.5 px-3 rounded-xl bg-amber-500 text-neutral-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" /> Scan Local Folder
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      filteredTracks.map((track, trackIdx) => {
+                        const badge = FORMAT_BADGES[track.format] || FORMAT_BADGES.mp3;
+                        const pathParts = track.filePath ? track.filePath.replace(/\\/g, '/').split('/') : [];
+                        const subfolderName = pathParts.length > 1 ? pathParts.slice(0, -1).join(' / ') : null;
+                        const isTrackSelected = selectedTrackIdSet.has(track.id);
 
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-400 mt-0.5">
-                          <span className="text-neutral-300 font-medium truncate max-w-full">{track.artist}</span>
-                          <span>•</span>
-                          <span className="text-neutral-400 text-[11px]">{track.genre}</span>
-                          {subfolderName && (
-                            <>
-                              <span>•</span>
-                              <span className="text-amber-400/80 text-[10px] font-mono flex items-center gap-1 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 truncate max-w-xs">
-                                <FolderTree className="w-2.5 h-2.5 shrink-0" />
-                                {subfolderName}
+                        return (
+                          <div
+                            key={`${track.id}_${trackIdx}`}
+                            draggable={!track.isArchived}
+                            onDragStart={(e) => handleTrackRowDragStart(e, track)}
+                            className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-2.5 p-2.5 rounded-xl border transition ${
+                              isTrackSelected
+                                ? 'bg-cyan-950/25 border-cyan-500/50'
+                                : 'bg-neutral-950/70 border-neutral-800 hover:border-neutral-700'
+                            }`}
+                          >
+                            <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+                              {!track.isArchived && (
+                                <div className="flex items-center gap-1 shrink-0 pt-0.5 sm:pt-0">
+                                  <span
+                                    className="inline-flex items-center cursor-grab shrink-0"
+                                    title={
+                                      isTrackSelected && selectedTrackIds.length > 1
+                                        ? `Drag ${selectedTrackIds.length} selected tracks to AutoMix`
+                                        : 'Drag track into AutoMix'
+                                    }
+                                  >
+                                    <GripVertical className="w-3.5 h-3.5 text-neutral-600 hover:text-neutral-400" />
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleToggleSelectTrack(track.id, trackIdx, e.shiftKey);
+                                    }}
+                                    className="text-neutral-500 hover:text-cyan-300 cursor-pointer shrink-0"
+                                    title="Select track (Shift+click for range)"
+                                    aria-label={isTrackSelected ? `Deselect ${track.title}` : `Select ${track.title}`}
+                                  >
+                                    {isTrackSelected ? (
+                                      <CheckSquare className="w-4 h-4 text-cyan-400" />
+                                    ) : (
+                                      <Square className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border flex items-center gap-1 shrink-0 whitespace-nowrap ${badge.color}`}
+                              >
+                                {badge.icon}
+                                <span className="hidden xl:inline">{badge.label}</span>
                               </span>
-                            </>
-                          )}
-                          {!subfolderName && track.filePath && (
-                            <>
-                              <span>•</span>
-                              <span className="text-neutral-500 text-[11px] truncate max-w-xs">{track.filePath}</span>
-                            </>
-                          )}
-                          {track.fileSizeBytes && (
-                            <span className="text-neutral-500 text-[10px] whitespace-nowrap">
-                              ({(track.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB)
-                            </span>
-                          )}
-                        </div>
+
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-bold text-xs sm:text-sm text-white truncate max-w-full">
+                                    {track.title}
+                                  </span>
+                                  {track.discId && (
+                                    <span className="text-[10px] text-amber-300 font-mono tabular-nums whitespace-nowrap shrink-0">
+                                      {track.discId}
+                                    </span>
+                                  )}
+                                  {track.key && (
+                                    <span className="text-[10px] text-neutral-400 font-mono whitespace-nowrap shrink-0">
+                                      · {track.key}
+                                    </span>
+                                  )}
+                                  {track.bpm && (
+                                    <span className="text-[10px] text-neutral-400 font-mono tabular-nums whitespace-nowrap shrink-0">
+                                      · {track.bpm} BPM
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-neutral-400 mt-0.5">
+                                  <span className="text-neutral-300 font-medium truncate max-w-full">{track.artist}</span>
+                                  <span>·</span>
+                                  <span className="text-neutral-400">{track.genre}</span>
+                                  {subfolderName && (
+                                    <>
+                                      <span>·</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedDbId(track.databaseId);
+                                          setSelectedFolderPrefix(subfolderName.replace(/ \/ /g, '/'));
+                                        }}
+                                        className="text-amber-400/85 hover:text-amber-300 text-[10px] font-mono inline-flex items-center gap-1 truncate max-w-[200px] cursor-pointer"
+                                        title={`Filter to folder: ${subfolderName}`}
+                                      >
+                                        <FolderTree className="w-2.5 h-2.5 shrink-0" />
+                                        <span className="truncate">{subfolderName}</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full sm:w-auto pt-2 sm:pt-0 border-t border-neutral-800/80 sm:border-t-0 shrink-0">
+                              <span className="text-[11px] font-mono tabular-nums text-neutral-400 hidden sm:inline">
+                                {Math.floor(track.durationSec / 60)}:{(track.durationSec % 60).toString().padStart(2, '0')}
+                              </span>
+                              {!track.isArchived ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => appendTracksToAutoMix([track], track.title)}
+                                    className="flex-1 sm:flex-none min-h-[34px] sm:min-h-0 sm:h-7 px-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-cyan-300 border border-neutral-700 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+                                    title="Add track to AutoMix playlist"
+                                  >
+                                    <Disc3 className="w-3 h-3 shrink-0" />
+                                    <span>+ Mix</span>
+                                  </button>
+                                  {djDeckMode && onLoadDjDeckTrack && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => onLoadDjDeckTrack('A', track)}
+                                        className="flex-1 sm:flex-none min-h-[34px] sm:min-h-0 sm:h-7 px-2 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/35 text-fuchsia-300 border border-fuchsia-500/40 text-[11px] font-semibold flex items-center justify-center whitespace-nowrap shrink-0 transition cursor-pointer"
+                                        title="Load track onto DJ Deck A"
+                                      >
+                                        Deck A
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onLoadDjDeckTrack('B', track)}
+                                        className="flex-1 sm:flex-none min-h-[34px] sm:min-h-0 sm:h-7 px-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-300 border border-cyan-500/40 text-[11px] font-semibold flex items-center justify-center whitespace-nowrap shrink-0 transition cursor-pointer"
+                                        title="Load track onto DJ Deck B"
+                                      >
+                                        Deck B
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleLoadTrackNext(track)}
+                                    className="flex-1 sm:flex-none min-h-[34px] sm:min-h-0 sm:h-7 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+                                    title="Open track cue modal (Load Next / Assign Singer / Add to Playlist)"
+                                  >
+                                    <span>Load Next</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSendToLiveQueue(track)}
+                                    className="flex-1 sm:flex-none min-h-[34px] sm:min-h-0 sm:h-7 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+                                    title="Open track cue modal to add to Singer Queue or Playlist"
+                                  >
+                                    <Plus className="w-3 h-3 shrink-0" />
+                                    <span>Cue</span>
+                                  </button>
+                                  {!libraryReadOnly && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleArchiveTrack(track.id)}
+                                      className="flex-1 sm:flex-none min-h-[34px] sm:min-h-0 sm:h-7 px-2 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 text-[11px] font-medium flex items-center justify-center gap-1 border border-neutral-800 hover:border-rose-500/40 whitespace-nowrap shrink-0 transition cursor-pointer"
+                                      title="Soft Remove: Move to Archived Vault without deleting from database"
+                                    >
+                                      <Trash2 className="w-3 h-3 shrink-0" />
+                                    </button>
+                                  )}
+                                </>
+                              ) : !libraryReadOnly ? (
+                                <button
+                                  onClick={() => handleRestoreTrack(track.id)}
+                                  className="w-full sm:w-auto min-h-[34px] sm:min-h-0 py-1 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 border border-amber-500/40 whitespace-nowrap transition cursor-pointer"
+                                  title="Restore track back to active Media Vault"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5 shrink-0" /> Restore to Vault
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Pagination Bar for Large Local Libraries */}
+                  {totalMatchedTracks > PAGE_SIZE && (
+                    <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-800 text-xs text-neutral-400">
+                      <span className="font-mono tabular-nums text-[11px]">
+                        Showing {(trackOffset + 1).toLocaleString()}–{Math.min(trackOffset + filteredTracks.length, totalMatchedTracks).toLocaleString()} of {totalMatchedTracks.toLocaleString()} matching tracks
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={trackOffset === 0}
+                          onClick={() => setTrackOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+                          className="px-3 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-white font-semibold transition cursor-pointer"
+                        >
+                          Previous {PAGE_SIZE}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!hasMoreTracks}
+                          onClick={() => setTrackOffset((prev) => prev + PAGE_SIZE)}
+                          className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white font-semibold transition cursor-pointer"
+                        >
+                          Next {PAGE_SIZE}
+                        </button>
                       </div>
                     </div>
+                  )}
+                </div>
 
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto pt-2 sm:pt-0 border-t border-neutral-800/80 sm:border-t-0 shrink-0">
-                      <span className="text-[11px] font-mono text-neutral-400 hidden sm:inline">
-                        {Math.floor(track.durationSec / 60)}:{(track.durationSec % 60).toString().padStart(2, '0')}
-                      </span>
-                      {!track.isArchived ? (
-                        <>
-                          {djDeckMode && onLoadDjDeckTrack && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onLoadDjDeckTrack('A', track)}
-                                className="flex-1 sm:flex-none min-h-[36px] sm:min-h-0 sm:h-8 px-2 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/35 text-fuchsia-300 border border-fuchsia-500/40 text-xs font-semibold flex items-center justify-center whitespace-nowrap shrink-0 transition cursor-pointer"
-                                title="Load track onto DJ Deck A"
-                              >
-                                Deck A
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onLoadDjDeckTrack('B', track)}
-                                className="flex-1 sm:flex-none min-h-[36px] sm:min-h-0 sm:h-8 px-2 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-300 border border-cyan-500/40 text-xs font-semibold flex items-center justify-center whitespace-nowrap shrink-0 transition cursor-pointer"
-                                title="Load track onto DJ Deck B"
-                              >
-                                Deck B
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleLoadTrackNext(track)}
-                            className="flex-1 sm:flex-none min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
-                            title="Open track cue modal (Load Next / Assign Singer / Add to Playlist)"
-                          >
-                            <span>Load Next</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSendToLiveQueue(track)}
-                            className="flex-1 sm:flex-none min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
-                            title="Open track cue modal to add to Singer Queue or Playlist"
-                          >
-                            <Plus className="w-3.5 h-3.5 shrink-0" />
-                            <span>Cue</span>
-                          </button>
-                          {!libraryReadOnly && (
-                            <button
-                              type="button"
-                              onClick={() => handleArchiveTrack(track.id)}
-                              className="flex-1 sm:flex-none min-h-[36px] sm:min-h-0 sm:h-8 px-2.5 rounded-lg bg-neutral-900 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 text-xs font-medium flex items-center justify-center gap-1 border border-neutral-800 hover:border-rose-500/40 whitespace-nowrap shrink-0 transition cursor-pointer"
-                              title="Soft Remove: Move to Archived Vault without deleting from database"
-                            >
-                              <Trash2 className="w-3 h-3 shrink-0" />
-                              <span>Archive</span>
-                            </button>
-                          )}
-                        </>
-                      ) : !libraryReadOnly ? (
-                        <button
-                          onClick={() => handleRestoreTrack(track.id)}
-                          className="w-full sm:w-auto min-h-[36px] sm:min-h-0 py-1.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 border border-amber-500/40 whitespace-nowrap transition cursor-pointer"
-                          title="Restore track back to active Media Vault"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5 shrink-0" /> Restore to Vault
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Pagination Bar for Large Local Libraries */}
-          {totalMatchedTracks > PAGE_SIZE && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-800 text-xs text-neutral-400">
-              <span className="font-mono text-[11px]">
-                Showing {(trackOffset + 1).toLocaleString()}–{Math.min(trackOffset + filteredTracks.length, totalMatchedTracks).toLocaleString()} of {totalMatchedTracks.toLocaleString()} matching tracks
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={trackOffset === 0}
-                  onClick={() => setTrackOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
-                  className="px-3 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-white font-semibold transition cursor-pointer"
-                >
-                  Previous {PAGE_SIZE}
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasMoreTracks}
-                  onClick={() => setTrackOffset((prev) => prev + PAGE_SIZE)}
-                  className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white font-semibold transition cursor-pointer"
-                >
-                  Next {PAGE_SIZE}
-                </button>
+                {/* Right Pane: Hideable AutoMix Playlist Window */}
+                {showAutoMixWindow && (
+                  <AutoMixPlaylistWindow
+                    tracks={autoMixTracks}
+                    playlistName={autoMixName}
+                    onPlaylistNameChange={(name) => {
+                      setAutoMixName(name);
+                      setAutoMixDirty(true);
+                    }}
+                    activePlaylistId={autoMixPlaylistId}
+                    savedPlaylists={playlists}
+                    sortMode={autoMixSortMode}
+                    onChangeSortMode={handleAutoMixSortChange}
+                    onShuffle={handleAutoMixShuffle}
+                    onReverse={handleAutoMixReverse}
+                    onReorderTrack={handleAutoMixReorder}
+                    onRemoveTrack={handleAutoMixRemoveTrack}
+                    onClearAll={handleAutoMixClear}
+                    onDropPayload={handleAutoMixDropPayload}
+                    onSavePlaylist={handleSaveAutoMixPlaylist}
+                    onLoadSavedPlaylist={handleLoadSavedPlaylistIntoAutoMix}
+                    onNewPlaylist={handleAutoMixNew}
+                    onDeleteSavedPlaylist={handleDeleteSavedPlaylist}
+                    onStartAutoMixOnDecks={handleStartAutoMixOnDecks}
+                    onHide={() => setShowAutoMixWindow(false)}
+                    isDirty={autoMixDirty}
+                    isBusyDropping={autoMixDropBusy}
+                    isSaving={autoMixSaving}
+                    statusMessage={autoMixStatus}
+                    playlistsReadOnly={playlistsReadOnly}
+                  />
+                )}
               </div>
             </div>
           )}
-        </div>
-      )}
 
       {/* TAB 2: CONNECTED FOLDERS & DATABASES */}
       {activeTab === 'databases' && (
@@ -2866,7 +3583,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-neutral-800/80 flex items-center justify-between gap-2">
+                  <div className="pt-2 border-t border-neutral-800/80 flex flex-wrap items-center justify-between gap-2">
                     <button
                       onClick={() => setExpandedPlaylists((prev) => ({ ...prev, [pl.id]: !prev[pl.id] }))}
                       className="py-1 px-2.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 border border-neutral-800 transition cursor-pointer"
@@ -2875,17 +3592,32 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                       {isExpanded ? 'Hide Tracks' : 'View Playlist Songs'}
                     </button>
 
-                    <button
-                      onClick={() => {
-                        pl.trackIds.forEach((tId) => {
-                          const tr = tracks.find((t) => t.id === tId);
-                          if (tr) handleSendToLiveQueue(tr);
-                        });
-                      }}
-                      className="sd-chrome-btn sd-chrome-play py-1 px-3 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <Play className="w-3 h-3 fill-current" /> Send All to Queue
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('tracks');
+                          void handleLoadSavedPlaylistIntoAutoMix(pl.id);
+                        }}
+                        className="py-1 px-2.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-cyan-300 border border-cyan-500/40 text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        title="Open this saved playlist in the AutoMix window to sort, rename, or launch on DJ Decks"
+                      >
+                        <Disc3 className="w-3 h-3" />
+                        <span>Open in AutoMix</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          pl.trackIds.forEach((tId) => {
+                            const tr = tracks.find((t) => t.id === tId);
+                            if (tr) handleSendToLiveQueue(tr);
+                          });
+                        }}
+                        className="sd-chrome-btn sd-chrome-play py-1 px-3 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Play className="w-3 h-3 fill-current" /> Send All to Queue
+                      </button>
+                    </div>
                   </div>
 
                   {isExpanded && (

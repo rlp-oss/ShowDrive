@@ -15,6 +15,7 @@ import {
   Home,
   Users,
   ChevronRight,
+  FolderOpen,
 } from 'lucide-react';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 import { SiteWideSearchBar } from './SiteWideSearchBar';
@@ -36,7 +37,7 @@ interface NavbarProps {
   onOpenAiExpert?: () => void;
   onOpenSubscriptionModal?: () => void;
   onOpenLicensingGuide?: () => void;
-  onNavigateToHostTab?: (tab: 'karaoke' | 'dj' | 'games') => void;
+  onNavigateToHostTab?: (tab: 'karaoke' | 'dj' | 'games' | 'library' | 'media' | 'sunday_studio') => void;
   onQueueSong?: (song: { singerName?: string; songTitle: string; artist?: string; genre?: string; era?: string; notes?: string }) => void;
 }
 
@@ -238,6 +239,21 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Radio className={`w-4 h-4 shrink-0 ${currentView === 'host' ? 'text-cyan-300' : 'text-neutral-400'}`} />
               <span className="truncate">Host Deck</span>
             </button>
+
+            {onNavigateToHostTab && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  onNavigateToHostTab('library');
+                }}
+                className="w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 text-neutral-300 hover:text-white hover:bg-neutral-900 border border-transparent cursor-pointer whitespace-nowrap"
+                title="Open Media Library (Local Drives, Google Drive, Playlists & Streaming)"
+              >
+                <FolderOpen className="w-4 h-4 shrink-0 text-amber-400" />
+                <span className="truncate">Media Library</span>
+              </button>
+            )}
 
             <div className="flex items-center gap-1">
               <button
