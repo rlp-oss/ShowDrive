@@ -272,8 +272,8 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           </h2>
           <p className="text-sm text-neutral-400 leading-relaxed">
             {isHost
-              ? 'Switch seamlessly between Live Karaoke Venue, Dual-Deck DJ Mode with 5-stem isolation, and Crowd Game Shows—all driving your venue stage displays from one booth.'
-              : 'Import your own YouTube karaoke playlist into your singer song list, request tracks from your phone, play live fact-checked trivia, and track leaderboard scores.'}
+              ? 'Run DJ, Karaoke, or Both plus Crowd Game Shows from one unified Dual-Deck screen—complete with Beat Grid auto-sync, Auto Room Tuning, and the Internal Mini-DAW for Sunday Original Sessions & multi-input band recordings.'
+              : 'Import your YouTube karaoke playlists, submit requests from your phone, play fact-checked trivia, submit original songs for Sunday Recording Sessions, and capture auto-synced stage videos.'}
           </p>
         </div>
 
@@ -678,10 +678,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => scrollToSection('displays')}
+              onClick={() => scrollToSection('recording-studio')}
               className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Stage &amp; Crowd
+              Recording Studio
             </button>
             <button
               type="button"
@@ -720,11 +720,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
-              <span>Live Karaoke</span>
+              <span>Unified Dual-Deck Booth</span>
               <span aria-hidden="true">·</span>
-              <span>Fact-Checked Trivia</span>
+              <span>Auto Room Tuning</span>
               <span aria-hidden="true">·</span>
-              <span>Dual-Deck DJ</span>
+              <span>Live Recording Studio</span>
+              <span aria-hidden="true">·</span>
+              <span>Crowd Trivia</span>
             </div>
 
             <div className="space-y-3">
@@ -734,13 +736,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               >
                 Show<span className="text-cyan-300">Drive</span>
               </h1>
-              <p className="text-lg sm:text-xl font-semibold text-neutral-200 leading-snug">
-                Live DJ, Karaoke &amp; Crowd Trivia Host
+              <p className="text-lg sm:text-xl font-semibold text-neutral-200 leading-snug" style={{ textWrap: 'balance' }}>
+                Live DJ, Karaoke, Crowd Trivia &amp; Venue Recording Studio
               </p>
             </div>
 
             <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
-              Run live karaoke nights, dual-deck DJ sets with 5-stem isolation, and interactive crowd game shows from one console. Built for working DJs, KJs, and venues—flip seamlessly between Venue Karaoke, Dual-Deck DJ Mode, and 5 Crowd Game Shows while driving multi-screen stage displays.
+              Handle every night from one unified Dual-Deck screen—toggle between DJ, Karaoke, or Both with optional Game Shows, lock tempos with the glowing Beat Grid and Auto Room Tuning, and turn off-nights into paid Sunday Original Sessions and multi-input live band video recordings with your built-in Mini-DAW.
             </p>
 
             {/* Active Session Bar OR Clear Primary Entry Actions */}
@@ -843,29 +845,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="space-y-2.5 max-w-3xl">
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-cyan-300">
                 <Monitor className="w-4 h-4 shrink-0" />
-                <span>Best Performance for Live Karaoke &amp; DJ Booths</span>
+                <span>Best Performance for Live Booths, MIDI &amp; Multi-Input Recording</span>
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
-                Download &amp; install ShowDrive as an app for Local Storage and MIDI connection
+                Download &amp; install ShowDrive as an app for Local Storage, MIDI &amp; Audio Interfaces
               </h2>
               <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                For the smoothest live karaoke playback and dual-deck DJ mixing, we strongly recommend installing ShowDrive directly to your laptop or booth computer (Chrome or Edge). Running as an installed standalone app unlocks reliable{' '}
-                <strong className="text-white">local storage &amp; hard-drive karaoke folder access</strong> (CDG+MP3, ZIP, MP4 vaults) and stable, low-latency{' '}
-                <strong className="text-white">USB MIDI controller connections</strong> without browser tab throttling or accidental tab closes.
+                For rock-solid live karaoke playback, beat-matched DJ mixing, and multi-input band recording, install ShowDrive directly to your booth laptop (Chrome or Edge). Running as a standalone app unlocks reliable{' '}
+                <strong className="text-white">local hard-drive karaoke vaults</strong>, low-latency{' '}
+                <strong className="text-white">USB MIDI controllers</strong>, and multi-channel{' '}
+                <strong className="text-white">USB audio interfaces, cameras &amp; hardware output buses</strong> without browser tab throttling.
               </p>
 
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-neutral-300">
                 <span className="inline-flex items-center gap-1.5">
                   <HardDrive className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span>Direct Local Drive &amp; Media Vault Storage</span>
+                  <span>Direct Local Drive &amp; 250k+ Media Vault</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Sliders className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
-                  <span>Plug-and-Play USB MIDI DJ Controllers</span>
+                  <span>USB MIDI &amp; Multi-Channel Audio Interfaces</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Tv className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Dedicated Window for Multi-Screen Stage Output</span>
+                  <span>Multi-Screen Stage TV &amp; Video FX Output</span>
                 </span>
               </div>
             </div>
@@ -1011,70 +1014,187 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section id="capabilities" className="scroll-mt-24 space-y-6">
           <div className="space-y-2 max-w-2xl">
             <p className="text-xs font-medium text-neutral-400">Platform Architecture</p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Built for venues, mobile booths, and nonstop crowd engagement
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white" style={{ textWrap: 'balance' }}>
+              One unified dual-deck booth built for live gigs, room acoustics, and original venue recording
             </h2>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Master Karaoke &amp; Safe YouTube Deck</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Unified Dual-Deck Workflow (DJ · Karaoke · Both + Game Shows)</p>
               <h3 className="text-xl font-bold text-white">
-                Built-in YouTube karaoke search, playlist imports &amp; local vaults
+                One dual-deck screen handles every format without jumping windows
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Search YouTube karaoke and music videos directly inside the Host Deck, paste public playlists, or scan local ZIP, CDG+MP3, and MP4 folders into the Media Vault. Strict automated content filtering ensures only karaoke and music videos are allowed—zero adult or explicit uploads.
+                Switch workflow modes on the fly between DJ Only, Karaoke Only, or DJ + Karaoke Both, and check Include Game Shows whenever you want trivia or wheels ready in the same booth. Search YouTube karaoke safely, import singer playlists via QR code, or index 250,000+ local CDG+MP3, ZIP, MP4, and Google Drive tracks into your Media Vault.
               </p>
             </div>
 
             <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">02. Singer Playlists &amp; QR Requests</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">02. Beat Grid, Auto BPM Sync &amp; Room Tuning</p>
               <h3 className="text-xl font-bold text-white">
-                Singers import their own YouTube playlists
+                Pulsing beat matcher, 5-stem AI &amp; frequency analyzer
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Guests scan your room QR code, paste a YouTube karaoke playlist URL to populate their personal Singer Song List, pick their key shift, and submit requests directly to your live rotation.
+                Lock mixes with a glowing pulse Beat Grid, instant cue-length loop presets, a visual Auto BPM Sync phase bar, and 5-stem AI isolation. Flip to the Frequency Analyzer view to run automated venue room tuning EQ straight from your booth mic.
               </p>
             </div>
 
             <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">03. Dual-Deck DJ Booth</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">03. Sunday Original Sessions &amp; Copyright Scanner</p>
               <h3 className="text-xl font-bold text-white">
-                Crossfader, sound pads &amp; mic ducking
+                Automated copyright clearance &amp; slot scheduling
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Blend seamlessly between singers with dual DJ decks, 8 live sound FX pads, and automatic mic talkover ducking for clear venue announcements.
+                Bands and solo artists submit original WAV tracks, lyrics, and ownership proof a week ahead through the Singer App. Scan submissions for copyright infringement to auto-approve or auto-deny, send instant emails from sales@showdrive.ca, and manage event slots with set-turnover buffers.
               </p>
             </div>
 
             <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">04. 5-Stem AI DJ Isolator &amp; Multi-Screen Routing</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">04. Auto-Sync Phone Video &amp; Internal Mini-DAW Video Studio</p>
               <h3 className="text-xl font-bold text-white">
-                Real-time stem separation and split-monitor venue TVs
+                Phone camera auto-syncs with ShowDrive board audio for instant masters
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Isolate or mute Vocals, Drums, Bass, Guitar, and Keys on Deck A and Deck B with instant live STFT separation or studio-grade in-browser AI stem splitting. Route dedicated HDMI/TV displays for karaoke lyrics, trivia games, leaderboards, and walk-up booth kiosks simultaneously.
+                Singers record live stage video on their own phone inside the Singer App while ShowDrive captures clean board audio. When recording stops, the video uploads automatically into the Internal Mini-DAW &amp; Video Studio to align audio/video timing, apply live Video FX, get host approval, and publish zero-storage cloud download links directly to the singer&apos;s profile.
               </p>
             </div>
 
             <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">05. Fact-Checked Topic Game Show Engine &amp; Crowd Games</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">05. Multi-Input Jam Patchbay, Plug-Ins &amp; Recording Time Limits</p>
               <h3 className="text-xl font-bold text-white">
-                Generate randomized, search-verified trivia for any crowd topic
+                Add audio inputs, cameras, output buses &amp; real-time audio/video plug-ins
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Type any topic—90s Hip-Hop, NHL Hockey, Star Wars, Classic Rock, or World Geography—to generate fresh, unseen rounds with Google Search-verified factual answers, shuffled options, and source citations on reveal. Paired with Music Bingo, Fortune Wheel, and 3-round vocal competitions.
+                Record full live band jams and full sets right inside ShowDrive. Patch multiple microphones, USB interfaces, webcams, and hardware output buses (Main PA, Stage Monitors, Headphones Cue), stack per-channel or master Audio Plug-Ins (EQ, Compressor, Tape Drive, Reverb, Delay, Chorus) and Video Plug-Ins (Color Grade, Glow, Audio-Reactive Spectrum), and enforce automatic recording time limits by package tier.
               </p>
             </div>
 
             <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">06. AI Troubleshooter &amp; Fair Refund Center</p>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">06. Crowd Trivia, Multi-Screen TVs &amp; Fair Billing</p>
               <h3 className="text-xl font-bold text-white">
-                Instant system diagnostics &amp; hassle-free billing
+                Fact-checked game shows &amp; verified Stripe support
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Run our built-in Technical Troubleshooter to fix local audio, browser, or network issues in minutes. Cancel anytime with one click, and request a verified Stripe refund if a platform bug ever disrupts your show.
+                Generate search-verified trivia on any topic alongside Music Bingo, Fortune Wheel, and 3-round vocal showcases. Route split HDMI/TV Stage Displays and resolve booth issues fast with the built-in AI Troubleshooter and one-click billing control.
               </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 3B. LIVE VENUE RECORDING STUDIO & BAND SHOW PRICING BLUEPRINT */}
+        <section id="recording-studio" className="scroll-mt-24 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-medium text-neutral-400">
+                Sunday Original Sessions · Live Band Jam &amp; Full Show Recording
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white" style={{ textWrap: 'balance' }}>
+                Turn slow nights into a paid live audio &amp; video recording studio
+              </h2>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Built-in recording time limits automatically stop each take at the package cap, and external cloud link delivery keeps your venue&apos;s storage cost at $0. Every price and slot cap below is editable inside the Host Mini-DAW under Slots &amp; Tiers.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (currentUser) {
+                  onSelectView('host');
+                } else {
+                  scrollToSection('portals');
+                }
+              }}
+              className="px-4 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-cyan-300 flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer self-start md:self-auto"
+            >
+              <span>{currentUser ? 'Open Mini-DAW Studio' : 'Launch Host Recording Studio'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <p className="text-xs text-neutral-400 font-mono tabular-nums">6 min cap · Sunday Sessions</p>
+                <h3 className="text-base font-bold text-white">Single Original Song</h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  One-shot studio capture for solo singers or bands with copyright-cleared original tracks.
+                </p>
+              </div>
+              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Audio Only</span>
+                  <span className="text-base font-bold text-white">$20</span>
+                </div>
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Audio + Synced Video</span>
+                  <span className="text-base font-bold text-cyan-300">$35</span>
+                </div>
+                <p className="text-[11px] text-neutral-500 pt-1">+$10 retake · $30 extra takes</p>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <p className="text-xs text-neutral-400 font-mono tabular-nums">15 min cap · Multi-Input</p>
+                <h3 className="text-base font-bold text-white">Live Jam Set</h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  2–3 song live showcase with multi-channel mics/instruments, DSP plug-ins, and live camera FX.
+                </p>
+              </div>
+              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Audio Only</span>
+                  <span className="text-base font-bold text-white">$65</span>
+                </div>
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Live Jam Video</span>
+                  <span className="text-base font-bold text-cyan-300">$110</span>
+                </div>
+                <p className="text-[11px] text-neutral-500 pt-1">Auto-stop at 15:00 cap</p>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <p className="text-xs text-neutral-400 font-mono tabular-nums">30 min cap · Opening Act</p>
+                <h3 className="text-base font-bold text-white">Half Live Show</h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Full opener set with synced board audio, live stage color grading, and cloud link delivery.
+                </p>
+              </div>
+              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Audio Only</span>
+                  <span className="text-base font-bold text-white">$120</span>
+                </div>
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Live Show Video</span>
+                  <span className="text-base font-bold text-cyan-300">$195</span>
+                </div>
+                <p className="text-[11px] text-neutral-500 pt-1">+$50 per extra camera angle</p>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-neutral-900 border border-cyan-500/40 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <p className="text-xs text-cyan-300 font-mono tabular-nums">60 min cap · Headliner Band</p>
+                <h3 className="text-base font-bold text-white">Full Live Show</h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Complete 1-hour live concert audio &amp; synced video delivered via private cloud link for $0 hosting cost.
+                </p>
+              </div>
+              <div className="pt-3 border-t border-neutral-800 space-y-1 font-mono tabular-nums">
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Full Board Audio</span>
+                  <span className="text-base font-bold text-white">$220</span>
+                </div>
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-neutral-400">Full Live Video</span>
+                  <span className="text-base font-bold text-cyan-300">$350</span>
+                </div>
+                <p className="text-[11px] text-neutral-500 pt-1">+$50 extra cam · +$50 raw stems</p>
+              </div>
             </div>
           </div>
         </section>
@@ -1161,7 +1281,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Try ShowDrive free for 2 weeks — no credit card required
               </h3>
               <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
-                Get full access to Live Karaoke Venue Mode, the Dual-Deck DJ Booth with 5-Stem AI Isolation, Fact-Checked Topic Game Show Engine, and multi-screen stage displays for 14 days (includes 15 YouTube URL imports and 25 YouTube searches to cap API spend). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
+                Get full access to the Unified Dual-Deck DJ &amp; Karaoke Booth, Glowing Beat Grid with Auto Room Tuning, 5-Stem AI Isolation, Sunday Original Sessions with Copyright Scanner, Multi-Input Mini-DAW &amp; Video Studio, and Crowd Game Shows for 14 days (includes 15 YouTube URL imports and 25 YouTube searches). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
               </p>
             </div>
             <button

@@ -1,6 +1,6 @@
 {
   "name": "CrowdPilot - DJ Karaoke & Crowd Trivia Host",
-  "description": "Multi-console DJ and Karaoke live host platform with dual-deck DJ mixer faders, crossfader, real-time song request queue, crowd trivia battles across music/pop/eras, active countdowns, sound FX, player leaderboards, and mobile participant controllers.",
+  "description": "Unified dual-deck DJ, karaoke, crowd trivia, and live venue recording studio platform with glowing pulse beat grid, auto BPM sync, auto room tuning, 5-stem AI isolation, Sunday original song sessions with copyright scanning, auto-sync phone video studio, and multi-input band jam Mini-DAW with audio/video plug-ins and recording time limits.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

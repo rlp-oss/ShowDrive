@@ -4,7 +4,7 @@ const PRIVACY_EMAIL = 'privacy@showdrive.ca';
 const SUPPORT_PHONE = '+1 (587) 859-7208';
 const SUPPORT_PHONE_HREF = 'tel:+15878597208';
 const MAILING_ADDRESS = '5919 61 Avenue, Red Deer, Alberta, T4N 4W9, Canada';
-const LAST_UPDATED = 'December 15, 2026';
+const LAST_UPDATED = 'December 16, 2026';
 
 function renderLegalShell(params: {
   title: string;
@@ -244,7 +244,8 @@ export function renderSupportPageHtml(): string {
 
       <h2>Technical &amp; Live Show Help</h2>
       <ul>
-        <li><strong>Audio, Karaoke &amp; Stage Output:</strong> Check Settings &rarr; Screen &amp; Stage and Offline &amp; Network inside ShowDrive for HDMI split-screen routing, CDG+MP3 library indexing, and offline booth caching.</li>
+        <li><strong>Audio, Karaoke, Room Tuning &amp; Stage Output:</strong> Check Settings &rarr; Screen &amp; Stage and Offline &amp; Network inside ShowDrive for HDMI split-screen routing, Beat Grid &amp; Auto Room Tuning EQ, CDG+MP3 library indexing, and offline booth caching.</li>
+        <li><strong>Sunday Original Sessions &amp; Live Jam Recording:</strong> Manage original song submissions, automated copyright scans, slot timing, multi-input audio/camera patchbay routing, and recording time limits inside the Host Mini-DAW. Session notifications and approvals are sent via <a href="mailto:sales@showdrive.ca">sales@showdrive.ca</a>.</li>
         <li><strong>Host Roster &amp; Venue Codes:</strong> Venue admins can issue or rotate Host Access Passes and manage weekly schedules under Settings &rarr; Host Roster and Host Schedule.</li>
         <li><strong>Account Data Export &amp; Deletion:</strong> Export your account data (JSON) or permanently delete your account anytime inside Settings &rarr; Data Management or by emailing <a href="mailto:${PRIVACY_EMAIL}">${PRIVACY_EMAIL}</a>.</li>
       </ul>
@@ -271,15 +272,16 @@ export function renderPrivacyPolicyPageHtml(): string {
       <ul>
         <li><strong>Account &amp; Host Profile Data:</strong> Display name, email address, optional phone number (for Venue Host Code / QR booth check-in), hashed password credentials, and role/permission settings.</li>
         <li><strong>Venue, Schedule &amp; Show Operations Data:</strong> Venue names, custom branding settings, host shift schedules, song queues, trivia/game scores, singer leaderboard handles, and local media catalog index metadata (file paths/titles stay on your local device unless you save playlist indexes).</li>
+        <li><strong>Sunday Original Sessions &amp; Live Recording Data:</strong> When artists submit original songs or venues record live jams, we process band/artist names, submitted lyrics, ownership attestations, copyright screening results, recording slot metadata, and host-approved download or external cloud links.</li>
         <li><strong>Billing &amp; Subscription Metadata:</strong> Subscription tier, billing status, Stripe customer/subscription IDs, and Canadian tax/invoice metadata. <strong>We do not collect, process, or store raw credit card numbers or CVV codes</strong> on our servers; payment card details are entered directly into Stripe&rsquo;s PCI-DSS Level 1 checkout.</li>
         <li><strong>Technical &amp; Security Telemetry:</strong> Basic HTTP request metadata (IP address for rate-limiting and fraud prevention, session tokens, and WebSocket connection state).</li>
       </ul>
 
       <h2>2. How We Use Your Information</h2>
       <ul>
-        <li>To authenticate users, run real-time karaoke, DJ, trivia, and interactive stage shows, and synchronize host schedules across venues.</li>
+        <li>To authenticate users, run unified dual-deck DJ, karaoke, room tuning, trivia, and interactive stage shows, operate the Sunday Original Sessions &amp; Live Jam Mini-DAW, and synchronize host schedules across venues.</li>
         <li>To process subscription payments, trials, renewals, invoices, and Canadian tax compliance via Stripe.</li>
-        <li>To deliver transactional account/support messages and (only with explicit opt-in consent under CASL) promotional updates, which you may unsubscribe from at any time.</li>
+        <li>To deliver transactional account, support, and Sunday Original Session approval/denial messages (via <code>sales@showdrive.ca</code>) and (only with explicit opt-in consent under CASL) promotional updates, which you may unsubscribe from at any time.</li>
         <li>To detect abuse, enforce rate limits, prevent unauthorized access, and comply with applicable Canadian legal obligations.</li>
       </ul>
 
@@ -324,7 +326,7 @@ export function renderTermsOfServicePageHtml(): string {
   return renderLegalShell({
     title: 'Terms of Service',
     description:
-      'Terms of Service for ShowDrive live DJ, karaoke, and crowd trivia hosting software in Alberta, Canada.',
+      'Terms of Service for ShowDrive live DJ, karaoke, crowd trivia, and venue recording studio software in Alberta, Canada.',
     canonicalPath: '/terms-of-service',
     activeNav: 'terms',
     bodyHtml: `
@@ -334,7 +336,7 @@ export function renderTermsOfServicePageHtml(): string {
       <p>Welcome to <strong>ShowDrive</strong> (<a href="${SITE_URL}">${SITE_URL}</a>), based in Red Deer, Alberta, Canada. By creating an account, subscribing, or using ShowDrive, you agree to these Terms of Service and our <a href="/privacy-policy">Privacy Policy</a>.</p>
 
       <h2>1. Description of Service</h2>
-      <p>ShowDrive is a web-based live entertainment hosting platform providing karaoke queue management, dual-deck DJ playback, real-time stem isolation, interactive trivia and crowd games, stage screen routing, venue promotions, and host scheduling tools for DJs, KJs, hosts, and venues.</p>
+      <p>ShowDrive is a web-based live entertainment hosting and venue recording platform providing a unified dual-deck DJ &amp; karaoke console, Beat Grid synchronization, Auto Room Tuning, 5-stem AI isolation, Sunday Original Sessions with copyright screening, auto-sync phone video capture, an Internal Mini-DAW &amp; multi-input jam patchbay, interactive crowd trivia, stage screen routing, and host scheduling tools.</p>
 
       <h2>2. Subscriptions, Free Trials &amp; Billing</h2>
       <ul>
@@ -344,9 +346,10 @@ export function renderTermsOfServicePageHtml(): string {
         <li><strong>Refunds:</strong> If you experience a billing error, duplicate charge, or technical issue preventing use of ShowDrive, contact <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> within 14 days of the charge for review.</li>
       </ul>
 
-      <h2>3. User Media &amp; Public Performance Music Licensing</h2>
+      <h2>3. User Media, Original Recording Rights &amp; Public Performance Licensing</h2>
       <ul>
-        <li><strong>Your Media Library:</strong> ShowDrive is a playback, indexing, and hosting software tool. ShowDrive does not sell, distribute, or grant commercial music/karaoke copyright licenses. You represent that you own or hold valid rights to any local audio, video, CDG+MP3, or ZIP files you load into ShowDrive.</li>
+        <li><strong>Your Media Library:</strong> ShowDrive is a playback, indexing, recording, and hosting software tool. ShowDrive does not sell, distribute, or grant commercial music/karaoke copyright licenses. You represent that you own or hold valid rights to any local audio, video, CDG+MP3, WAV, or ZIP files you load into ShowDrive.</li>
+        <li><strong>Sunday Original Sessions &amp; Live Band Recording:</strong> Recording features in ShowDrive (including Sunday Original Sessions, Auto-Sync Phone Video, and Multi-Input Live Jam Recording) are strictly intended for original artist-owned compositions or performances for which all required mechanical, synchronization, and master rights have been cleared. Automated copyright screening is provided as an operational aid and does not constitute legal advice; performers and venues remain responsible for verifying ownership and rights before recording or distributing audio/video masters.</li>
         <li><strong>Venue &amp; Public Performance Compliance:</strong> Hosts and venues are solely responsible for maintaining applicable public performance and mechanical/reproduction licenses required in their jurisdiction (for example, <strong>SOCAN</strong>, <strong>Re:Sound / Entandem</strong>, and <strong>AVLA / Connect</strong> in Canada, or <strong>ASCAP / BMI / SESAC / GMR</strong> in the United States).</li>
       </ul>
 

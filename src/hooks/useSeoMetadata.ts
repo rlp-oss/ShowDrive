@@ -8,34 +8,34 @@ interface ViewSeoConfig {
 
 const VIEW_SEO: Record<ClientConsoleView, ViewSeoConfig> = {
   landing: {
-    title: 'ShowDrive – Live Karaoke, DJ Mixer & Crowd Trivia Host',
+    title: 'ShowDrive – Live Karaoke, DJ Booth & Recording Studio',
     description:
-      'Run live karaoke, dual-deck DJ mixing with 5-stem AI isolation, QR song queues, and fact-checked crowd trivia from one booth console on ShowDrive.',
+      'Run unified dual-deck DJ & karaoke shows, auto room tuning, crowd trivia, and multi-input live band & Sunday original song recording studios on ShowDrive.',
   },
   host: {
-    title: 'DJ & Karaoke Host Console – ShowDrive',
+    title: 'Dual-Deck DJ, Karaoke & Recording Console – ShowDrive',
     description:
-      'Control your live karaoke queue, dual-deck DJ mixer, 5-stem AI isolator, 250k+ BYOM Media Vault, host schedule, and fact-checked trivia on ShowDrive.',
+      'Control unified DJ/karaoke decks, glowing beat grid & auto room tuning, 5-stem AI isolation, crowd games, and multi-input Mini-DAW live recording on ShowDrive.',
   },
   guest: {
-    title: 'Join Live Karaoke & Trivia Room – ShowDrive',
+    title: 'Join Live Karaoke, Trivia & Sunday Sessions – ShowDrive',
     description:
-      'Join free from your phone to request karaoke songs, play fact-checked crowd trivia and Music Bingo, and climb venue leaderboards on ShowDrive.',
+      'Join free from your phone to request karaoke songs, play crowd trivia, submit original Sunday session tracks, and record auto-synced stage video on ShowDrive.',
   },
   stage: {
-    title: 'Live Venue Stage Display – ShowDrive',
+    title: 'Live Venue Stage Display & Lyrics Screen – ShowDrive',
     description:
       'Big-screen karaoke rotation display, live singer callouts, QR join codes, trivia countdowns, and real-time venue leaderboards powered by ShowDrive.',
   },
   social: {
-    title: 'Community & Singer Profiles – ShowDrive',
+    title: 'Performers, Bands & Venue Social Hub – ShowDrive',
     description:
-      'Explore live venue posts, top karaoke singers, earned badges, monthly championship standings, and singer song requests in the ShowDrive community.',
+      'Explore live venue posts, top karaoke singers, Sunday original session artists, earned badges, and monthly championship standings on ShowDrive.',
   },
   kiosk: {
-    title: 'Walk-Up Karaoke Booth Kiosk – ShowDrive',
+    title: 'Walk-Up Karaoke Booth Request Kiosk – ShowDrive',
     description:
-      'Touch-first venue songbook search and walk-up karaoke request kiosk built for local booth tablets over Wi-Fi or offline operation on ShowDrive.',
+      'Touch-first venue songbook search and walk-up karaoke request kiosk built for booth tablets over local Wi-Fi or offline operation on ShowDrive.',
   },
 };
 
@@ -66,7 +66,7 @@ export function useSeoMetadata(activeView: ClientConsoleView, roomCode?: string)
     const base = VIEW_SEO[activeView] || VIEW_SEO.landing;
     const title =
       activeView === 'guest' && roomCode
-        ? `Join Room ${roomCode} – ShowDrive Karaoke & Trivia`
+        ? `Join Room ${roomCode} – ShowDrive Karaoke & Sessions`
         : base.title;
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
 
