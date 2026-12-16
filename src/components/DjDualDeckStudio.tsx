@@ -4013,9 +4013,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     const eq = isA ? deckAEq : deckBEq;
     const setEq = isA ? setDeckAEq : setDeckBEq;
     const ytMountRef = isA ? ytMountARef : ytMountBRef;
-    const accentBorder = isA ? 'border-cyan-500/35' : 'border-fuchsia-500/35';
-    const accentText = isA ? 'text-cyan-400' : 'text-fuchsia-400';
-    const accentBg = isA ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-fuchsia-600 hover:bg-fuchsia-500';
+    const accentBorder = isA ? 'border-cyan-500/40' : 'border-amber-400/40';
+    const accentText = isA ? 'text-cyan-400' : 'text-amber-300';
     const isEmbedOnly = Boolean(track && track.embedUrl && track.source !== 'youtube' && track.source !== 'local_file');
     const isMissingLocalBlob = Boolean(track && track.source === 'local_file' && !hasLocalMediaSource(track));
     const canControlDeck = isTrackPlayableOnDeck(track);
@@ -4049,7 +4048,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <div
               className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
-                isA ? 'bg-cyan-950/60 border-cyan-500/40' : 'bg-fuchsia-950/60 border-fuchsia-500/40'
+                isA ? 'bg-cyan-950/60 border-cyan-500/45' : 'bg-amber-950/60 border-amber-400/45'
               }`}
             >
               <Disc3 className={`w-4 h-4 ${accentText} ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '3s' }} />
@@ -4091,10 +4090,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               type="button"
               disabled={!track}
               onClick={() => handleLaunchVdjForTrack(track, deck)}
-              className={`px-2 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0 ${
-                isPlaying
-                  ? 'bg-neutral-900 border-amber-500/40 text-amber-300 hover:bg-amber-950/40'
-                  : 'bg-violet-600/20 hover:bg-violet-600/35 border-violet-500/40 text-violet-200'
+              className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0 ${
+                isPlaying ? 'sd-brand-gold' : 'sd-brand-btn'
               }`}
               title={
                 isPlaying
@@ -4102,7 +4099,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   : 'Play Official Release Music Video on VDJ Preview Screen'
               }
             >
-              <Film className={`w-3 h-3 ${isPlaying ? 'text-amber-300' : 'text-violet-300'}`} />
+              <Film className={`w-3 h-3 ${isPlaying ? 'text-amber-300' : 'text-cyan-300'}`} />
               <span>VDJ</span>
             </button>
             <div className="text-right font-mono tabular-nums shrink-0 leading-tight">
@@ -4180,7 +4177,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                             active
                               ? isA
                                 ? 'bg-cyan-400'
-                                : 'bg-fuchsia-400'
+                                : 'bg-amber-400'
                               : 'bg-neutral-800'
                           }`}
                           style={{ height: `${height}%` }}
@@ -4263,7 +4260,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               onChange={(e) => seekDeck(deck, Number(e.target.value))}
               aria-label={`Deck ${deck} seek position`}
               className={`w-full h-1.5 rounded-lg cursor-pointer disabled:opacity-40 ${
-                isA ? 'accent-cyan-500' : 'accent-fuchsia-500'
+                isA ? 'accent-cyan-400' : 'accent-amber-400'
               }`}
             />
             {canControlDeck && cueSec > 0 && duration > 0 && (
@@ -4276,14 +4273,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={!canControlDeck}
                 onClick={() => toggleDeckPlayPause(deck)}
-                className={`px-3 py-1 rounded-lg text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${accentBg}`}
+                className={`sd-chrome-btn ${
+                  isPlaying ? 'sd-chrome-pause' : 'sd-chrome-play'
+                } px-3 py-1 rounded-lg text-[11px] font-black tracking-wide flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0`}
               >
-                {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                {isPlaying ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current" />}
                 <span>{isPlaying ? 'Pause' : 'Play'}</span>
               </button>
 
@@ -4303,7 +4302,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                     triggerDeckCue(deck);
                   }
                 }}
-                className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:bg-amber-500/45 border border-amber-500/40 text-amber-300 text-[11px] font-black tracking-wide transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 select-none tabular-nums"
+                className="sd-chrome-btn sd-chrome-cue px-2 py-1 rounded-lg text-[11px] font-black tracking-wide cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 select-none tabular-nums"
                 title={`Jump to Cue (${formatClock(cueSec)}) — when paused at cue, hold CUE to preview`}
               >
                 {cueSec > 0 ? `CUE ${formatClock(cueSec)}` : 'CUE'}
@@ -4313,11 +4312,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 type="button"
                 disabled={!canControlDeck}
                 onClick={() => setDeckCueHere(deck)}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 border ${
-                  isCueJustSet
-                    ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
-                    : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200'
-                }`}
+                className={`sd-chrome-btn ${
+                  isCueJustSet ? 'sd-chrome-play' : ''
+                } px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0`}
                 title="Set Cue Point at Current Position (works while paused or playing)"
               >
                 {isCueJustSet ? `Set ${formatClock(cueSetFlash.sec)}` : 'Set Cue'}
@@ -4327,10 +4324,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 type="button"
                 disabled={!canControlDeck}
                 onClick={() => stopDeck(deck)}
-                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer disabled:opacity-40"
+                className="sd-chrome-btn sd-chrome-stop p-1.5 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                 title="Stop & Reset Deck"
               >
-                <Square className="w-3 h-3" />
+                <Square className="w-3 h-3 fill-current" />
               </button>
             </div>
 
@@ -4383,7 +4380,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 value={eq[band]}
                 disabled={track?.source !== 'local_file'}
                 onChange={(e) => setEq((prev) => ({ ...prev, [band]: Number(e.target.value) }))}
-                className={`w-full h-1 mt-0.5 disabled:opacity-35 ${isA ? 'accent-cyan-500' : 'accent-fuchsia-500'}`}
+                className={`w-full h-1 mt-0.5 disabled:opacity-35 ${isA ? 'accent-cyan-400' : 'accent-amber-400'}`}
               />
             </div>
           ))}
@@ -4566,10 +4563,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           <button
             type="button"
             onClick={handleToggleTopVdjButton}
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
-              vdjOpen
-                ? 'bg-violet-600 text-white border-violet-400 shadow-sm shadow-violet-500/30'
-                : 'bg-violet-950/50 border-violet-500/40 text-violet-200 hover:bg-violet-900/60'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+              vdjOpen ? 'sd-brand-active' : 'sd-brand-btn'
             }`}
             title="Open VDJ Official Music Video Preview Screen (Official Releases Only)"
           >
@@ -4581,13 +4576,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           <button
             type="button"
             onClick={() => setIsMidiModalOpen(true)}
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
-              midiDevices.length > 0
-                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950'
-                : 'bg-neutral-950 border-neutral-700 text-neutral-200 hover:border-cyan-500/50'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+              midiDevices.length > 0 ? 'sd-brand-cyan' : 'sd-brand-btn'
             }`}
           >
-            <Sliders className="w-3 h-3 text-cyan-400" />
+            <Sliders className="w-3 h-3 text-cyan-300" />
             <span>
               {midiDevices.length > 0 ? `MIDI: ${midiDevices[0].name.slice(0, 16)}` : 'MIDI'}
             </span>
@@ -4601,10 +4594,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               setMicTalkover(next);
               onSetMicTalkover(next);
             }}
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
-              micTalkover
-                ? 'bg-amber-500 text-neutral-950 border-amber-400'
-                : 'bg-neutral-950 border-neutral-700 text-neutral-200 hover:text-white'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+              micTalkover ? 'sd-brand-gold-solid' : 'sd-brand-btn'
             }`}
           >
             <Mic className="w-3 h-3" />
@@ -4615,14 +4606,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           <button
             type="button"
             onClick={() => setShowBoothGuide((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
-              showBoothGuide
-                ? 'bg-amber-950/60 border-amber-500/50 text-amber-200'
-                : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white'
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+              showBoothGuide ? 'sd-brand-gold' : 'sd-brand-btn'
             }`}
             title="Licensing, streaming DRM, hardware MIDI, and pre-show soundcheck guide"
           >
-            <Info className="w-3 h-3 text-amber-400" />
+            <Info className="w-3 h-3 text-amber-300" />
             <span>Guide</span>
           </button>
 
@@ -4631,7 +4620,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             type="button"
             disabled={isAutoFading}
             onClick={handleFadeBackToKaraoke}
-            className="px-3 py-1 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="sd-brand-cyan-solid px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             title="Fade out DJ deck, save exact cue timestamp, and switch cleanly to Karaoke"
           >
             <Tv2 className="w-3 h-3" />
@@ -4881,9 +4870,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                       type="button"
                       disabled={!vdjActiveVideo?.youtubeId}
                       onClick={handleVdjTogglePlayPause}
-                      className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                      className={`sd-chrome-btn ${
+                        vdjPlaying ? 'sd-chrome-pause' : 'sd-chrome-play'
+                      } px-3.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed text-xs font-black tracking-wide flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0`}
                     >
-                      {vdjPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      {vdjPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
                       <span>{vdjPlaying ? 'Pause' : 'Play'}</span>
                     </button>
 
@@ -5022,7 +5013,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 <button
                   type="submit"
                   disabled={vdjLoading || !vdjManualQuery.trim()}
-                  className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  className="sd-brand-active px-3 py-2 rounded-xl disabled:opacity-50 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Find MV
                 </button>
@@ -5033,7 +5024,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   type="button"
                   disabled={!deckATrack}
                   onClick={() => handleLaunchVdjForTrack(deckATrack, 'A')}
-                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  className="sd-brand-cyan flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   Load Deck A Video
                 </button>
@@ -5041,7 +5032,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   type="button"
                   disabled={!deckBTrack}
                   onClick={() => handleLaunchVdjForTrack(deckBTrack, 'B')}
-                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-fuchsia-950/60 hover:bg-fuchsia-900/70 border border-fuchsia-500/40 text-fuchsia-300 text-[11px] font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  className="sd-brand-gold flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   Load Deck B Video
                 </button>
@@ -5176,9 +5167,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   const next = updateNormalizationPrefs({ enabled: !normPrefs.enabled });
                   setNormPrefs(next);
                 }}
-                className={`px-1.5 py-0 rounded text-[9px] font-mono font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                className={`px-1.5 py-0 rounded text-[9px] font-mono font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                   normPrefs.enabled
-                    ? 'bg-emerald-600 text-white'
+                    ? 'sd-brand-cyan-solid'
                     : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
                 }`}
                 title="Toggle Universal Room Gain-Staging across all players"
@@ -5200,9 +5191,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                       const next = updateNormalizationPrefs({ targetPreset: presetKey });
                       setNormPrefs(next);
                     }}
-                    className={`py-0.5 rounded text-[9px] font-mono font-bold transition cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                    className={`py-0.5 rounded text-[9px] font-mono font-bold cursor-pointer disabled:opacity-40 whitespace-nowrap ${
                       active
-                        ? 'bg-emerald-600 text-white'
+                        ? 'sd-brand-cyan-solid'
                         : 'bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white'
                     }`}
                     title={preset.label}
@@ -5283,10 +5274,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               />
             </div>
 
-            <div className="p-1.5 rounded-lg bg-neutral-950 border border-fuchsia-500/30 flex flex-col items-center gap-1">
+            <div className="p-1.5 rounded-lg bg-neutral-950 border border-amber-400/35 flex flex-col items-center gap-1">
               <div className="w-full flex items-center justify-between text-[9px] font-mono">
-                <span className="font-black text-fuchsia-400">CH B</span>
-                <span className="text-fuchsia-300 tabular-nums">{Math.round(deckBVolume * 100)}%</span>
+                <span className="font-black text-amber-300">CH B</span>
+                <span className="text-amber-200 tabular-nums">{Math.round(deckBVolume * 100)}%</span>
               </div>
               <input
                 type="range"
@@ -5295,7 +5286,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 step={0.01}
                 value={deckBVolume}
                 onChange={(e) => setDeckBVolume(Number(e.target.value))}
-                className="w-full h-1 accent-fuchsia-500"
+                className="w-full h-1 accent-amber-400"
                 aria-label="Deck B Channel Volume"
               />
             </div>
@@ -5306,7 +5297,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <div className="flex items-center justify-between text-[9px] font-black uppercase">
               <span className="text-cyan-400">A</span>
               <span className="text-neutral-400">Crossfader</span>
-              <span className="text-fuchsia-400">B</span>
+              <span className="text-amber-300">B</span>
             </div>
             <input
               type="range"
@@ -5322,21 +5313,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <button
                 type="button"
                 onClick={() => runAutoCrossfade(0)}
-                className="py-0.5 rounded bg-cyan-950/70 hover:bg-cyan-900/80 border border-cyan-500/40 text-cyan-300 text-[9.5px] font-bold cursor-pointer"
+                className="sd-brand-cyan py-0.5 rounded text-[9.5px] font-bold cursor-pointer"
               >
                 Fade A
               </button>
               <button
                 type="button"
                 onClick={() => setCrossfader(0.5)}
-                className="py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[9.5px] font-bold cursor-pointer"
+                className="sd-brand-btn py-0.5 rounded text-[9.5px] font-bold cursor-pointer"
               >
                 50/50
               </button>
               <button
                 type="button"
                 onClick={() => runAutoCrossfade(1)}
-                className="py-0.5 rounded bg-fuchsia-950/70 hover:bg-fuchsia-900/80 border border-fuchsia-500/40 text-fuchsia-300 text-[9.5px] font-bold cursor-pointer"
+                className="sd-brand-gold py-0.5 rounded text-[9.5px] font-bold cursor-pointer"
               >
                 Fade B
               </button>
@@ -5355,7 +5346,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                     onClick={() => onChangeFadeDurationMs(ms)}
                     className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold cursor-pointer ${
                       fadeDurationMs === ms
-                        ? 'bg-cyan-600 text-white'
+                        ? 'sd-brand-cyan-solid'
                         : 'bg-neutral-950 text-neutral-400 hover:text-white border border-neutral-800'
                     }`}
                   >
@@ -5368,10 +5359,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <button
               type="button"
               onClick={() => setAutoAdvanceQueue((v) => !v)}
-              className={`w-full py-1 px-2 rounded-lg border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition ${
+              className={`w-full py-1 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                 autoAdvanceQueue
-                  ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                  : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                  ? 'sd-brand-cyan'
+                  : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
               }`}
             >
               <Repeat className="w-3 h-3" />
@@ -5406,7 +5397,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                     setDeckBStems(applyStemPreset('drums_bass'));
                     setCrossfader(0.5);
                   }}
-                  className="py-1 px-1 rounded bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-cyan-500/40 text-[9.5px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                  className="sd-brand-cyan py-1 px-1 rounded text-[9.5px] font-semibold cursor-pointer whitespace-nowrap"
                   title="Isolate Vocals on Deck A + Drums & Bass on Deck B and center crossfader"
                 >
                   A Vox×B
@@ -5418,7 +5409,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                     setDeckAStems(applyStemPreset('drums_bass'));
                     setCrossfader(0.5);
                   }}
-                  className="py-1 px-1 rounded bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 hover:border-fuchsia-500/40 text-[9.5px] font-semibold text-neutral-200 transition cursor-pointer whitespace-nowrap"
+                  className="sd-brand-gold py-1 px-1 rounded text-[9.5px] font-semibold cursor-pointer whitespace-nowrap"
                   title="Isolate Vocals on Deck B + Drums & Bass on Deck A and center crossfader"
                 >
                   B Vox×A
@@ -5440,7 +5431,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               type="button"
               onClick={() => setCrateTab('queue')}
               className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'queue' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
+                crateTab === 'queue' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <ListMusic className="w-3.5 h-3.5" />
@@ -5450,7 +5441,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               type="button"
               onClick={() => setCrateTab('stems_vault')}
               className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'stems_vault' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'
+                crateTab === 'stems_vault' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -5460,7 +5451,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               type="button"
               onClick={() => setCrateTab('url_import')}
               className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'url_import' ? 'bg-fuchsia-600 text-white' : 'text-neutral-400 hover:text-white'
+                crateTab === 'url_import' ? 'sd-brand-gold-solid' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
@@ -5470,7 +5461,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               type="button"
               onClick={() => setCrateTab('search')}
               className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'search' ? 'bg-rose-600 text-white' : 'text-neutral-400 hover:text-white'
+                crateTab === 'search' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
               }`}
             >
               <Search className="w-3.5 h-3.5" />
@@ -5482,7 +5473,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              className="sd-brand-cyan-solid px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Upload className="w-3 h-3" />
               <span>Add Local Files</span>
@@ -5491,7 +5482,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               type="button"
               disabled={isRestoringFolder}
               onClick={handleMountPersistentFolder}
-              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="sd-brand-btn px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               title={
                 isPersistentFolderSupported()
                   ? 'Mount a local music folder with persistent 1-click reconnect across page refreshes (Chrome/Edge)'
@@ -5499,9 +5490,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               }
             >
               {isRestoringFolder ? (
-                <Loader2 className="w-3 h-3 animate-spin text-cyan-400" />
+                <Loader2 className="w-3 h-3 animate-spin text-cyan-300" />
               ) : (
-                <FolderOpen className="w-3 h-3 text-cyan-400" />
+                <FolderOpen className="w-3 h-3 text-amber-300" />
               )}
               <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 14)}` : 'Mount Folder'}</span>
             </button>
@@ -5603,7 +5594,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <button
                 type="submit"
                 disabled={isImportingUrl || !urlInput.trim()}
-                className="px-4 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="sd-brand-gold-solid px-4 py-1.5 rounded-lg disabled:opacity-50 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 {isImportingUrl ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
                 <span>Load into DJ Crate</span>
@@ -5625,12 +5616,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search any song, artist, remix, or dance floor hit on YouTube Music..."
-                className="flex-1 px-3 py-1.5 rounded-lg bg-neutral-950 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-rose-500"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-neutral-950 border border-neutral-700 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
               />
               <button
                 type="submit"
                 disabled={isSearching || !searchQuery.trim()}
-                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="sd-brand-active px-4 py-1.5 rounded-lg disabled:opacity-50 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
                 <span>Search</span>
@@ -5665,21 +5656,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddSearchResultToCrate(item, 'A')}
-                        className="px-2 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold cursor-pointer"
+                        className="sd-brand-cyan px-2 py-1 rounded text-[10px] font-bold cursor-pointer"
                       >
                         Deck A
                       </button>
                       <button
                         type="button"
                         onClick={() => handleAddSearchResultToCrate(item, 'B')}
-                        className="px-2 py-1 rounded bg-fuchsia-600/20 hover:bg-fuchsia-600/40 border border-fuchsia-500/40 text-fuchsia-300 text-[10px] font-bold cursor-pointer"
+                        className="sd-brand-gold px-2 py-1 rounded text-[10px] font-bold cursor-pointer"
                       >
                         Deck B
                       </button>
                       <button
                         type="button"
                         onClick={() => handleAddSearchResultToCrate(item)}
-                        className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[10px] font-bold cursor-pointer"
+                        className="sd-brand-btn px-2 py-1 rounded text-[10px] font-bold cursor-pointer"
                       >
                         + Crate
                       </button>
@@ -5835,10 +5826,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                         <button
                           type="button"
                           onClick={() => handleLaunchVdjForTrack(track, 'manual')}
-                          className="px-2 py-1 rounded-lg bg-violet-950/60 hover:bg-violet-900/70 border border-violet-500/40 text-violet-200 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                          className="sd-brand-btn px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                           title="Play Official Release Music Video in VDJ Preview Screen"
                         >
-                          <Film className="w-3 h-3" />
+                          <Film className="w-3 h-3 text-cyan-300" />
                           <span>VDJ</span>
                         </button>
                         {needsMatch && (
@@ -5846,7 +5837,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                             type="button"
                             disabled={matchingTrackId === track.id}
                             onClick={() => handleMatchTrackOnYouTube(track)}
-                            className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-cyan-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                            className="sd-brand-cyan px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                             title="Find YouTube Music version for full crossfader & MIDI mixing"
                           >
                             {matchingTrackId === track.id ? (
@@ -5888,9 +5879,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                             }
                           }}
                           className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
-                            isOnA
-                              ? 'bg-cyan-600 text-white'
-                              : 'bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-cyan-300'
+                            isOnA ? 'sd-brand-cyan-solid' : 'sd-brand-cyan'
                           }`}
                         >
                           {isOnA ? 'On A' : 'Load A'}
@@ -5926,9 +5915,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                             }
                           }}
                           className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
-                            isOnB
-                              ? 'bg-fuchsia-600 text-white'
-                              : 'bg-fuchsia-950/60 hover:bg-fuchsia-900/70 border border-fuchsia-500/40 text-fuchsia-300'
+                            isOnB ? 'sd-brand-gold-solid' : 'sd-brand-gold'
                           }`}
                         >
                           {isOnB ? 'On B' : 'Load B'}

@@ -229,13 +229,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => handleSelectView('host')}
-              className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 cursor-pointer whitespace-nowrap ${
                 currentView === 'host'
-                  ? 'bg-fuchsia-600/20 text-white border border-fuchsia-500/40'
+                  ? 'sd-brand-cyan'
                   : 'text-neutral-300 hover:text-white hover:bg-neutral-900 border border-transparent'
               }`}
             >
-              <Radio className={`w-4 h-4 shrink-0 ${currentView === 'host' ? 'text-fuchsia-400' : 'text-neutral-400'}`} />
+              <Radio className={`w-4 h-4 shrink-0 ${currentView === 'host' ? 'text-cyan-300' : 'text-neutral-400'}`} />
               <span className="truncate">Host Deck</span>
             </button>
 
@@ -243,13 +243,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => handleSelectView('stage')}
-                className={`flex-1 px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
+                className={`flex-1 px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 cursor-pointer whitespace-nowrap min-w-0 ${
                   currentView === 'stage'
-                    ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40'
+                    ? 'sd-brand-gold'
                     : 'text-neutral-300 hover:text-white hover:bg-neutral-900 border border-transparent'
                 }`}
               >
-                <Tv className={`w-4 h-4 shrink-0 ${currentView === 'stage' ? 'text-amber-400' : 'text-neutral-400'}`} />
+                <Tv className={`w-4 h-4 shrink-0 ${currentView === 'stage' ? 'text-amber-300' : 'text-neutral-400'}`} />
                 <span className="truncate">Stage</span>
               </button>
               {onOpenSettings && (

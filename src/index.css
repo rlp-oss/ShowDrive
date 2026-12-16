@@ -2,12 +2,284 @@
 
 @layer base {
   body {
-    @apply bg-neutral-950 text-neutral-100 antialiased selection:bg-fuchsia-500 selection:text-white min-h-screen font-sans;
+    @apply bg-neutral-950 text-neutral-100 antialiased selection:bg-cyan-500/40 selection:text-cyan-100 min-h-screen font-sans;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
 
   h1, h2, h3, .font-display {
     font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+  }
+}
+
+@layer components {
+  /* =========================================================================
+     SHOWDRIVE PHYSICAL HARDWARE CHROME TRANSPORT BUTTONS (Play / Pause / Stop / Cue)
+     Brushed satin chrome with raised specular bevel, deep shadow & physical press-down
+     ========================================================================= */
+  .sd-chrome-btn {
+    position: relative;
+    background: linear-gradient(
+      180deg,
+      #f2f6fa 0%,
+      #cfd9e3 20%,
+      #9aa8b7 52%,
+      #788696 84%,
+      #a8b6c5 100%
+    );
+    color: #090e14;
+    border: 1px solid rgba(226, 232, 240, 0.78);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      inset 0 -2px 3px rgba(15, 23, 42, 0.42),
+      0 4px 9px rgba(0, 0, 0, 0.72),
+      0 1px 2px rgba(0, 0, 0, 0.92);
+    transition: transform 90ms ease, box-shadow 120ms ease, filter 120ms ease, border-color 120ms ease;
+  }
+
+  .sd-chrome-btn:hover:not(:disabled) {
+    filter: brightness(1.07);
+    transform: translateY(-0.5px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -2px 3px rgba(15, 23, 42, 0.38),
+      0 5px 12px rgba(0, 0, 0, 0.8),
+      0 1px 2px rgba(0, 0, 0, 0.95);
+  }
+
+  .sd-chrome-btn:active:not(:disabled) {
+    transform: translateY(1.5px);
+    filter: brightness(0.95);
+    box-shadow:
+      inset 0 2px 4px rgba(15, 23, 42, 0.58),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.5),
+      0 1px 2px rgba(0, 0, 0, 0.88);
+  }
+
+  /* Play Chrome Keycap — Ice Cyan Brand Rim Glow */
+  .sd-chrome-play {
+    border-color: rgba(56, 189, 248, 0.92);
+    background: linear-gradient(
+      180deg,
+      #ecfeff 0%,
+      #cde9f4 20%,
+      #8fb8cb 54%,
+      #6b92a6 84%,
+      #9bc4d7 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -2px 3px rgba(8, 51, 68, 0.45),
+      0 4px 10px rgba(0, 0, 0, 0.78),
+      0 0 11px rgba(34, 211, 238, 0.34);
+  }
+
+  .sd-chrome-play:hover:not(:disabled) {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -2px 3px rgba(8, 51, 68, 0.4),
+      0 5px 13px rgba(0, 0, 0, 0.82),
+      0 0 15px rgba(34, 211, 238, 0.5);
+  }
+
+  /* Pause Chrome Keycap — Warm Champagne Gold Brand Rim Glow */
+  .sd-chrome-pause {
+    border-color: rgba(245, 199, 126, 0.95);
+    background: linear-gradient(
+      180deg,
+      #fef8ec 0%,
+      #ebd9bc 20%,
+      #bda47f 54%,
+      #997f59 84%,
+      #ccb592 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 252, 240, 0.95),
+      inset 0 -2px 3px rgba(69, 39, 10, 0.45),
+      0 4px 10px rgba(0, 0, 0, 0.78),
+      0 0 11px rgba(234, 185, 116, 0.38);
+  }
+
+  .sd-chrome-pause:hover:not(:disabled) {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 252, 240, 0.98),
+      inset 0 -2px 3px rgba(69, 39, 10, 0.4),
+      0 5px 13px rgba(0, 0, 0, 0.82),
+      0 0 15px rgba(234, 185, 116, 0.54);
+  }
+
+  /* Stop Chrome Keycap — Satin Steel Chrome Hardware */
+  .sd-chrome-stop {
+    border-color: rgba(203, 213, 225, 0.82);
+    background: linear-gradient(
+      180deg,
+      #e6ecf2 0%,
+      #bcc7d3 22%,
+      #8492a3 56%,
+      #647282 86%,
+      #95a3b3 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.88),
+      inset 0 -2px 3px rgba(15, 23, 42, 0.5),
+      0 4px 9px rgba(0, 0, 0, 0.76),
+      0 1px 2px rgba(0, 0, 0, 0.92);
+  }
+
+  /* Cue / Secondary Chrome Keycap — Subtle Champagne Gold Rim */
+  .sd-chrome-cue {
+    border-color: rgba(234, 185, 116, 0.72);
+    background: linear-gradient(
+      180deg,
+      #eef2f6 0%,
+      #d1d8e0 22%,
+      #9da6b2 54%,
+      #7c8491 84%,
+      #b4bcc6 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.9),
+      inset 0 -2px 3px rgba(15, 23, 42, 0.45),
+      0 4px 9px rgba(0, 0, 0, 0.74),
+      0 0 8px rgba(234, 185, 116, 0.22);
+  }
+
+  /* =========================================================================
+     SHOWDRIVE LOGO BRAND BUTTONS (Ice Cyan ↔ Brushed Steel ↔ Champagne Gold)
+     ========================================================================= */
+  .sd-brand-btn {
+    background: linear-gradient(135deg, #0b3948 0%, #1c2834 48%, #3c2e19 100%);
+    color: #f8fafc;
+    border: 1px solid rgba(56, 189, 248, 0.52);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.5),
+      0 3px 8px rgba(0, 0, 0, 0.65);
+    transition: transform 90ms ease, box-shadow 120ms ease, border-color 120ms ease, filter 120ms ease;
+  }
+
+  .sd-brand-btn:hover:not(:disabled) {
+    border-color: rgba(234, 185, 116, 0.75);
+    filter: brightness(1.12);
+    transform: translateY(-0.5px);
+  }
+
+  .sd-brand-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Signature Active Brand Tab / CTA — Ice Cyan → Steel → Champagne Gold */
+  .sd-brand-active {
+    background: linear-gradient(95deg, #0891b2 0%, #22d3ee 28%, #64748b 54%, #d9a051 82%, #eab974 100%);
+    color: #070b10;
+    border: 1px solid rgba(224, 242, 254, 0.7);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      inset 0 -2px 3px rgba(15, 23, 42, 0.35),
+      0 3px 10px rgba(0, 0, 0, 0.65),
+      0 0 10px rgba(34, 211, 238, 0.22);
+    transition: transform 90ms ease, filter 120ms ease, box-shadow 120ms ease;
+  }
+
+  .sd-brand-active:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-0.5px);
+  }
+
+  .sd-brand-active:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  /* Ice Cyan Metallic Brand Button (Deck A / Karaoke Live / Primary Cyan) */
+  .sd-brand-cyan {
+    background: linear-gradient(180deg, #164e63 0%, #0d3342 52%, #08232e 100%);
+    color: #cffafe;
+    border: 1px solid rgba(34, 211, 238, 0.55);
+    box-shadow:
+      inset 0 1px 0 rgba(165, 243, 252, 0.28),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.5),
+      0 3px 8px rgba(0, 0, 0, 0.65);
+    transition: transform 90ms ease, filter 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+  }
+
+  .sd-brand-cyan:hover:not(:disabled) {
+    border-color: rgba(103, 232, 249, 0.85);
+    filter: brightness(1.14);
+    transform: translateY(-0.5px);
+  }
+
+  .sd-brand-cyan:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Champagne Gold Metallic Brand Button (Deck B / Gold Highlights / Dual-Deck) */
+  .sd-brand-gold {
+    background: linear-gradient(180deg, #523b1b 0%, #34240f 52%, #221708 100%);
+    color: #fef3c7;
+    border: 1px solid rgba(234, 185, 116, 0.6);
+    box-shadow:
+      inset 0 1px 0 rgba(254, 243, 199, 0.28),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.5),
+      0 3px 8px rgba(0, 0, 0, 0.65);
+    transition: transform 90ms ease, filter 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+  }
+
+  .sd-brand-gold:hover:not(:disabled) {
+    border-color: rgba(245, 199, 126, 0.9);
+    filter: brightness(1.14);
+    transform: translateY(-0.5px);
+  }
+
+  .sd-brand-gold:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Solid Bright Ice Cyan Active Brand Button */
+  .sd-brand-cyan-solid {
+    background: linear-gradient(180deg, #38bdf8 0%, #0891b2 60%, #0e7490 100%);
+    color: #041016;
+    border: 1px solid rgba(165, 243, 252, 0.8);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      inset 0 -2px 3px rgba(8, 51, 68, 0.45),
+      0 3px 8px rgba(0, 0, 0, 0.65);
+    transition: transform 90ms ease, filter 120ms ease;
+  }
+
+  .sd-brand-cyan-solid:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-0.5px);
+  }
+
+  .sd-brand-cyan-solid:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  /* Solid Bright Champagne Gold Active Brand Button */
+  .sd-brand-gold-solid {
+    background: linear-gradient(180deg, #f7d698 0%, #d89f4e 60%, #b77f31 100%);
+    color: #140c03;
+    border: 1px solid rgba(254, 243, 199, 0.85);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.38);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.6),
+      inset 0 -2px 3px rgba(69, 39, 10, 0.4),
+      0 3px 8px rgba(0, 0, 0, 0.65);
+    transition: transform 90ms ease, filter 120ms ease;
+  }
+
+  .sd-brand-gold-solid:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-0.5px);
+  }
+
+  .sd-brand-gold-solid:active:not(:disabled) {
+    transform: translateY(1px);
   }
 }
 

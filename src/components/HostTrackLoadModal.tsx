@@ -635,7 +635,7 @@ export const HostTrackLoadModal: React.FC<HostTrackLoadModalProps> = ({
               type="button"
               disabled={playlistBusy}
               onClick={() => void handleConfirmLoadNowOnDeck()}
-              className="py-2.5 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-cyan-500/40 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              className="sd-chrome-btn sd-chrome-play py-2.5 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {pendingLoad.onLoadDjDeck ? (
                 <>
@@ -644,7 +644,7 @@ export const HostTrackLoadModal: React.FC<HostTrackLoadModalProps> = ({
                 </>
               ) : (
                 <>
-                  <Play className="w-3.5 h-3.5" />
+                  <Play className="w-3.5 h-3.5 fill-current" />
                   <span>Load Next on Deck</span>
                 </>
               )}
@@ -654,7 +654,7 @@ export const HostTrackLoadModal: React.FC<HostTrackLoadModalProps> = ({
               type="button"
               disabled={playlistBusy}
               onClick={() => void handleConfirmAddToCue()}
-              className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 hover:brightness-110 text-white text-xs font-black flex items-center gap-1.5 shadow-lg shadow-fuchsia-950/40 transition cursor-pointer disabled:opacity-50"
+              className="sd-brand-active py-2.5 px-4 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add to Cue</span>

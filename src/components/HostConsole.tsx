@@ -1498,19 +1498,19 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
         {/* Left: Brand Disc + Venue Badge + Primary Workstation Tabs */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-fuchsia-600 via-pink-600 to-amber-500 flex items-center justify-center text-white shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500 via-slate-600 to-amber-400 border border-cyan-300/40 flex items-center justify-center text-neutral-950 shrink-0 shadow-sm">
               <Disc className="w-4 h-4" />
             </div>
             {roomState.activeVenue ? (
               <button
                 type="button"
                 onClick={onOpenVenueManager}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[11px] font-semibold hover:bg-violet-500/25 transition cursor-pointer whitespace-nowrap shrink-0"
+                className="sd-brand-btn flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                 title="Click to Switch or Manage Venues"
               >
-                <Building2 className="w-3 h-3 text-violet-400" />
+                <Building2 className="w-3 h-3 text-cyan-300" />
                 <span className="max-w-[140px] truncate">{roomState.activeVenue.name}</span>
-                <span className="font-mono text-[10px] text-violet-200">#{roomCode}</span>
+                <span className="font-mono text-[10px] text-amber-300">#{roomCode}</span>
               </button>
             ) : (
               <span className="text-[11px] font-bold text-neutral-300 font-mono whitespace-nowrap">
@@ -1538,9 +1538,9 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
                     if (tab.id === 'karaoke') onSetMode('karaoke');
                     else if (tab.id === 'games') onSetMode('music_bingo');
                   }}
-                  className={`py-1 px-2.5 rounded-md text-[11px] font-bold whitespace-nowrap transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                  className={`py-1 px-2.5 rounded-md text-[11px] font-black whitespace-nowrap cursor-pointer flex items-center gap-1 shrink-0 ${
                     isActive
-                      ? 'bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 text-white'
+                      ? 'sd-brand-active'
                       : 'text-neutral-400 hover:text-white hover:bg-neutral-800'
                   }`}
                 >
@@ -1592,14 +1592,12 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
             <button
               type="button"
               onClick={() => setIsAllPagesDropdownOpen((prev) => !prev)}
-              className={`py-1 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer border whitespace-nowrap shrink-0 ${
-                isAllPagesDropdownOpen
-                  ? 'bg-cyan-500 text-neutral-950 border-cyan-400'
-                  : 'bg-neutral-950 hover:bg-neutral-800 text-neutral-200 border-neutral-800'
+              className={`py-1 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                isAllPagesDropdownOpen ? 'sd-brand-cyan-solid' : 'sd-brand-btn'
               }`}
               title="Expand to browse all available pages & decks"
             >
-              <FolderTree className="w-3 h-3 text-cyan-400" />
+              <FolderTree className="w-3 h-3" />
               <span>All Pages ▾</span>
             </button>
 

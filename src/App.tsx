@@ -2367,14 +2367,14 @@ export default function App() {
                     <div
                       role="group"
                       aria-label="Master Workspace Mode Switch"
-                      className="inline-flex flex-wrap items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 gap-0.5"
+                      className="inline-flex flex-wrap items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 gap-1"
                     >
                       <button
                         type="button"
                         onClick={() => handleSetMasterStreamMode('venue')}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                           masterStreamMode === 'venue'
-                            ? 'bg-cyan-600 text-white shadow-sm'
+                            ? 'sd-brand-cyan-solid'
                             : 'text-neutral-400 hover:text-white'
                         }`}
                       >
@@ -2384,9 +2384,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleSetMasterStreamMode('dj')}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                           masterStreamMode === 'dj'
-                            ? 'bg-emerald-600 text-white shadow-sm'
+                            ? 'sd-brand-active'
                             : 'text-neutral-400 hover:text-white'
                         }`}
                       >
@@ -2396,9 +2396,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleSetMasterStreamMode('games')}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                           masterStreamMode === 'games'
-                            ? 'bg-amber-500 text-neutral-950 font-black shadow-sm'
+                            ? 'sd-brand-gold-solid'
                             : 'text-neutral-400 hover:text-white'
                         }`}
                       >
@@ -2412,7 +2412,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
-                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-[11px] font-black flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+                        className="sd-brand-gold-solid px-3 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                         title={`Fade out active karaoke song over ${(djFadeDurationMs / 1000).toFixed(1)}s and smoothly fade in DJ playlist from last saved cue`}
                       >
                         <Zap className="w-3.5 h-3.5" />
@@ -2423,10 +2423,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleToggleAutoFadeOnDjSwitch}
-                      className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                         autoFadeOnDjSwitch
-                          ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                          : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                          ? 'sd-brand-cyan'
+                          : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
                       }`}
                       title="Automatically crossfade Karaoke out and DJ playlist in when switching to DJ Mode during a song"
                     >
@@ -2440,15 +2440,15 @@ export default function App() {
                       onClick={() => setSettingsModalTab('offline')}
                       className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
                         transportStatus.isConnected
-                          ? 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700 hover:text-white'
-                          : 'bg-amber-500/15 border-amber-500/50 text-amber-200 hover:bg-amber-500/20'
+                          ? 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-cyan-500/40 hover:text-white'
+                          : 'sd-brand-gold'
                       }`}
                       title="Open Offline & Venue Network Resilience Settings"
                     >
                       {transportStatus.isConnected ? (
-                        <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                        <Wifi className="w-3.5 h-3.5 text-cyan-400" />
                       ) : (
-                        <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+                        <WifiOff className="w-3.5 h-3.5 text-amber-300" />
                       )}
                       <span>
                         {transportStatus.mode === 'local_lan'
@@ -2469,20 +2469,20 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setIsPreGigChecklistOpen(true)}
-                      className="px-2.5 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:border-cyan-500/40 text-neutral-300 hover:text-white text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
+                      className="sd-brand-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       title="60-Second Pre-Gig Booth Checklist & Live Keyboard Shortcuts (?)"
                     >
-                      <ClipboardCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <ClipboardCheck className="w-3.5 h-3.5 text-amber-300" />
                       <span>Gig Prep</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSettingsModalTab('admin')}
-                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
+                      className="sd-brand-btn px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       title="Open Settings & Local Admin Console"
                     >
-                      <Settings className="w-3.5 h-3.5 text-cyan-400" />
+                      <Settings className="w-3.5 h-3.5 text-cyan-300" />
                       <span>Admin &amp; Settings</span>
                     </button>
                   </div>

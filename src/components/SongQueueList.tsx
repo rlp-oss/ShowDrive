@@ -401,7 +401,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
                   {(isHost || currentSong.singerId === currentPlayerId) && onSingerConfirmReady && (
                     <button
                       onClick={() => onSingerConfirmReady(currentSong.id)}
-                      className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-500/30 transition active:scale-95 cursor-pointer"
+                      className="sd-chrome-btn sd-chrome-play py-2 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
                       {currentSong.singerId === currentPlayerId ? "I'm Ready! (Start)" : "Confirm Singer Ready"}
@@ -410,7 +410,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
                   {onSkipCallingSinger && (
                     <button
                       onClick={() => onSkipCallingSinger(currentSong.id)}
-                      className="py-2 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-300 text-xs font-semibold border border-amber-500/30 transition cursor-pointer"
+                      className="sd-chrome-btn sd-chrome-pause py-2 px-3 rounded-xl text-xs font-bold cursor-pointer"
                       title="Move unconfirmed singer to bottom of queue"
                     >
                       Pause to Bottom
@@ -422,14 +422,14 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
                   <>
                     <button
                       onClick={() => onUpdateStatus(currentSong.id, 'completed')}
-                      className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition cursor-pointer"
+                      className="sd-chrome-btn sd-chrome-cue py-2 px-3 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
                       title="Mark performance finished & trigger applause"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" /> Finish &amp; Cheer
                     </button>
                     <button
                       onClick={() => onUpdateStatus(currentSong.id, 'skipped')}
-                      className="py-2 px-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs border border-neutral-700 transition cursor-pointer"
+                      className="sd-chrome-btn py-2 px-2.5 rounded-xl text-xs font-bold cursor-pointer"
                       title="Skip to next"
                     >
                       Skip
@@ -531,7 +531,7 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
                     {isPaused && onResumePausedSong && (
                       <button
                         onClick={() => onResumePausedSong(song.id)}
-                        className="py-1 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                        className="sd-chrome-btn sd-chrome-play py-1 px-2.5 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer"
                         title="Resume request to top of queue"
                       >
                         <Play className="w-3 h-3 fill-current" /> Resume

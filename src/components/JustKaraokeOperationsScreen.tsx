@@ -513,23 +513,21 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
                 </div>
 
                 {/* PLAYBACK TRANSPORT BAR */}
-                <div className="flex items-center gap-1 pt-1 border-t border-neutral-900">
+                <div className="flex items-center gap-1.5 pt-1 border-t border-neutral-900">
                   <button
                     type="button"
                     onClick={handlePlayPause}
-                    className={`flex-1 py-1 rounded-lg text-[10px] font-black flex items-center justify-center gap-1 transition cursor-pointer ${
-                      isPlaying
-                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                    }`}
+                    className={`sd-chrome-btn ${
+                      isPlaying ? 'sd-chrome-pause' : 'sd-chrome-play'
+                    } flex-1 py-1 rounded-lg text-[10px] font-black flex items-center justify-center gap-1 cursor-pointer`}
                   >
-                    {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                    {isPlaying ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current" />}
                     <span>{isPlaying ? 'Pause' : 'Play'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleStopCurrentSong}
-                    className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-neutral-300 text-[10px] font-bold"
+                    className="sd-chrome-btn sd-chrome-stop py-1 px-2.5 rounded-lg text-[10px] font-black cursor-pointer"
                     title="Finish song and trigger cheer"
                   >
                     Finish
@@ -537,7 +535,7 @@ export const JustKaraokeOperationsScreen: React.FC<JustKaraokeOperationsScreenPr
                   <button
                     type="button"
                     onClick={handleNextSinger}
-                    className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-cyan-300 text-[10px] font-bold"
+                    className="sd-brand-cyan py-1 px-2.5 rounded-lg text-[10px] font-bold cursor-pointer"
                     title="Skip to next singer"
                   >
                     Next ❯

@@ -27,7 +27,7 @@ export const CrowdPilotLogo: React.FC<CrowdPilotLogoProps> = ({
     <div className={`flex items-center gap-3 ${className}`}>
       {/* Official ShowDrive App Logo */}
       <div
-        className={`${box} relative flex items-center justify-center overflow-hidden bg-black border border-cyan-500/35 shadow-lg shadow-cyan-500/15 group-hover:border-cyan-400/70 group-hover:shadow-cyan-500/25 transition-all shrink-0`}
+        className={`${box} relative flex items-center justify-center overflow-hidden bg-black border border-cyan-400/45 ring-1 ring-amber-400/25 shadow-lg shadow-cyan-500/15 group-hover:border-amber-300/70 transition-all shrink-0`}
       >
         <img
           src={showDriveLogo}
@@ -41,8 +41,8 @@ export const CrowdPilotLogo: React.FC<CrowdPilotLogoProps> = ({
       {showText && (
         <div className="flex flex-col text-left">
           <div className="flex items-center gap-1 leading-none">
-            <span className={`font-black font-display tracking-tight text-white ${font}`}>
-              Show<span className="text-cyan-300">Drive</span>
+            <span className={`font-black font-display tracking-tight text-cyan-200 ${font}`}>
+              Show<span className="text-amber-300">Drive</span>
             </span>
           </div>
           <span className={`text-neutral-400 font-medium tracking-tight ${sub}`}>

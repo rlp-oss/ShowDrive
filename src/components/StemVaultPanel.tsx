@@ -198,7 +198,7 @@ export const StemVaultPanel: React.FC<StemVaultPanelProps> = ({
             onClick={() => setStemFilter('all')}
             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap transition ${
               stemFilter === 'all'
-                ? 'bg-emerald-600 text-white'
+                ? 'sd-brand-cyan-solid'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
@@ -209,9 +209,9 @@ export const StemVaultPanel: React.FC<StemVaultPanelProps> = ({
               key={stem.id}
               type="button"
               onClick={() => setStemFilter(stem.id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap transition ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                 stemFilter === stem.id
-                  ? 'bg-emerald-600 text-white'
+                  ? 'sd-brand-cyan-solid'
                   : 'text-neutral-400 hover:text-white'
               }`}
             >
@@ -283,7 +283,7 @@ export const StemVaultPanel: React.FC<StemVaultPanelProps> = ({
                         </span>
                       )}
                       {isLoadedOnB && (
-                        <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/40 text-fuchsia-300 text-[9px] font-black uppercase">
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-300 text-[9px] font-black uppercase">
                           On Deck B
                         </span>
                       )}
@@ -354,7 +354,7 @@ export const StemVaultPanel: React.FC<StemVaultPanelProps> = ({
                       type="button"
                       disabled={loadingEntryKey === `${entry.id}:A:full`}
                       onClick={() => onLoadStemPackToDeck('A', entry)}
-                      className="px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="sd-brand-cyan-solid px-2.5 py-1.5 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       title="Load full 5-stem pack onto Deck A"
                     >
                       {loadingEntryKey === `${entry.id}:A:full` ? (
@@ -366,7 +366,7 @@ export const StemVaultPanel: React.FC<StemVaultPanelProps> = ({
                       type="button"
                       disabled={loadingEntryKey === `${entry.id}:B:full`}
                       onClick={() => onLoadStemPackToDeck('B', entry)}
-                      className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[10px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="sd-brand-gold-solid px-2.5 py-1.5 rounded-lg text-[10px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       title="Load full 5-stem pack onto Deck B"
                     >
                       {loadingEntryKey === `${entry.id}:B:full` ? (
@@ -377,7 +377,7 @@ export const StemVaultPanel: React.FC<StemVaultPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onLoadStemPackToDeck('A', entry, 'instrumental')}
-                      className="px-2 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                      className="sd-brand-btn px-2 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer whitespace-nowrap"
                       title="Load onto Deck A with Vocals muted (Instant Instrumental / Karaoke Backing)"
                     >
                       No Vox → A

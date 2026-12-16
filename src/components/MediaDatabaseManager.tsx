@@ -2081,7 +2081,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
             <button
               type="button"
               onClick={() => setIsDestinationModalOpen(true)}
-              className="h-7 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer shadow-sm"
+              className="sd-brand-cyan-solid h-7 px-2.5 rounded-lg font-black text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               title="Connect a local folder, Google Drive link, or streaming URL destination"
             >
               <FolderPlus className="w-3 h-3" />
@@ -2882,7 +2882,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                           if (tr) handleSendToLiveQueue(tr);
                         });
                       }}
-                      className="py-1 px-3 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
+                      className="sd-chrome-btn sd-chrome-play py-1 px-3 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Play className="w-3 h-3 fill-current" /> Send All to Queue
                     </button>

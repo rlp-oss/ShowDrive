@@ -110,12 +110,12 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
           <Layers
             className={`w-3.5 h-3.5 shrink-0 ${
               isAiStemsActive
-                ? 'text-emerald-400'
+                ? 'text-cyan-300'
                 : unity
                   ? 'text-neutral-400'
                   : isA
                     ? 'text-cyan-400'
-                    : 'text-fuchsia-400'
+                    : 'text-amber-300'
             }`}
           />
           <span className="text-[11px] font-bold text-neutral-200 whitespace-nowrap">
@@ -127,12 +127,12 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
               !isLocalWebAudioTrack
                 ? 'text-neutral-500'
                 : isAiStemsActive
-                  ? 'text-emerald-300 font-semibold'
+                  ? 'text-cyan-300 font-semibold'
                   : unity
                     ? 'text-neutral-400'
                     : isA
                       ? 'text-cyan-300 font-semibold'
-                      : 'text-fuchsia-300 font-semibold'
+                      : 'text-amber-300 font-semibold'
             }`}
           >
             {!isLocalWebAudioTrack
@@ -149,10 +149,8 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
             <button
               type="button"
               onClick={onRunAiStemSplit}
-              className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
-                isA
-                  ? 'bg-cyan-600/20 hover:bg-cyan-600/35 border-cyan-500/50 text-cyan-200'
-                  : 'bg-fuchsia-600/20 hover:bg-fuchsia-600/35 border-fuchsia-500/50 text-fuchsia-200'
+              className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                isA ? 'sd-brand-cyan' : 'sd-brand-gold'
               }`}
               title="Run Meta HTDemucs v4 neural separation locally in your browser for studio-clean vocal, drum, bass & instrument isolation"
             >
@@ -242,7 +240,7 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
         <div className="px-2.5 py-2 rounded-lg bg-neutral-900/90 border border-neutral-800 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
             <span className="flex items-center gap-1.5 text-neutral-200 min-w-0 truncate">
-              <Loader2 className={`w-3 h-3 animate-spin shrink-0 ${isA ? 'text-cyan-400' : 'text-fuchsia-400'}`} />
+              <Loader2 className={`w-3 h-3 animate-spin shrink-0 ${isA ? 'text-cyan-400' : 'text-amber-300'}`} />
               <span className="truncate">{aiStemStatus.message}</span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
@@ -262,7 +260,7 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
           <div className="w-full h-1.5 rounded-full bg-neutral-950 overflow-hidden">
             <div
               className={`h-full transition-all duration-200 ${
-                isA ? 'bg-cyan-500' : 'bg-fuchsia-500'
+                isA ? 'bg-cyan-500' : 'bg-amber-400'
               }`}
               style={{ width: `${Math.max(4, progressPct)}%` }}
             />
@@ -298,9 +296,9 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
           <button
             type="button"
             onClick={onLoadLocalForStems}
-            className={`rounded-lg font-bold text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`rounded-lg font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
               compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
-            } ${isA ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-fuchsia-600 hover:bg-fuchsia-500'}`}
+            } ${isA ? 'sd-brand-cyan-solid' : 'sd-brand-gold-solid'}`}
           >
             <Upload className="w-3 h-3" />
             <span>Load Local</span>
@@ -421,13 +419,13 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
                   key={preset.id}
                   type="button"
                   onClick={() => onChangeStems(applyStemPreset(preset.id))}
-                  className={`rounded-md font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`rounded-md font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                     compact ? 'px-1.5 py-0.5 text-[9.5px]' : 'px-2 py-1 text-[10px]'
                   } ${
                     isSelected
                       ? isA
-                        ? 'bg-cyan-600 text-white'
-                        : 'bg-fuchsia-600 text-white'
+                        ? 'sd-brand-cyan-solid'
+                        : 'sd-brand-gold-solid'
                       : 'bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800/90'
                   }`}
                 >

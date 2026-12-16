@@ -530,7 +530,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             <button
               type="button"
               onClick={() => setIsNewSingerModalOpen(true)}
-              className="py-1 px-2.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white font-black text-[10px] shadow-md flex items-center gap-1 transition cursor-pointer active:scale-95 ml-1"
+              className="sd-brand-gold-solid py-1 px-2.5 rounded-lg font-black text-[10px] flex items-center gap-1 cursor-pointer ml-1"
               title="Register new patron, generate unique code, and show QR code"
             >
               <UserPlus className="w-3 h-3" />
@@ -546,7 +546,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             value={selectedSingerForQueue}
             onChange={(e) => setSelectedSingerForQueue(e.target.value)}
             placeholder="Default Singer (enter name)..."
-            className="flex-1 bg-neutral-900 border border-neutral-700 focus:border-fuchsia-500 rounded-lg px-2.5 py-1 text-xs text-white placeholder-neutral-500 focus:outline-none"
+            className="flex-1 bg-neutral-900 border border-neutral-700 focus:border-cyan-500 rounded-lg px-2.5 py-1 text-xs text-white placeholder-neutral-500 focus:outline-none"
           />
           <div className="flex items-center gap-0.5 shrink-0">
             <span className="text-[9px] text-neutral-400 font-bold uppercase mr-1">Key:</span>
@@ -555,10 +555,10 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                 key={s}
                 type="button"
                 onClick={() => setSelectedKeyShiftForQueue(s)}
-                className={`w-6 py-0.5 text-[10px] font-bold rounded border ${
+                className={`w-6 py-0.5 text-[10px] font-bold rounded cursor-pointer ${
                   selectedKeyShiftForQueue === s
-                    ? 'bg-amber-500 text-neutral-950 border-amber-400'
-                    : 'bg-neutral-900 text-neutral-300 border-neutral-700 hover:bg-neutral-800'
+                    ? 'sd-brand-gold-solid'
+                    : 'bg-neutral-900 text-neutral-300 border border-neutral-700 hover:bg-neutral-800'
                 }`}
               >
                 {s > 0 ? `+${s}` : s}
@@ -573,7 +573,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
           <button
             type="button"
             onClick={() => setIsNewSingerModalOpen(true)}
-            className="px-2 py-0.5 rounded border border-fuchsia-500/50 bg-fuchsia-500/10 text-fuchsia-300 font-bold hover:bg-fuchsia-500/20 text-[10px] shrink-0 transition flex items-center gap-1 cursor-pointer"
+            className="sd-brand-gold px-2 py-0.5 rounded font-bold text-[10px] shrink-0 flex items-center gap-1 cursor-pointer"
             title="Register New Singer"
           >
             <Plus className="w-2.5 h-2.5" />
@@ -707,10 +707,8 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
             <button
               type="button"
               onClick={handleToggleMicTalkover}
-              className={`py-0.5 px-2 rounded font-bold text-[10px] flex items-center gap-1 cursor-pointer border ml-1 ${
-                isMicTalkoverActive
-                  ? 'bg-amber-500 text-neutral-950 border-amber-400'
-                  : 'bg-neutral-900 text-neutral-400 border-neutral-700'
+              className={`py-0.5 px-2 rounded font-bold text-[10px] flex items-center gap-1 cursor-pointer ml-1 ${
+                isMicTalkoverActive ? 'sd-brand-gold-solid' : 'sd-brand-btn'
               }`}
             >
               {isMicTalkoverActive ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
@@ -770,7 +768,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                 <button
                   type="button"
                   onClick={handleStopCurrentSong}
-                  className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  className="sd-chrome-btn sd-chrome-stop py-1 px-2.5 rounded-lg text-[11px] font-black cursor-pointer whitespace-nowrap"
                   title="Finish song and trigger cheer"
                 >
                   Finish
@@ -778,7 +776,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                 <button
                   type="button"
                   onClick={handleNextSinger}
-                  className="py-1 px-2.5 rounded-lg bg-neutral-850 hover:bg-neutral-800 text-cyan-300 border border-neutral-800 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  className="sd-brand-cyan py-1 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap"
                   title="Advance to next singer"
                 >
                   Next Singer
@@ -978,7 +976,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
                           ? onLoadToDeck({ songId: song.id, autoplay: false })
                           : onUpdateSongStatus(song.id, 'paused')
                       }
-                      className="py-1 px-2 rounded bg-neutral-800 hover:bg-neutral-700 text-cyan-300 border border-neutral-700 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                      className="sd-brand-cyan py-1 px-2 rounded text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                       title="Cue onto Master Deck"
                     >
                       Load Next
@@ -1016,7 +1014,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
           />
           <button
             type="submit"
-            className="py-1 px-2.5 rounded bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black text-[10px] cursor-pointer shrink-0"
+            className="sd-brand-cyan-solid py-1 px-2.5 rounded font-black text-[10px] cursor-pointer shrink-0"
           >
             + Cue
           </button>
@@ -1125,7 +1123,7 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
           <button
             type="button"
             onClick={handlePopoutStage}
-            className="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/50 text-cyan-300 font-bold flex items-center gap-1 transition cursor-pointer text-[11px] ml-1"
+            className="sd-brand-cyan px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 cursor-pointer text-[11px] ml-1"
             title="Pop out audience display onto external TV or projector"
           >
             <Tv className="w-3.5 h-3.5" />
