@@ -4,9 +4,27 @@ import fs from 'fs';
 import path from 'path';
 import { sendShowDriveEmail, SHOWDRIVE_EMAILS, type SendShowDriveEmailResult } from './emailService.js';
 import { runCopyrightInfringementScan } from './copyrightScanner.js';
+import { isStripeConfigured, resolveSafeAppBaseUrl } from './stripeService.js';
+import {
+  DEFAULT_ENGINEER_ACCOUNT,
+  DEFAULT_ENGINEER_MARKETPLACE,
+  PACKAGE_TIER_META,
+  computeSessionPriceBreakdown,
+  createConnectExpressLoginLink,
+  createOrResumeConnectExpressOnboarding,
+  createRecordingSessionStripeCheckout,
+  isValidPackageTier,
+  normalizeEngineerMarketplace,
+  refundHeldRecordingSessionPayment,
+  releaseHostEngineeringPayoutTransfer,
+  syncConnectAccountFromStripe,
+  verifyRecordingSessionCheckout,
+} from './stripeConnectService.js';
 import type {
+  EngineerPayoutAccountStatus,
   EventSlotSummary,
   RecordingEventSchedule,
+  RecordingPackageTierId,
   RecordingSessionFormat,
   RecordingSessionPricing,
   RecordingSubmissionStatus,
@@ -29,6 +47,7 @@ interface StoredSubmissionRecord extends SundayRecordingSubmission {
 
 interface StoredDatabase {
   pricing: RecordingSessionPricing;
+  engineerAccount: EngineerPayoutAccountStatus;
   submissions: StoredSubmissionRecord[];
 }
 
@@ -74,6 +93,7 @@ const DEFAULT_PRICING: RecordingSessionPricing = {
   autoApproveOnClear: true,
   autoDenyOnInfringement: true,
   schedule: { ...DEFAULT_SCHEDULE },
+  engineerMarketplace: { ...DEFAULT_ENGINEER_MARKETPLACE },
 };
 
 const SAFE_WAV_EXTS = new Set(['.wav', '.mp3', '.m4a', '.ogg', '.flac']);
@@ -165,6 +185,7 @@ function normalizePricing(raw: Partial<RecordingSessionPricing> | undefined): Re
       recommendedMaxSlots,
       maxSlots,
     },
+    engineerMarketplace: normalizeEngineerMarketplace(raw?.engineerMarketplace),
   };
 }
 
@@ -255,6 +276,59 @@ function buildEventSlotSummary(sessionDate: string, db: StoredDatabase): EventSl
   };
 }
 
+function normalizeEngineerAccount(
+  raw: Partial<EngineerPayoutAccountStatus> | undefined
+): EngineerPayoutAccountStatus {
+  return {
+    stripeAccountId:
+      typeof raw?.stripeAccountId === 'string' && raw.stripeAccountId.startsWith('acct_')
+        ? raw.stripeAccountId.trim()
+        : undefined,
+    country:
+      typeof raw?.country === 'string' && /^[A-Z]{2}$/.test(raw.country.trim().toUpperCase())
+        ? raw.country.trim().toUpperCase()
+        : 'CA',
+    onboardingComplete: Boolean(raw?.onboardingComplete),
+    chargesEnabled: Boolean(raw?.chargesEnabled),
+    payoutsEnabled: Boolean(raw?.payoutsEnabled),
+    detailsSubmitted: Boolean(raw?.detailsSubmitted),
+    contractorAgreementAcceptedAt:
+      typeof raw?.contractorAgreementAcceptedAt === 'number' && Number.isFinite(raw.contractorAgreementAcceptedAt)
+        ? raw.contractorAgreementAcceptedAt
+        : undefined,
+    engineerDisplayName:
+      typeof raw?.engineerDisplayName === 'string' && raw.engineerDisplayName.trim()
+        ? raw.engineerDisplayName.trim().slice(0, 120)
+        : DEFAULT_ENGINEER_ACCOUNT.engineerDisplayName,
+    engineerBio:
+      typeof raw?.engineerBio === 'string' && raw.engineerBio.trim()
+        ? raw.engineerBio.trim().slice(0, 400)
+        : DEFAULT_ENGINEER_ACCOUNT.engineerBio,
+    gstHstNumber:
+      typeof raw?.gstHstNumber === 'string' && raw.gstHstNumber.trim()
+        ? raw.gstHstNumber.trim().slice(0, 40)
+        : undefined,
+    lastSyncedAt:
+      typeof raw?.lastSyncedAt === 'number' && Number.isFinite(raw.lastSyncedAt)
+        ? raw.lastSyncedAt
+        : undefined,
+  };
+}
+
+function withPublicEngineerSummary(
+  pricing: RecordingSessionPricing,
+  engineerAccount: EngineerPayoutAccountStatus
+): RecordingSessionPricing {
+  return {
+    ...pricing,
+    engineerAccount: {
+      payoutsEnabled: Boolean(engineerAccount.payoutsEnabled && engineerAccount.stripeAccountId),
+      engineerDisplayName: engineerAccount.engineerDisplayName,
+      engineerBio: engineerAccount.engineerBio,
+    },
+  };
+}
+
 function loadDb(): StoredDatabase {
   ensureDirs();
   try {
@@ -263,6 +337,7 @@ function loadDb(): StoredDatabase {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         const pricing = normalizePricing(parsed.pricing);
+        const engineerAccount = normalizeEngineerAccount(parsed.engineerAccount);
         const submissions: StoredSubmissionRecord[] = Array.isArray(parsed.submissions)
           ? parsed.submissions.map((s: StoredSubmissionRecord) => {
               const takes = typeof s.takesUsed === 'number' && s.takesUsed >= 1 ? s.takesUsed : 1;
@@ -277,7 +352,7 @@ function loadDb(): StoredDatabase {
               };
             })
           : [];
-        return { pricing, submissions };
+        return { pricing, engineerAccount, submissions };
       }
     }
   } catch (err) {
@@ -285,8 +360,73 @@ function loadDb(): StoredDatabase {
   }
   return {
     pricing: normalizePricing(DEFAULT_PRICING),
+    engineerAccount: normalizeEngineerAccount(DEFAULT_ENGINEER_ACCOUNT),
     submissions: [],
   };
+}
+
+// --- STRIPE WEBHOOK HOOKS (CALLED BY server.ts /api/stripe/webhook) ---
+export function handleStripeConnectAccountUpdated(account: {
+  id?: string;
+  charges_enabled?: boolean;
+  payouts_enabled?: boolean;
+  details_submitted?: boolean;
+  country?: string;
+}): boolean {
+  if (!account?.id) return false;
+  const db = loadDb();
+  if (db.engineerAccount.stripeAccountId !== account.id) return false;
+
+  db.engineerAccount = {
+    ...db.engineerAccount,
+    chargesEnabled: Boolean(account.charges_enabled),
+    payoutsEnabled: Boolean(account.payouts_enabled),
+    detailsSubmitted: Boolean(account.details_submitted),
+    onboardingComplete: Boolean(account.details_submitted && account.payouts_enabled),
+    country: (account.country || db.engineerAccount.country || 'CA').toUpperCase(),
+    lastSyncedAt: Date.now(),
+  };
+  saveDb(db);
+  return true;
+}
+
+export function handleRecordingSessionCheckoutCompleted(session: {
+  id?: string;
+  payment_status?: string;
+  payment_intent?: string | { id?: string; latest_charge?: string | { id?: string } };
+  metadata?: Record<string, string | undefined>;
+}): boolean {
+  if (session?.metadata?.kind !== 'recording_session') return false;
+  const submissionId = session.metadata?.submissionId;
+  if (!submissionId) return false;
+
+  const db = loadDb();
+  const rec = db.submissions.find((s) => s.id === submissionId);
+  if (!rec) return false;
+
+  if (rec.paymentStatus === 'payout_released' || rec.paymentStatus === 'refunded') {
+    return true;
+  }
+
+  let paymentIntentId: string | undefined;
+  let chargeId: string | undefined;
+  if (typeof session.payment_intent === 'string') {
+    paymentIntentId = session.payment_intent;
+  } else if (session.payment_intent && typeof session.payment_intent === 'object') {
+    paymentIntentId = session.payment_intent.id;
+    const latest = session.payment_intent.latest_charge;
+    if (typeof latest === 'string') chargeId = latest;
+    else if (latest && typeof latest === 'object') chargeId = latest.id;
+  }
+
+  rec.paymentStatus = 'paid_held';
+  rec.stripeCheckoutSessionId = session.id || rec.stripeCheckoutSessionId;
+  if (paymentIntentId) rec.stripePaymentIntentId = paymentIntentId;
+  if (chargeId) rec.stripeChargeId = chargeId;
+  rec.paidAt = rec.paidAt || Date.now();
+  rec.updatedAt = Date.now();
+  saveDb(db);
+  return true;
 }
 
 function saveDb(db: StoredDatabase): void {
@@ -653,10 +793,13 @@ async function applyDecisionAndNotify(
 export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps): Router {
   const router = express.Router();
 
-  // Public pricing, schedule & take-tier info
+  // Public pricing, schedule, take-tier & engineer marketplace info
   router.get('/pricing', (_req: Request, res: Response) => {
     const db = loadDb();
-    res.json({ pricing: db.pricing });
+    res.json({
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      stripeConfigured: isStripeConfigured(),
+    });
   });
 
   // Public slot availability summary for any Sunday event date
@@ -668,7 +811,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
     const db = loadDb();
     res.json({
-      pricing: db.pricing,
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
       slotSummary: buildEventSlotSummary(sessionDate, db),
     });
   });
@@ -730,11 +873,221 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
           ? body.autoDenyOnInfringement
           : db.pricing.autoDenyOnInfringement,
       schedule: mergedSchedule as RecordingEventSchedule,
+      engineerMarketplace:
+        body.engineerMarketplace && typeof body.engineerMarketplace === 'object'
+          ? normalizeEngineerMarketplace({
+              ...db.pricing.engineerMarketplace,
+              ...body.engineerMarketplace,
+              productionCostCents: {
+                ...db.pricing.engineerMarketplace.productionCostCents,
+                ...(body.engineerMarketplace.productionCostCents || {}),
+              },
+              hostEngineeringFeeCents: {
+                ...db.pricing.engineerMarketplace.hostEngineeringFeeCents,
+                ...(body.engineerMarketplace.hostEngineeringFeeCents || {}),
+              },
+            })
+          : db.pricing.engineerMarketplace,
     });
 
     db.pricing = nextPricing;
     saveDb(db);
-    res.json({ ok: true, pricing: db.pricing });
+    res.json({
+      ok: true,
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+    });
+  });
+
+  // --- STRIPE CONNECT EXPRESS CONTRACTOR ENGINEER ENDPOINTS ---
+
+  // Host fetches Stripe Connect Express payout status, escrow ledger & tier breakdown
+  router.get('/connect/status', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    const db = loadDb();
+    const shouldRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+
+    if (shouldRefresh && db.engineerAccount.stripeAccountId && isStripeConfigured()) {
+      try {
+        const synced = await syncConnectAccountFromStripe(db.engineerAccount.stripeAccountId);
+        db.engineerAccount = {
+          ...db.engineerAccount,
+          ...synced,
+          lastSyncedAt: Date.now(),
+        };
+        saveDb(db);
+      } catch (err) {
+        console.warn('[Stripe Connect] Live account sync warning:', err instanceof Error ? err.message : err);
+      }
+    }
+
+    let heldEscrowCents = 0;
+    let releasedPayoutCents = 0;
+    let heldCount = 0;
+    let releasedCount = 0;
+
+    for (const s of db.submissions) {
+      if (s.paymentStatus === 'paid_held') {
+        heldEscrowCents += s.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+        heldCount += 1;
+      } else if (s.paymentStatus === 'payout_released') {
+        releasedPayoutCents += s.hostPayoutCents ?? s.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+        releasedCount += 1;
+      }
+    }
+
+    res.json({
+      stripeConfigured: isStripeConfigured(),
+      engineerAccount: db.engineerAccount,
+      engineerMarketplace: db.pricing.engineerMarketplace,
+      tierMeta: PACKAGE_TIER_META,
+      ledger: {
+        heldEscrowCents,
+        releasedPayoutCents,
+        heldCount,
+        releasedCount,
+        currency: db.pricing.currency,
+      },
+    });
+  });
+
+  // Host updates contractor engineer profile, optional Canadian GST/HST number & accepts contractor agreement
+  router.post('/connect/profile', deps.requireHostMutationAuth, (req: Request, res: Response) => {
+    const body = req.body || {};
+    const db = loadDb();
+
+    const engineerDisplayName = sanitizeText(body.engineerDisplayName, 120);
+    const engineerBio = sanitizeText(body.engineerBio, 400);
+    const gstHstNumber = sanitizeText(body.gstHstNumber, 40);
+
+    db.engineerAccount = {
+      ...db.engineerAccount,
+      ...(engineerDisplayName ? { engineerDisplayName } : {}),
+      ...(engineerBio ? { engineerBio } : {}),
+      gstHstNumber: body.gstHstNumber !== undefined ? gstHstNumber || undefined : db.engineerAccount.gstHstNumber,
+      contractorAgreementAcceptedAt:
+        body.acceptContractorAgreement === true
+          ? db.engineerAccount.contractorAgreementAcceptedAt || Date.now()
+          : db.engineerAccount.contractorAgreementAcceptedAt,
+    };
+    saveDb(db);
+    res.json({ ok: true, engineerAccount: db.engineerAccount });
+  });
+
+  // Host starts or resumes Stripe Connect Express onboarding (Canadian bank + ID verification)
+  router.post('/connect/onboard', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    try {
+      const db = loadDb();
+      const body = req.body || {};
+      if (body.acceptContractorAgreement === true && !db.engineerAccount.contractorAgreementAcceptedAt) {
+        db.engineerAccount.contractorAgreementAcceptedAt = Date.now();
+      }
+      if (!db.engineerAccount.contractorAgreementAcceptedAt) {
+        res.status(400).json({
+          error: 'Please accept the Independent Audio/Video Engineer Contractor Agreement before connecting payouts.',
+        });
+        return;
+      }
+      if (!isStripeConfigured()) {
+        res.status(503).json({
+          error: 'Stripe is not configured on this server yet. Add STRIPE_SECRET_KEY in your hosting environment variables to activate live Connect payouts.',
+        });
+        return;
+      }
+
+      const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
+      const hostEmail = sanitizeText(body.hostEmail, 254);
+
+      const result = await createOrResumeConnectExpressOnboarding({
+        existingAccountId: db.engineerAccount.stripeAccountId,
+        hostEmail: hostEmail || undefined,
+        engineerDisplayName: db.engineerAccount.engineerDisplayName,
+        baseUrl,
+      });
+
+      db.engineerAccount.stripeAccountId = result.stripeAccountId;
+      db.engineerAccount.lastSyncedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        stripeAccountId: result.stripeAccountId,
+        onboardingUrl: result.onboardingUrl,
+      });
+    } catch (err) {
+      console.error('[Stripe Connect] Onboarding error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to start Stripe Connect onboarding.',
+      });
+    }
+  });
+
+  // Host opens their Stripe Express payout & tax dashboard
+  router.post('/connect/dashboard', deps.requireHostMutationAuth, async (_req: Request, res: Response) => {
+    try {
+      const db = loadDb();
+      if (!db.engineerAccount.stripeAccountId) {
+        res.status(400).json({ error: 'Connect your Stripe Express payout account first.' });
+        return;
+      }
+      const url = await createConnectExpressLoginLink(db.engineerAccount.stripeAccountId);
+      res.json({ ok: true, url });
+    } catch (err) {
+      console.error('[Stripe Connect] Login link error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to open Stripe Express dashboard.',
+      });
+    }
+  });
+
+  // Canadian T2125 contractor payout statement CSV export
+  router.get('/connect/payouts-csv', deps.requireHostMutationAuth, (_req: Request, res: Response) => {
+    const db = loadDb();
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows: string[] = [
+      [
+        'Submission ID',
+        'Session Date',
+        'Band / Artist',
+        'Song Title',
+        'Package Tier',
+        'Format',
+        'Payment Status',
+        'Artist Total (CAD)',
+        'ShowDrive Base +30% (CAD)',
+        'Host Engineering Payout (CAD)',
+        'Stripe Transfer ID',
+        'Payout Released At',
+      ]
+        .map(esc)
+        .join(','),
+    ];
+
+    for (const s of db.submissions) {
+      if (!s.paymentStatus || s.paymentStatus === 'unpaid') continue;
+      const bd = s.priceBreakdown;
+      rows.push(
+        [
+          s.id,
+          s.sessionDate,
+          s.bandName,
+          s.songTitle,
+          s.packageTier || 'single_song',
+          s.format,
+          s.paymentStatus,
+          ((bd?.artistTotalCents ?? s.totalBilledCents) / 100).toFixed(2),
+          ((bd?.showDriveBaseCents ?? 0) / 100).toFixed(2),
+          ((s.hostPayoutCents ?? bd?.hostEngineeringFeeCents ?? 0) / 100).toFixed(2),
+          s.stripeTransferId || '',
+          s.hostPayoutReleasedAt ? new Date(s.hostPayoutReleasedAt).toISOString() : '',
+        ]
+          .map(esc)
+          .join(',')
+      );
+    }
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ShowDrive-Engineer-Payouts-T2125.csv"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(rows.join('\n'));
   });
 
   // Singer submits an original song for an upcoming Sunday Recording Session
@@ -804,7 +1157,20 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
 
       const id = `sun_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const now = Date.now();
-      const baseFeeCents = calculateTakeTotalCents(1, format, db.pricing);
+      const packageTier: RecordingPackageTierId = isValidPackageTier(body.packageTier)
+        ? body.packageTier
+        : 'single_song';
+      const priceBreakdown = db.pricing.engineerMarketplace.enabled
+        ? computeSessionPriceBreakdown({
+            packageTier,
+            format,
+            config: db.pricing.engineerMarketplace,
+            currency: db.pricing.currency,
+          })
+        : undefined;
+      const baseFeeCents = priceBreakdown
+        ? priceBreakdown.artistTotalCents
+        : calculateTakeTotalCents(1, format, db.pricing);
 
       let wavStoredFile: string | undefined;
       let wavOriginalName: string | undefined;
@@ -863,6 +1229,9 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         songTitle,
         sessionDate,
         format,
+        packageTier,
+        priceBreakdown,
+        paymentStatus: 'unpaid',
         feeCents: baseFeeCents,
         takesUsed: 1,
         totalBilledCents: baseFeeCents,
@@ -1020,9 +1389,11 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       return false;
     });
 
-    const canReceiveToken = Boolean(isHost || singerId || email);
     res.json({
-      submissions: matches.map((m) => toPublicSubmission(m, canReceiveToken)),
+      submissions: matches.map((m) => {
+        const ownsBySingerId = Boolean(singerId && m.singerId === singerId);
+        return toPublicSubmission(m, Boolean(isHost || ownsBySingerId));
+      }),
     });
   });
 
@@ -1503,15 +1874,311 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         });
       }
 
+      // Auto-release held Engineer Payout on Master Delivery if Connect payouts are verified & enabled
+      let payoutReleaseResult: { released: boolean; transferId?: string; amountCents?: number; message?: string } | null =
+        null;
+      if (
+        db.pricing.engineerMarketplace.payoutReleaseMode === 'on_master_delivery' &&
+        rec.paymentStatus === 'paid_held' &&
+        db.engineerAccount.payoutsEnabled &&
+        db.engineerAccount.stripeAccountId &&
+        isStripeConfigured()
+      ) {
+        const feeCents = rec.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+        if (feeCents >= 50) {
+          try {
+            const transfer = await releaseHostEngineeringPayoutTransfer({
+              submissionId: rec.id,
+              hostStripeAccountId: db.engineerAccount.stripeAccountId,
+              amountCents: feeCents,
+              currency: rec.currency,
+              sourceChargeId: rec.stripeChargeId,
+              bandName: rec.bandName,
+              songTitle: rec.songTitle,
+            });
+            rec.stripeTransferId = transfer.transferId;
+            rec.hostPayoutCents = transfer.amountCents;
+            rec.hostPayoutReleasedAt = Date.now();
+            rec.paymentStatus = 'payout_released';
+            rec.payoutError = undefined;
+            payoutReleaseResult = {
+              released: true,
+              transferId: transfer.transferId,
+              amountCents: transfer.amountCents,
+            };
+          } catch (transferErr) {
+            const msg = transferErr instanceof Error ? transferErr.message : 'Transfer pending manual retry.';
+            rec.payoutError = msg;
+            payoutReleaseResult = { released: false, message: msg };
+          }
+        }
+      }
+
       saveDb(db);
       res.json({
         ok: true,
         submission: toPublicSubmission(rec, true),
         emailDelivery: emailResult,
+        payoutRelease: payoutReleaseResult,
       });
     } catch (err) {
       console.error('[SundaySessions] Master upload error:', err);
       res.status(500).json({ error: 'Unable to publish master recording.' });
+    }
+  });
+
+  // Artist or Host creates Stripe Checkout (Separate Charges & Transfers — funds held safely until master delivery)
+  router.post('/:id/checkout', async (req: Request, res: Response) => {
+    try {
+      const id = sanitizeText(req.params.id, 64);
+      const body = req.body || {};
+      const singerId = sanitizeText(body.singerId, 120);
+      const isHost = deps.isRequestFromHost(req);
+
+      const db = loadDb();
+      const rec = db.submissions.find((s) => s.id === id);
+      if (!rec) {
+        res.status(404).json({ error: 'Recording session not found.' });
+        return;
+      }
+
+      if (!isHost && (!singerId || rec.singerId !== singerId)) {
+        res.status(403).json({ error: 'Only the submitting artist or host can initiate checkout.' });
+        return;
+      }
+
+      if (rec.paymentStatus === 'paid_held' || rec.paymentStatus === 'payout_released') {
+        res.status(400).json({ error: 'This recording session is already paid.' });
+        return;
+      }
+
+      if (rec.status === 'denied') {
+        res.status(400).json({ error: 'Cannot pay for a session that did not pass copyright screening.' });
+        return;
+      }
+
+      if (!isStripeConfigured()) {
+        res.status(503).json({
+          error: 'Stripe checkout is not configured on this server yet.',
+        });
+        return;
+      }
+
+      if (!db.engineerAccount.stripeAccountId || !db.engineerAccount.payoutsEnabled) {
+        res.status(400).json({
+          error:
+            'The venue host must complete Stripe Connect Express payout verification before accepting online session payments.',
+        });
+        return;
+      }
+
+      const packageTier: RecordingPackageTierId = isValidPackageTier(body.packageTier)
+        ? body.packageTier
+        : rec.packageTier || 'single_song';
+      const breakdown = computeSessionPriceBreakdown({
+        packageTier,
+        format: rec.format,
+        config: db.pricing.engineerMarketplace,
+        currency: db.pricing.currency,
+      });
+
+      const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
+      const checkout = await createRecordingSessionStripeCheckout({
+        submissionId: rec.id,
+        bandName: rec.bandName,
+        songTitle: rec.songTitle,
+        sessionDate: rec.sessionDate,
+        singerEmail: rec.singerEmail,
+        engineerDisplayName: db.engineerAccount.engineerDisplayName,
+        hostStripeAccountId: db.engineerAccount.stripeAccountId,
+        breakdown,
+        baseUrl,
+      });
+
+      rec.packageTier = packageTier;
+      rec.priceBreakdown = breakdown;
+      rec.feeCents = breakdown.artistTotalCents;
+      rec.totalBilledCents = breakdown.artistTotalCents;
+      rec.stripeCheckoutSessionId = checkout.checkoutSessionId;
+      rec.paymentStatus = 'checkout_pending';
+      rec.updatedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        checkoutSessionId: checkout.checkoutSessionId,
+        url: checkout.url,
+        priceBreakdown: breakdown,
+      });
+    } catch (err) {
+      console.error('[SundaySessions] Checkout error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to start Stripe Checkout.',
+      });
+    }
+  });
+
+  // Verify completed artist checkout on return from Stripe
+  router.post('/:id/verify-payment', async (req: Request, res: Response) => {
+    try {
+      const id = sanitizeText(req.params.id, 64);
+      const body = req.body || {};
+      const sessionId = sanitizeText(body.sessionId, 160);
+      const singerId = sanitizeText(body.singerId, 120);
+      const isHost = deps.isRequestFromHost(req);
+
+      const db = loadDb();
+      const rec = db.submissions.find((s) => s.id === id);
+      if (!rec) {
+        res.status(404).json({ error: 'Recording session not found.' });
+        return;
+      }
+      if (!isHost && (!singerId || rec.singerId !== singerId)) {
+        res.status(403).json({ error: 'Unauthorized to verify this session payment.' });
+        return;
+      }
+      if (rec.paymentStatus === 'paid_held' || rec.paymentStatus === 'payout_released') {
+        res.json({ ok: true, verified: true, submission: toPublicSubmission(rec, true) });
+        return;
+      }
+
+      const targetSessionId = sessionId || rec.stripeCheckoutSessionId || '';
+      if (!targetSessionId) {
+        res.status(400).json({ error: 'Missing Stripe Checkout session ID.' });
+        return;
+      }
+
+      const check = await verifyRecordingSessionCheckout(targetSessionId, rec.id);
+      if (!check.verified) {
+        res.status(400).json({ ok: false, error: check.error || 'Payment not verified yet.' });
+        return;
+      }
+
+      rec.paymentStatus = 'paid_held';
+      rec.stripeCheckoutSessionId = targetSessionId;
+      if (check.paymentIntentId) rec.stripePaymentIntentId = check.paymentIntentId;
+      if (check.chargeId) rec.stripeChargeId = check.chargeId;
+      rec.paidAt = rec.paidAt || Date.now();
+      rec.updatedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        verified: true,
+        submission: toPublicSubmission(rec, true),
+      });
+    } catch (err) {
+      console.error('[SundaySessions] Payment verification error:', err);
+      res.status(500).json({ error: 'Unable to verify payment right now.' });
+    }
+  });
+
+  // Host manually releases held Engineering Fee payout to their verified Stripe Express account (requires delivered master)
+  router.post('/:id/release-payout', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    try {
+      const id = sanitizeText(req.params.id, 64);
+      const db = loadDb();
+      const rec = db.submissions.find((s) => s.id === id);
+      if (!rec) {
+        res.status(404).json({ error: 'Session not found.' });
+        return;
+      }
+      if (rec.paymentStatus === 'payout_released') {
+        res.json({ ok: true, alreadyReleased: true, submission: toPublicSubmission(rec, true) });
+        return;
+      }
+      if (rec.paymentStatus !== 'paid_held') {
+        res.status(400).json({ error: 'Only paid escrow-held sessions can release an engineer payout.' });
+        return;
+      }
+      if (!rec.hasMasterRecording && !rec.externalMasterLink) {
+        res.status(400).json({
+          error: 'Deliver the approved master recording or external cloud link before releasing your engineering payout.',
+        });
+        return;
+      }
+      if (!db.engineerAccount.stripeAccountId || !db.engineerAccount.payoutsEnabled) {
+        res.status(400).json({ error: 'Complete Stripe Connect Express payout verification first.' });
+        return;
+      }
+
+      const feeCents = rec.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+      const transfer = await releaseHostEngineeringPayoutTransfer({
+        submissionId: rec.id,
+        hostStripeAccountId: db.engineerAccount.stripeAccountId,
+        amountCents: feeCents,
+        currency: rec.currency,
+        sourceChargeId: rec.stripeChargeId,
+        bandName: rec.bandName,
+        songTitle: rec.songTitle,
+      });
+
+      rec.stripeTransferId = transfer.transferId;
+      rec.hostPayoutCents = transfer.amountCents;
+      rec.hostPayoutReleasedAt = Date.now();
+      rec.paymentStatus = 'payout_released';
+      rec.payoutError = undefined;
+      rec.updatedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        transferId: transfer.transferId,
+        amountCents: transfer.amountCents,
+        submission: toPublicSubmission(rec, true),
+      });
+    } catch (err) {
+      console.error('[SundaySessions] Payout release error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to release engineering payout.',
+      });
+    }
+  });
+
+  // Host cleanly refunds a held pre-payout payment directly from ShowDrive's balance (zero contractor clawback!)
+  router.post('/:id/refund', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    try {
+      const id = sanitizeText(req.params.id, 64);
+      const db = loadDb();
+      const rec = db.submissions.find((s) => s.id === id);
+      if (!rec) {
+        res.status(404).json({ error: 'Session not found.' });
+        return;
+      }
+      if (rec.paymentStatus !== 'paid_held') {
+        res.status(400).json({
+          error:
+            rec.paymentStatus === 'payout_released'
+              ? 'Engineer payout has already been released; handle post-payout refunds directly in your Stripe Dashboard.'
+              : 'This session does not have a held payment to refund.',
+        });
+        return;
+      }
+      if (!rec.stripePaymentIntentId) {
+        res.status(400).json({ error: 'Missing Stripe PaymentIntent ID for this session.' });
+        return;
+      }
+
+      const refund = await refundHeldRecordingSessionPayment({
+        paymentIntentId: rec.stripePaymentIntentId,
+      });
+
+      rec.paymentStatus = 'refunded';
+      rec.refundId = refund.refundId;
+      rec.refundedAt = Date.now();
+      rec.updatedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        refundId: refund.refundId,
+        submission: toPublicSubmission(rec, true),
+      });
+    } catch (err) {
+      console.error('[SundaySessions] Refund error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to issue Stripe refund.',
+      });
     }
   });
 
@@ -1543,6 +2210,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       );
       if (!isHost && !tokenMatches) {
         res.status(403).json({ error: 'Valid private download link is required.' });
+        return;
+      }
+      if (!isHost && rec.masterExpiresAt && Date.now() > rec.masterExpiresAt) {
+        res.status(410).json({ error: 'This private download link has expired. Ask your venue host to re-publish.' });
         return;
       }
       storedFile = rec.masterStoredFile;

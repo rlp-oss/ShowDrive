@@ -2,8 +2,8 @@
 // Caches the full PWA app shell, compiled JS/CSS/font bundles, and static assets
 // so the host console, multi-monitor stage displays, and booth kiosk boot with zero internet.
 
-const SHELL_CACHE = 'showdrive-shell-v3';
-const RUNTIME_CACHE = 'showdrive-runtime-v3';
+const SHELL_CACHE = 'showdrive-shell-v4';
+const RUNTIME_CACHE = 'showdrive-runtime-v4';
 
 const CORE_PRECACHE_URLS = [
   '/',

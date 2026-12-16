@@ -32,6 +32,7 @@ import {
   Speaker,
   Guitar,
   Timer,
+  Wallet,
 } from 'lucide-react';
 import type {
   CopyrightScanReport,
@@ -58,6 +59,7 @@ import {
   type VideoPluginInstance,
 } from '../utils/jamPatchbayEngine';
 import { JamStudioPatchbay, type PatchbayTab } from './JamStudioPatchbay';
+import { EngineerPayoutsPanel } from './EngineerPayoutsPanel';
 
 type RecordingPackageId = 'single_song' | 'jam_15' | 'half_show_30' | 'full_show_60' | 'custom';
 
@@ -155,7 +157,13 @@ function calcRecommendedSlots(durMin: number, slotMin: number, breakMin: number)
 export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> = ({
   onLoadTrackToDeckA,
 }) => {
-  const [viewMode, setViewMode] = useState<'queue' | 'daw' | 'video_studio' | 'pricing'>('queue');
+  const [viewMode, setViewMode] = useState<'queue' | 'daw' | 'video_studio' | 'pricing' | 'payouts'>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('connect_return') === '1' || p.get('connect_refresh') === '1') return 'payouts';
+    } catch {}
+    return 'queue';
+  });
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'pending_review' | 'approved' | 'denied' | 'delivered'
   >('all');
@@ -181,6 +189,26 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
       breakBetweenSetsMinutes: 8,
       maxSlots: 10,
       recommendedMaxSlots: 10,
+    },
+    engineerMarketplace: {
+      enabled: true,
+      platformMarkupPercent: 30,
+      productionCostCents: {
+        single_song: 1000,
+        jam_set: 2500,
+        half_show: 4000,
+        full_show: 6000,
+      },
+      hostEngineeringFeeCents: {
+        single_song: 1500,
+        jam_set: 4500,
+        half_show: 8500,
+        full_show: 18000,
+      },
+      videoAddonProductionCents: 500,
+      hostVideoEngineeringFeeCents: 1000,
+      includeStripeFeePassThrough: true,
+      payoutReleaseMode: 'on_master_delivery',
     },
   });
   const [loading, setLoading] = useState(false);
@@ -1917,6 +1945,19 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
           >
             <Settings className="w-3.5 h-3.5" />
             Slots &amp; Tiers
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('payouts')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider cursor-pointer transition flex items-center gap-1 whitespace-nowrap ${
+              viewMode === 'payouts'
+                ? 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-200'
+                : 'bg-slate-900 border border-slate-800 text-emerald-300/90 hover:text-emerald-200'
+            }`}
+            title="Stripe Connect Express Onboarding, Custom Engineering Fees (Prod + 30% + Your Fee) & Escrow Payouts"
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            Engineer Payouts
           </button>
           <button
             type="button"
@@ -3966,6 +4007,17 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
             )}
           </div>
         </form>
+      )}
+
+      {/* VIEW 5: STRIPE CONNECT EXPRESS ENGINEER PAYOUTS & CUSTOM FEE BUILDER */}
+      {viewMode === 'payouts' && (
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4">
+          <EngineerPayoutsPanel
+            submissions={submissions}
+            onRefreshHostData={loadHostSessions}
+            onStatusToast={(type, text) => setBannerMsg({ type, text })}
+          />
+        </div>
       )}
 
       {/* JAM STUDIO HARDWARE I/O & AUDIO/VIDEO PLUG-IN PATCHBAY MODAL */}

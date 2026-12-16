@@ -55,7 +55,11 @@ import {
   sendShowDriveEmail,
   resolveInboundMailboxForTopic,
 } from './src/server/emailService.js';
-import { createRecordingSessionsRouter } from './src/server/recordingSessionsRouter.js';
+import {
+  createRecordingSessionsRouter,
+  handleRecordingSessionCheckoutCompleted,
+  handleStripeConnectAccountUpdated,
+} from './src/server/recordingSessionsRouter.js';
 
 import {
   RoomState,
@@ -1167,6 +1171,7 @@ let triviaTimerInterval: NodeJS.Timeout | null = null;
 
 // --- HTTP SERVER SETUP ---
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 // Canonical domain 301 redirect (activates automatically once APP_URL is switched to https://showdrive.ca)
@@ -1219,6 +1224,11 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object as any;
+        if (session.metadata?.kind === 'recording_session') {
+          handleRecordingSessionCheckoutCompleted(session);
+          console.log(`[Stripe Webhook] Recording session ${session.metadata?.submissionId} marked paid_held (escrow)`);
+          break;
+        }
         const userId = session.metadata?.userId || session.client_reference_id;
         const rawTier = session.metadata?.tierId;
         const tier: HostSubscriptionTier = isValidTier(rawTier) ? rawTier : 'pro_dj';
@@ -1238,6 +1248,16 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
           hostSubscriptionsDb.set(userId, sub);
           await upsertSubscriptionToPg(userId, sub);
           console.log(`[Stripe Webhook] Activated ${tier} for user ${userId}`);
+        }
+        break;
+      }
+
+      case 'account.updated': {
+        const acct = event.data.object as any;
+        if (handleStripeConnectAccountUpdated(acct)) {
+          console.log(
+            `[Stripe Webhook] Synced Connect Express account ${acct.id} (payouts_enabled=${Boolean(acct.payouts_enabled)})`
+          );
         }
         break;
       }

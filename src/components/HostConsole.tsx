@@ -2030,9 +2030,7 @@ export const HostConsole: React.FC<HostConsoleProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
         webkitdirectory=""
-        directory=""
         multiple
         className="hidden"
         onChange={handleFileInputChange}

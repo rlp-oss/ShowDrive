@@ -1767,6 +1767,59 @@ export interface RecordingEventSchedule {
   recommendedMaxSlots: number;
 }
 
+export type RecordingPackageTierId = 'single_song' | 'jam_set' | 'half_show' | 'full_show';
+
+export type SessionPaymentStatus =
+  | 'unpaid'
+  | 'checkout_pending'
+  | 'paid_held'
+  | 'payout_released'
+  | 'refunded';
+
+export interface EngineerPayoutAccountStatus {
+  stripeAccountId?: string;
+  country: string;
+  onboardingComplete: boolean;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  contractorAgreementAcceptedAt?: number;
+  engineerDisplayName: string;
+  engineerBio: string;
+  gstHstNumber?: string;
+  lastSyncedAt?: number;
+}
+
+export interface EngineerTierAmountsCents {
+  single_song: number;
+  jam_set: number;
+  half_show: number;
+  full_show: number;
+}
+
+export interface EngineerMarketplaceConfig {
+  enabled: boolean;
+  platformMarkupPercent: number; // Locked at 30% over production cost
+  productionCostCents: EngineerTierAmountsCents;
+  hostEngineeringFeeCents: EngineerTierAmountsCents;
+  videoAddonProductionCents: number;
+  hostVideoEngineeringFeeCents: number;
+  includeStripeFeePassThrough: boolean;
+  payoutReleaseMode: 'on_master_delivery' | 'manual_host_release';
+}
+
+export interface SessionPriceBreakdown {
+  packageTier: RecordingPackageTierId;
+  format: RecordingSessionFormat;
+  productionCostCents: number;
+  platformMarginCents: number; // 30% of productionCostCents
+  showDriveBaseCents: number; // productionCostCents + platformMarginCents
+  hostEngineeringFeeCents: number; // 100% of host's set engineering fee
+  stripeProcessingCents: number;
+  artistTotalCents: number;
+  currency: string;
+}
+
 export interface RecordingSessionPricing {
   oneShotFeeCents: number; // Default 2000 ($20.00)
   retakeFeeCents: number; // Default 1000 (+$10.00 for Take 2)
@@ -1781,6 +1834,12 @@ export interface RecordingSessionPricing {
   autoApproveOnClear: boolean;
   autoDenyOnInfringement: boolean;
   schedule: RecordingEventSchedule;
+  engineerMarketplace: EngineerMarketplaceConfig;
+  engineerAccount?: {
+    payoutsEnabled: boolean;
+    engineerDisplayName: string;
+    engineerBio: string;
+  };
 }
 
 export interface EventSlotSummary {
@@ -1817,6 +1876,19 @@ export interface SundayRecordingSubmission {
   sessionDate: string; // YYYY-MM-DD (Sunday date)
   sundayTimeSlot?: string; // e.g., "7:30 PM"
   format: RecordingSessionFormat;
+  packageTier?: RecordingPackageTierId;
+  priceBreakdown?: SessionPriceBreakdown;
+  paymentStatus?: SessionPaymentStatus;
+  stripeCheckoutSessionId?: string;
+  stripePaymentIntentId?: string;
+  stripeChargeId?: string;
+  paidAt?: number;
+  stripeTransferId?: string;
+  hostPayoutCents?: number;
+  hostPayoutReleasedAt?: number;
+  payoutError?: string;
+  refundId?: string;
+  refundedAt?: number;
   feeCents: number; // Base starting fee (One-Shot + optional Video add-on)
   takesUsed: number; // 1 = One-Shot ($20), 2 = +$10 retake ($30), 3+ = +$30 each additional take
   totalBilledCents: number; // Live computed total across takes + optional video add-on
@@ -1857,4 +1929,5 @@ export interface SundayRecordingSubmission {
   createdAt: number;
   updatedAt: number;
 }
+
 

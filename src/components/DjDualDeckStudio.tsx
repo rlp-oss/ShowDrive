@@ -5207,7 +5207,6 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         ref={folderInputRef}
         type="file"
         multiple
-        // @ts-expect-error non-standard folder upload attribute supported in Chrome/Edge/Safari
         webkitdirectory=""
         className="hidden"
         onChange={(e) => {

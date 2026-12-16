@@ -18,11 +18,17 @@ import {
   Disc3,
   Sparkles,
   CalendarClock,
+  CreditCard,
+  Lock,
+  UserCheck,
 } from 'lucide-react';
 import type {
+  EngineerMarketplaceConfig,
   EventSlotSummary,
+  RecordingPackageTierId,
   RecordingSessionFormat,
   RecordingSessionPricing,
+  SessionPriceBreakdown,
   SundayRecordingSubmission,
 } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
@@ -60,6 +66,100 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
+const PACKAGE_TIER_OPTIONS: Array<{
+  id: RecordingPackageTierId;
+  shortLabel: string;
+  durationLabel: string;
+  desc: string;
+}> = [
+  {
+    id: 'single_song',
+    shortLabel: 'Single Song',
+    durationLabel: '6 min cap',
+    desc: '1 original track live on stage',
+  },
+  {
+    id: 'jam_set',
+    shortLabel: 'Live Jam Set',
+    durationLabel: '15 min cap',
+    desc: '2–3 songs or extended jam',
+  },
+  {
+    id: 'half_show',
+    shortLabel: 'Half Live Show',
+    durationLabel: '30 min cap',
+    desc: 'Showcase set with band mix',
+  },
+  {
+    id: 'full_show',
+    shortLabel: 'Full Live Show',
+    durationLabel: '60 min cap',
+    desc: 'Complete concert capture',
+  },
+];
+
+const PACKAGE_TIER_LABELS: Record<RecordingPackageTierId, string> = {
+  single_song: 'Single Song (6m)',
+  jam_set: 'Live Jam Set (15m)',
+  half_show: 'Half Show (30m)',
+  full_show: 'Full Show (60m)',
+};
+
+const DEFAULT_ENGINEER_MARKETPLACE: EngineerMarketplaceConfig = {
+  enabled: true,
+  platformMarkupPercent: 30,
+  productionCostCents: {
+    single_song: 1000,
+    jam_set: 2500,
+    half_show: 4000,
+    full_show: 6000,
+  },
+  hostEngineeringFeeCents: {
+    single_song: 1500,
+    jam_set: 4500,
+    half_show: 8500,
+    full_show: 18000,
+  },
+  videoAddonProductionCents: 500,
+  hostVideoEngineeringFeeCents: 1000,
+  includeStripeFeePassThrough: true,
+  payoutReleaseMode: 'on_master_delivery',
+};
+
+function computeSingerBreakdown(
+  packageTier: RecordingPackageTierId,
+  format: RecordingSessionFormat,
+  config: EngineerMarketplaceConfig,
+  currency: string
+): SessionPriceBreakdown {
+  const baseProd = config.productionCostCents[packageTier] ?? 1000;
+  const videoProd = format === 'audio_video' ? config.videoAddonProductionCents : 0;
+  const productionCostCents = baseProd + videoProd;
+  const platformMarginCents = Math.round(productionCostCents * 0.3);
+  const showDriveBaseCents = productionCostCents + platformMarginCents;
+
+  const baseHost = config.hostEngineeringFeeCents[packageTier] ?? 1500;
+  const videoHost = format === 'audio_video' ? config.hostVideoEngineeringFeeCents : 0;
+  const hostEngineeringFeeCents = baseHost + videoHost;
+
+  const subtotalCents = showDriveBaseCents + hostEngineeringFeeCents;
+  const stripeProcessingCents = config.includeStripeFeePassThrough
+    ? Math.max(0, Math.ceil((subtotalCents + 30) / (1 - 0.029)) - subtotalCents)
+    : 0;
+
+  return {
+    packageTier,
+    format,
+    productionCostCents,
+    platformMarginCents,
+    showDriveBaseCents,
+    hostEngineeringFeeCents,
+    stripeProcessingCents,
+    artistTotalCents: subtotalCents + stripeProcessingCents,
+    currency: currency || 'CAD',
+  };
+}
+
 export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps> = ({
   singerId,
   singerName,
@@ -87,12 +187,25 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       maxSlots: 10,
       recommendedMaxSlots: 10,
     },
+    engineerMarketplace: DEFAULT_ENGINEER_MARKETPLACE,
+    engineerAccount: {
+      payoutsEnabled: false,
+      engineerDisplayName: 'ShowDrive House Engineer',
+      engineerBio:
+        'Live multi-input board capture, vocal/band mixing, and synced stage video production.',
+    },
   });
   const [submissions, setSubmissions] = useState<SundayRecordingSubmission[]>([]);
   const [slotSummary, setSlotSummary] = useState<EventSlotSummary | null>(null);
   const [loadingList, setLoadingList] = useState(false);
 
   // Submission Form State
+  const [packageTier, setPackageTier] = useState<RecordingPackageTierId>('single_song');
+  const [checkoutBusyId, setCheckoutBusyId] = useState<string | null>(null);
+  const [paymentBanner, setPaymentBanner] = useState<{
+    type: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
   const [singerOptInConfirmed, setSingerOptInConfirmed] = useState(false);
   const [ownershipAttestationConfirmed, setOwnershipAttestationConfirmed] = useState(false);
   const [format, setFormat] = useState<RecordingSessionFormat>('audio_only');
@@ -155,6 +268,96 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Verify completed Stripe Checkout payment when returning from Stripe
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paymentStatusParam = params.get('session_payment');
+    const returnedSubmissionId = params.get('submission_id');
+    const returnedCheckoutSessionId = params.get('session_id');
+
+    if (!paymentStatusParam) return;
+
+    const cleanUrl = () => {
+      const next = new URL(window.location.href);
+      next.searchParams.delete('session_payment');
+      next.searchParams.delete('submission_id');
+      next.searchParams.delete('session_id');
+      window.history.replaceState({}, '', `${next.pathname}${next.search}${next.hash}`);
+    };
+
+    setSubTab('sessions');
+
+    if (paymentStatusParam === 'cancelled') {
+      setPaymentBanner({
+        type: 'info',
+        text: 'Stripe Checkout was cancelled. Your slot submission is saved — you can complete payment whenever you are ready.',
+      });
+      cleanUrl();
+      return;
+    }
+
+    if (paymentStatusParam === 'success' && returnedSubmissionId) {
+      setPaymentBanner({
+        type: 'info',
+        text: 'Confirming your Stripe payment and locking your escrow-protected recording slot...',
+      });
+      void (async () => {
+        const res = await safeFetchJson<{
+          ok: boolean;
+          verified: boolean;
+          submission?: SundayRecordingSubmission;
+        }>(`/api/recording-sessions/${encodeURIComponent(returnedSubmissionId)}/verify-payment`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: returnedCheckoutSessionId || undefined,
+            singerId,
+          }),
+        });
+        if (res.ok && res.data?.verified) {
+          setPaymentBanner({
+            type: 'success',
+            text: 'Payment confirmed! Your funds are safely held in ShowDrive escrow until your finished recording link is delivered.',
+          });
+          await loadData();
+        } else {
+          setPaymentBanner({
+            type: 'error',
+            text: res.error || 'Could not verify payment immediately. Tap refresh in a moment.',
+          });
+        }
+        cleanUrl();
+      })();
+    }
+  }, [singerId, loadData]);
+
+  const handleStartStripeCheckout = async (sub: SundayRecordingSubmission) => {
+    setCheckoutBusyId(sub.id);
+    setPaymentBanner(null);
+    const res = await safeFetchJson<{
+      ok: boolean;
+      url?: string;
+      checkoutSessionId?: string;
+    }>(`/api/recording-sessions/${encodeURIComponent(sub.id)}/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        singerId,
+        packageTier: sub.packageTier || 'single_song',
+      }),
+    });
+    setCheckoutBusyId(null);
+    if (!res.ok || !res.data?.url) {
+      setPaymentBanner({
+        type: 'error',
+        text: res.error || 'Could not start Stripe Checkout right now.',
+      });
+      return;
+    }
+    window.location.href = res.data.url;
+  };
 
   const stopCameraStream = useCallback(() => {
     if (timerRef.current) {
@@ -241,6 +444,7 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
           songTitle: songTitle.trim(),
           sessionDate,
           format,
+          packageTier,
           lyrics,
           ownershipRegistrationId: ownershipRegistrationId.trim(),
           proofOfOwnershipText: proofOfOwnershipText.trim(),
@@ -443,10 +647,18 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
   };
 
   const deliveredSessions = submissions.filter((s) => s.hasMasterRecording && s.downloadUrl);
-  const startingCents =
-    format === 'audio_video'
-      ? pricing.oneShotFeeCents + pricing.videoAddonFeeCents
-      : pricing.oneShotFeeCents;
+  const activeMarketplace = pricing.engineerMarketplace || DEFAULT_ENGINEER_MARKETPLACE;
+  const activeBreakdown = computeSingerBreakdown(
+    packageTier,
+    format,
+    activeMarketplace,
+    pricing.currency
+  );
+  const startingCents = activeMarketplace.enabled
+    ? activeBreakdown.artistTotalCents
+    : format === 'audio_video'
+    ? pricing.oneShotFeeCents + pricing.videoAddonFeeCents
+    : pricing.oneShotFeeCents;
   const slotsFull = Boolean(slotSummary && slotSummary.remainingSlots <= 0);
 
   return (
@@ -582,37 +794,58 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
             </div>
           </label>
 
-          {/* TAKE-BASED STUDIO PRICING TIERS CARD */}
-          <div className="p-3 rounded-2xl bg-neutral-950 border border-amber-500/25 space-y-2">
-            <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
-              Studio Recording Pricing Tiers
+          {/* RECORDING PACKAGE TIER SELECTOR */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                1. Choose Recording Length &amp; Package
+              </div>
+              <span className="text-[10px] text-slate-400">
+                Retake +{formatMoney(pricing.retakeFeeCents, pricing.currency)} • Take 3+ +{formatMoney(pricing.extraTakeFeeCents, pricing.currency)}
+              </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2 rounded-xl bg-slate-900/90 border border-cyan-500/30">
-                <div className="text-[10px] uppercase font-bold text-slate-400">One-Shot (Take 1)</div>
-                <div className="text-sm font-mono font-black text-cyan-300">
-                  {formatMoney(pricing.oneShotFeeCents, pricing.currency)}
-                </div>
-              </div>
-              <div className="p-2 rounded-xl bg-slate-900/90 border border-amber-500/30">
-                <div className="text-[10px] uppercase font-bold text-slate-400">Retake (Take 2)</div>
-                <div className="text-sm font-mono font-black text-amber-300">
-                  +{formatMoney(pricing.retakeFeeCents, pricing.currency)}
-                </div>
-              </div>
-              <div className="p-2 rounded-xl bg-slate-900/90 border border-slate-700">
-                <div className="text-[10px] uppercase font-bold text-slate-400">Take 3+ (Each)</div>
-                <div className="text-sm font-mono font-black text-white">
-                  +{formatMoney(pricing.extraTakeFeeCents, pricing.currency)}
-                </div>
-              </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {PACKAGE_TIER_OPTIONS.map((opt) => {
+                const tierQuote = computeSingerBreakdown(
+                  opt.id,
+                  format,
+                  activeMarketplace,
+                  pricing.currency
+                );
+                const selected = packageTier === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPackageTier(opt.id)}
+                    className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
+                      selected
+                        ? 'bg-cyan-950/70 border-cyan-400 shadow-lg shadow-cyan-950/40'
+                        : 'bg-neutral-950 border-neutral-800 hover:border-neutral-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-black text-white">{opt.shortLabel}</span>
+                    </div>
+                    <div className="text-[10px] text-cyan-300/90 font-semibold mt-0.5">
+                      {opt.durationLabel}
+                    </div>
+                    <div className="text-sm font-mono font-black text-amber-300 mt-1">
+                      {formatMoney(tierQuote.artistTotalCents, pricing.currency)}
+                    </div>
+                    <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* FORMAT CHOICE */}
           <div>
             <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2">
-              Choose Recording Format
+              2. Choose Capture Format
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
@@ -630,11 +863,15 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                     Audio Only (.WAV)
                   </span>
                   <span className="text-xs font-mono font-black text-cyan-300">
-                    {formatMoney(pricing.oneShotFeeCents, pricing.currency)}
+                    {formatMoney(
+                      computeSingerBreakdown(packageTier, 'audio_only', activeMarketplace, pricing.currency)
+                        .artistTotalCents,
+                      pricing.currency
+                    )}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  One-shot studio mix of your .wav backing track + live stage vocal mic.
+                  Studio board mix of your backing track or full band inputs + live stage mics.
                 </p>
               </button>
 
@@ -650,17 +887,80 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black text-white flex items-center gap-1.5">
                     <Video className="w-4 h-4 text-amber-400" />
-                    Audio + Phone Video
+                    Audio + Stage Video Sync
                   </span>
                   <span className="text-xs font-mono font-black text-amber-300">
-                    {formatMoney(pricing.oneShotFeeCents + pricing.videoAddonFeeCents, pricing.currency)}
+                    {formatMoney(
+                      computeSingerBreakdown(packageTier, 'audio_video', activeMarketplace, pricing.currency)
+                        .artistTotalCents,
+                      pricing.currency
+                    )}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Includes +{formatMoney(pricing.videoAddonFeeCents, pricing.currency)} phone stage video sync with ShowDrive studio audio.
+                  Auto-synced phone/stage camera video mastered with ShowDrive studio audio.
                 </p>
               </button>
             </div>
+          </div>
+
+          {/* TRANSPARENT ENGINEER RATE & ESCROW BREAKDOWN */}
+          <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-emerald-500/30 space-y-2.5">
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Your Session Engineer: {pricing.engineerAccount?.engineerDisplayName || 'ShowDrive House Engineer'}</span>
+                </div>
+                {pricing.engineerAccount?.engineerBio && (
+                  <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                    {pricing.engineerAccount.engineerBio}
+                  </p>
+                )}
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-black uppercase flex items-center gap-1">
+                <Lock className="w-3 h-3" />
+                Escrow Protected
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-slate-800/80 text-xs">
+              <div className="px-2.5 py-2 rounded-xl bg-slate-900/90 border border-slate-800">
+                <div className="text-[10px] uppercase font-bold text-slate-400">
+                  ShowDrive Studio &amp; Cloud
+                </div>
+                <div className="font-mono font-black text-slate-200 mt-0.5">
+                  {formatMoney(activeBreakdown.showDriveBaseCents, pricing.currency)}
+                </div>
+                <div className="text-[10px] text-slate-500">Hosting, screening &amp; delivery</div>
+              </div>
+              <div className="px-2.5 py-2 rounded-xl bg-slate-900/90 border border-cyan-500/30">
+                <div className="text-[10px] uppercase font-bold text-cyan-300">
+                  Engineer Live Mix Fee
+                </div>
+                <div className="font-mono font-black text-cyan-200 mt-0.5">
+                  {formatMoney(activeBreakdown.hostEngineeringFeeCents, pricing.currency)}
+                </div>
+                <div className="text-[10px] text-slate-500">100% paid on master delivery</div>
+              </div>
+              <div className="px-2.5 py-2 rounded-xl bg-emerald-950/40 border border-emerald-500/40">
+                <div className="text-[10px] uppercase font-bold text-emerald-300">
+                  Total Checkout ({pricing.currency})
+                </div>
+                <div className="font-mono font-black text-emerald-200 text-sm mt-0.5">
+                  {formatMoney(activeBreakdown.artistTotalCents, pricing.currency)}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {activeBreakdown.stripeProcessingCents > 0
+                    ? `Incl. ${formatMoney(activeBreakdown.stripeProcessingCents, pricing.currency)} Stripe fee`
+                    : 'No extra card fee added'}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[10px] text-slate-400 leading-relaxed">
+              Submit your song first for copyright verification. When you check out with Stripe, ShowDrive holds your payment safely in escrow until your engineer delivers your approved recording link.
+            </p>
           </div>
 
           {/* BAND, SONG, EMAIL, SUNDAY DATE */}
@@ -854,7 +1154,7 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                 ? 'Selected Sunday Is Full — Pick Another Date'
                 : submitting
                 ? 'Uploading & Checking Originality...'
-                : `Submit Original Song (One-Shot ${formatMoney(startingCents, pricing.currency)})`}
+                : `Submit Original Song (${PACKAGE_TIER_LABELS[packageTier]} • ${formatMoney(startingCents, pricing.currency)})`}
             </span>
           </button>
         </form>
@@ -863,6 +1163,25 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       {/* TAB 2: MY SUBMISSIONS & PHONE STAGE VIDEO RECORDER */}
       {subTab === 'sessions' && (
         <div className="space-y-3">
+          {paymentBanner && (
+            <div
+              className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2 ${
+                paymentBanner.type === 'success'
+                  ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
+                  : paymentBanner.type === 'error'
+                  ? 'bg-red-950/70 border-red-500/40 text-red-200'
+                  : 'bg-cyan-950/60 border-cyan-500/40 text-cyan-200'
+              }`}
+            >
+              {paymentBanner.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />
+              )}
+              <span>{paymentBanner.text}</span>
+            </div>
+          )}
+
           {submissions.length === 0 ? (
             <div className="p-6 rounded-3xl bg-neutral-900 border border-neutral-800 text-center space-y-2">
               <Mic2 className="w-8 h-8 text-slate-600 mx-auto" />
@@ -878,7 +1197,13 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
               </button>
             </div>
           ) : (
-            submissions.map((sub) => (
+            submissions.map((sub) => {
+              const payState = sub.paymentStatus || 'unpaid';
+              const canCheckout =
+                sub.status !== 'denied' &&
+                (payState === 'unpaid' || payState === 'checkout_pending');
+              const hostPayoutsReady = Boolean(pricing.engineerAccount?.payoutsEnabled);
+              return (
               <div
                 key={sub.id}
                 className="p-4 rounded-3xl bg-neutral-900/95 border border-neutral-800 space-y-3 shadow-lg"
@@ -910,9 +1235,29 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                           ? 'Master Ready'
                           : 'Approved'}
                       </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                          payState === 'paid_held'
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                            : payState === 'payout_released'
+                            ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
+                            : payState === 'refunded'
+                            ? 'bg-slate-700/60 text-slate-300 border border-slate-600'
+                            : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
+                        }`}
+                      >
+                        {payState === 'paid_held'
+                          ? 'Paid · Held in Escrow'
+                          : payState === 'payout_released'
+                          ? 'Paid · Completed'
+                          : payState === 'refunded'
+                          ? 'Refunded'
+                          : 'Payment Due'}
+                      </span>
                     </div>
                     <div className="text-xs text-slate-400 mt-0.5">
                       {sub.bandName} • Sunday {sub.sessionDate}
+                      {sub.packageTier ? ` • ${PACKAGE_TIER_LABELS[sub.packageTier]}` : ''}
                       {sub.sundayTimeSlot ? ` • Slot: ${sub.sundayTimeSlot}` : ''}
                     </div>
                   </div>
@@ -925,6 +1270,47 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                     </span>
                   </div>
                 </div>
+
+                {/* STRIPE ESCROW CHECKOUT ACTION */}
+                {canCheckout && (
+                  <div className="p-3 rounded-2xl bg-slate-950/90 border border-cyan-500/30 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="text-[11px] text-slate-300">
+                        <span className="font-bold text-white">Escrow-Protected Stripe Checkout:</span>{' '}
+                        {sub.priceBreakdown ? (
+                          <span>
+                            ShowDrive {formatMoney(sub.priceBreakdown.showDriveBaseCents, sub.currency)} + Engineer{' '}
+                            {formatMoney(sub.priceBreakdown.hostEngineeringFeeCents, sub.currency)}
+                            {sub.priceBreakdown.stripeProcessingCents > 0
+                              ? ` + Processing ${formatMoney(sub.priceBreakdown.stripeProcessingCents, sub.currency)}`
+                              : ''}
+                          </span>
+                        ) : (
+                          <span>Pay securely to lock your Sunday studio session.</span>
+                        )}
+                      </div>
+                      {hostPayoutsReady ? (
+                        <button
+                          type="button"
+                          disabled={checkoutBusyId === sub.id}
+                          onClick={() => void handleStartStripeCheckout(sub)}
+                          className="px-3.5 py-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-slate-950 font-black text-xs shadow cursor-pointer hover:brightness-110 disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>
+                            {checkoutBusyId === sub.id
+                              ? 'Opening Stripe Checkout...'
+                              : `Pay ${formatMoney(sub.totalBilledCents ?? sub.feeCents, sub.currency)} with Stripe`}
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="text-[10px] font-semibold text-amber-300">
+                          Online Stripe checkout activates once the venue engineer completes payout setup (or pay at check-in).
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {sub.copyrightScan && (
                   <div
@@ -1154,7 +1540,8 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                   </a>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
       )}

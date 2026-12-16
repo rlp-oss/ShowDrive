@@ -3672,9 +3672,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
         webkitdirectory=""
-        directory=""
         multiple
         className="hidden"
         onChange={handleFileInputChange}
@@ -3684,9 +3682,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       <input
         ref={karaokeFileInputRef}
         type="file"
-        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
         webkitdirectory=""
-        directory=""
         multiple
         className="hidden"
         onChange={(e) => handleCategoryFileInputChange(e, 'karaoke')}
@@ -3696,9 +3692,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       <input
         ref={musicFileInputRef}
         type="file"
-        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
         webkitdirectory=""
-        directory=""
         multiple
         className="hidden"
         onChange={(e) => handleCategoryFileInputChange(e, 'music')}
@@ -3708,9 +3702,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       <input
         ref={videoFileInputRef}
         type="file"
-        // @ts-expect-error webkitdirectory is standard for folder picking in HTML5
         webkitdirectory=""
-        directory=""
         multiple
         className="hidden"
         onChange={(e) => handleCategoryFileInputChange(e, 'video')}
