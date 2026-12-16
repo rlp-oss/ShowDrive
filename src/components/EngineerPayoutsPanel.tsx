@@ -3,8 +3,10 @@ import {
   BadgeDollarSign,
   Building2,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
+  Lock,
   RefreshCw,
   RotateCcw,
   Save,
@@ -16,6 +18,7 @@ import {
 import type {
   EngineerMarketplaceConfig,
   EngineerPayoutAccountStatus,
+  PaymentStructureMode,
   RecordingPackageTierId,
   SundayRecordingSubmission,
 } from '../types';
@@ -66,7 +69,8 @@ function fmtCad(cents: number, currency = 'CAD'): string {
 function computeClientPreview(
   prodCents: number,
   hostFeeCents: number,
-  includeStripePassThrough: boolean
+  includeStripePassThrough: boolean,
+  depositPercent = 50
 ) {
   const platformMarginCents = Math.round(prodCents * 0.3);
   const showDriveBaseCents = prodCents + platformMarginCents;
@@ -74,11 +78,54 @@ function computeClientPreview(
   const stripeFeeCents = includeStripePassThrough
     ? Math.max(0, Math.ceil((subtotal + 30) / (1 - 0.029)) - subtotal)
     : 0;
+
+  const pct = Math.max(20, Math.min(90, Math.round(depositPercent || 50)));
+  const rawDepositSubtotal = Math.round((subtotal * pct) / 100);
+  const depositSubtotalCents = Math.min(subtotal, Math.max(showDriveBaseCents, rawDepositSubtotal));
+  const hostDepositShareCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const remainingBalanceSubtotalCents = Math.max(0, subtotal - depositSubtotalCents);
+  const depositStripeFeeCents = includeStripePassThrough
+    ? Math.max(0, Math.ceil((depositSubtotalCents + 30) / (1 - 0.029)) - depositSubtotalCents)
+    : 0;
+  const balanceStripeFeeCents =
+    remainingBalanceSubtotalCents > 0 && includeStripePassThrough
+      ? Math.max(
+          0,
+          Math.ceil((remainingBalanceSubtotalCents + 30) / (1 - 0.029)) - remainingBalanceSubtotalCents
+        )
+      : 0;
+
   return {
     platformMarginCents,
     showDriveBaseCents,
     stripeFeeCents,
     artistTotalCents: subtotal + stripeFeeCents,
+    depositDueCents: depositSubtotalCents + depositStripeFeeCents,
+    hostDepositShareCents,
+    remainingBalanceDueCents: remainingBalanceSubtotalCents + balanceStripeFeeCents,
+  };
+}
+
+function formatDeadlineSummary(deadlineAt?: number): { text: string; expired: boolean } | null {
+  if (!deadlineAt) return null;
+  const diffMs = deadlineAt - Date.now();
+  if (diffMs <= 0) {
+    return {
+      text: `Expired ${new Date(deadlineAt).toLocaleString()}`,
+      expired: true,
+    };
+  }
+  const totalMins = Math.ceil(diffMs / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0 || days > 0) parts.push(`${hours}h`);
+  if (days === 0) parts.push(`${mins}m`);
+  return {
+    text: `${parts.join(' ')} left (due ${new Date(deadlineAt).toLocaleString()})`,
+    expired: false,
   };
 }
 
@@ -109,9 +156,12 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
   // Editable Marketplace Config
   const [enabled, setEnabled] = useState(true);
   const [includeStripeFee, setIncludeStripeFee] = useState(true);
-  const [payoutReleaseMode, setPayoutReleaseMode] = useState<'on_master_delivery' | 'manual_host_release'>(
-    'on_master_delivery'
-  );
+  const [payoutReleaseMode, setPayoutReleaseMode] = useState<
+    'singer_release_or_deadline' | 'on_master_delivery' | 'manual_host_release'
+  >('singer_release_or_deadline');
+  const [paymentStructure, setPaymentStructure] = useState<PaymentStructureMode>('singer_choice');
+  const [depositPercent, setDepositPercent] = useState('50');
+  const [balanceDeadlineHours, setBalanceDeadlineHours] = useState('72');
   const [prodDollars, setProdDollars] = useState<Record<RecordingPackageTierId, string>>({
     single_song: '10',
     jam_set: '25',
@@ -165,7 +215,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
 
       setEnabled(Boolean(mkt.enabled));
       setIncludeStripeFee(Boolean(mkt.includeStripeFeePassThrough));
-      setPayoutReleaseMode(mkt.payoutReleaseMode || 'on_master_delivery');
+      setPayoutReleaseMode(mkt.payoutReleaseMode || 'singer_release_or_deadline');
+      setPaymentStructure(mkt.paymentStructure || 'singer_choice');
+      setDepositPercent(String(mkt.depositPercent ?? 50));
+      setBalanceDeadlineHours(String(mkt.balanceDeadlineHours ?? 72));
       setProdDollars({
         single_song: (mkt.productionCostCents.single_song / 100).toFixed(2),
         jam_set: (mkt.productionCostCents.jam_set / 100).toFixed(2),
@@ -296,11 +349,20 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
         return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : fallback;
       };
 
+      const parsedDepositPct = Math.max(20, Math.min(90, Math.round(Number(depositPercent) || 50)));
+      const parsedDeadlineHrs = Math.max(
+        12,
+        Math.min(336, Math.round(Number(balanceDeadlineHours) || 72))
+      );
+
       const nextConfig: Partial<EngineerMarketplaceConfig> = {
         enabled,
         platformMarkupPercent: 30,
         includeStripeFeePassThrough: includeStripeFee,
         payoutReleaseMode,
+        paymentStructure,
+        depositPercent: parsedDepositPct,
+        balanceDeadlineHours: parsedDeadlineHrs,
         productionCostCents: {
           single_song: toCents(prodDollars.single_song, 1000),
           jam_set: toCents(prodDollars.jam_set, 2500),
@@ -326,10 +388,42 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save engineering fee schedule.');
       setMarketplace(data.pricing?.engineerMarketplace || null);
-      notify('ok', 'Custom Engineering Fees & Production + 30% split saved!');
+      setDepositPercent(String(data.pricing?.engineerMarketplace?.depositPercent ?? parsedDepositPct));
+      setBalanceDeadlineHours(
+        String(data.pricing?.engineerMarketplace?.balanceDeadlineHours ?? parsedDeadlineHrs)
+      );
+      notify('ok', 'Engineering Fees, 2-Tier Deposit Rules & Deadline Policy saved!');
       await onRefreshHostData();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Unable to save fee schedule.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSettleExpiredDeadline = async (submissionId: string) => {
+    setBusyAction(`forfeit_${submissionId}`);
+    try {
+      const res = await fetch(
+        `/api/recording-sessions/${encodeURIComponent(submissionId)}/forfeit-deadline`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: buildHostAuthHeaders(),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to settle expired deadline.');
+      notify(
+        'ok',
+        data.submission?.paymentStatus === 'deposit_forfeited'
+          ? 'Expired deposit forfeited and your share has been transferred to Stripe Express.'
+          : 'Expired review window settled and your engineering payout has been released!'
+      );
+      await loadConnectStatus(false);
+      await onRefreshHostData();
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Deadline settlement failed.');
     } finally {
       setBusyAction(null);
     }
@@ -476,7 +570,7 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
             {fmtCad(ledger.heldEscrowCents, ledger.currency)}
           </div>
           <p className="text-[11px] text-slate-400">
-            {ledger.heldCount} paid {ledger.heldCount === 1 ? 'session' : 'sessions'} · Auto-releases on link delivery
+            {ledger.heldCount} active escrow {ledger.heldCount === 1 ? 'session' : 'sessions'} · Includes deposits &amp; full balances
           </p>
         </div>
 
@@ -663,7 +757,8 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                 <th className="py-2 px-2 font-semibold">ShowDrive (+30%)</th>
                 <th className="py-2 px-2 font-semibold text-cyan-300">Your Engineering Fee</th>
                 <th className="py-2 px-2 font-semibold">Positioning</th>
-                <th className="py-2 px-2 font-semibold text-right">Artist Checkout</th>
+                <th className="py-2 px-2 font-semibold text-right">Artist Full</th>
+                <th className="py-2 px-2 font-semibold text-right text-amber-300">Deposit / Bal</th>
                 <th className="py-2 pl-2 font-semibold text-right text-emerald-300">You Keep (100%)</th>
               </tr>
             </thead>
@@ -672,7 +767,12 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                 const meta = tierMeta?.[tierId];
                 const prodCents = Math.round((Number(prodDollars[tierId]) || 0) * 100);
                 const hostCents = Math.round((Number(hostFeeDollars[tierId]) || 0) * 100);
-                const preview = computeClientPreview(prodCents, hostCents, includeStripeFee);
+                const preview = computeClientPreview(
+                  prodCents,
+                  hostCents,
+                  includeStripeFee,
+                  Number(depositPercent) || 50
+                );
 
                 let positionLabel = 'Sweet Spot';
                 let positionColor = 'text-emerald-300';
@@ -727,6 +827,11 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                     <td className="py-2.5 px-2 text-right text-white font-bold whitespace-nowrap">
                       ${(preview.artistTotalCents / 100).toFixed(2)}
                     </td>
+                    <td className="py-2.5 px-2 text-right text-amber-300 whitespace-nowrap text-[11px]">
+                      {paymentStructure === 'full_upfront'
+                        ? 'Full Upfront'
+                        : `$${(preview.depositDueCents / 100).toFixed(2)} / $${(preview.remainingBalanceDueCents / 100).toFixed(2)}`}
+                    </td>
                     <td className="py-2.5 pl-2 text-right text-emerald-300 font-bold whitespace-nowrap">
                       ${(hostCents / 100).toFixed(2)}
                     </td>
@@ -735,6 +840,74 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
               })}
             </tbody>
           </table>
+        </div>
+
+        {/* 2-TIER DEPOSIT, BALANCE & DEADLINE FORFEITURE CONTROLS */}
+        <div className="p-3.5 rounded-xl bg-slate-950 border border-amber-500/30 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-amber-200 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-amber-400" />
+              2-Tier Payment Structure &amp; Balance Deadline Rules
+            </div>
+            <span className="text-[11px] text-slate-400">
+              ShowDrive&apos;s Production + 30% Base is always settled immediately on Payment #1.
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Singer Payment Structure
+              </label>
+              <select
+                value={paymentStructure}
+                onChange={(e) => setPaymentStructure(e.target.value as PaymentStructureMode)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+              >
+                <option value="singer_choice">Singer Choice: Deposit OR Pay in Full (Recommended)</option>
+                <option value="deposit_and_balance">Deposit Upfront + Final Balance on Delivery</option>
+                <option value="full_upfront">Pay 100% Upfront (Escrow Hold)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Deposit Percentage (20%–90%)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={20}
+                  max={90}
+                  step={5}
+                  disabled={paymentStructure === 'full_upfront'}
+                  value={depositPercent}
+                  onChange={(e) => setDepositPercent(e.target.value)}
+                  className="w-24 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-amber-500/40 text-xs text-white font-mono font-bold disabled:opacity-40"
+                />
+                <span className="text-[11px] text-slate-400 leading-tight">
+                  Auto-floored to cover 100% of ShowDrive Base immediately
+                </span>
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Final Balance &amp; Release Deadline
+              </label>
+              <select
+                value={balanceDeadlineHours}
+                onChange={(e) => setBalanceDeadlineHours(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+              >
+                <option value="24">24 Hours after master delivery</option>
+                <option value="48">48 Hours after master delivery</option>
+                <option value="72">72 Hours after master delivery (Recommended)</option>
+                <option value="120">5 Days (120h) after master delivery</option>
+                <option value="168">7 Days (168h) after master delivery</option>
+              </select>
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            <strong className="text-slate-200">How protection works:</strong> Master downloads stay locked until the singer pays the remaining balance. If the singer misses the deadline, their deposit is automatically forfeited and your held deposit share transfers to your Stripe Express account.
+          </p>
         </div>
 
         {/* Video Sync Add-on + Fee Pass-Through + Escrow Release Mode */}
@@ -766,21 +939,28 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
           </div>
 
           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-            <div className="font-semibold text-slate-200">Escrow Release Timing</div>
+            <div className="font-semibold text-slate-200">Full-Payment Escrow Release</div>
             <select
               value={payoutReleaseMode}
               onChange={(e) =>
                 setPayoutReleaseMode(
-                  e.target.value === 'manual_host_release' ? 'manual_host_release' : 'on_master_delivery'
+                  e.target.value === 'manual_host_release'
+                    ? 'manual_host_release'
+                    : e.target.value === 'on_master_delivery'
+                    ? 'on_master_delivery'
+                    : 'singer_release_or_deadline'
                 )
               }
               className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
             >
-              <option value="on_master_delivery">Auto-Release on Master Link Delivery (Recommended)</option>
+              <option value="singer_release_or_deadline">
+                Singer Release OR Auto-Release at Deadline (Recommended)
+              </option>
+              <option value="on_master_delivery">Auto-Release Immediately on Master Delivery</option>
               <option value="manual_host_release">Manual Host Release After Delivery</option>
             </select>
             <p className="text-[11px] text-slate-400 leading-snug">
-              Separate Charges &amp; Transfers holds funds safely until delivery—zero clawbacks on cancellations.
+              When a singer pays in full upfront, they can click &quot;Approve &amp; Release&quot; right away—or funds auto-release to you when the deadline ends.
             </p>
           </div>
 
@@ -803,7 +983,7 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
               className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{busyAction === 'fees' ? 'Saving...' : 'Save Engineering Fees & Splits'}</span>
+              <span>{busyAction === 'fees' ? 'Saving...' : 'Save Engineering Fees & Deposit Rules'}</span>
             </button>
           </div>
         </div>
@@ -826,20 +1006,76 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
           <div className="space-y-2">
             {paidOrEscrowSubmissions.map((sub) => {
               const hostFee = sub.hostPayoutCents ?? sub.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+              const hostDepositShare = sub.priceBreakdown?.hostDepositShareCents ?? 0;
+              const isDepositPhase =
+                sub.paymentStatus === 'deposit_paid_held' ||
+                sub.paymentStatus === 'balance_checkout_pending';
               const masterReady = Boolean(sub.hasMasterRecording || sub.externalMasterLink);
+              const deadlineInfo = formatDeadlineSummary(sub.balanceDeadlineAt);
+              const canClaimExpired =
+                Boolean(deadlineInfo?.expired) &&
+                (isDepositPhase || sub.paymentStatus === 'paid_held');
+
               return (
                 <div
                   key={sub.id}
                   className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div className="space-y-0.5">
-                    <div className="text-xs font-bold text-white">
-                      {sub.bandName} — {sub.songTitle}
+                    <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
+                      <span>
+                        {sub.bandName} — {sub.songTitle}
+                      </span>
+                      {sub.masterDownloadLocked && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300">
+                          <Lock className="w-3 h-3" />
+                          Download Locked Until Balance Paid
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-slate-400 font-mono tabular-nums">
-                      {sub.sessionDate} · Artist Paid {fmtCad(sub.totalBilledCents, sub.currency)} · Your Fee{' '}
-                      <span className="text-emerald-300 font-semibold">{fmtCad(hostFee, sub.currency)}</span>
+                      {sub.sessionDate} ·{' '}
+                      {isDepositPhase ? (
+                        <>
+                          Deposit Paid {fmtCad(sub.depositPaidCents || 0, sub.currency)} · Balance Due{' '}
+                          <span className="text-amber-300 font-semibold">
+                            {fmtCad(sub.balanceDueCents || 0, sub.currency)}
+                          </span>{' '}
+                          · Your Held Share{' '}
+                          <span className="text-emerald-300 font-semibold">
+                            {fmtCad(hostDepositShare, sub.currency)}
+                          </span>
+                        </>
+                      ) : sub.paymentStatus === 'deposit_forfeited' ? (
+                        <>
+                          Deposit Forfeited · Your Payout{' '}
+                          <span className="text-emerald-300 font-semibold">
+                            {fmtCad(hostFee, sub.currency)}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Artist Paid {fmtCad(sub.totalBilledCents, sub.currency)} · Your Fee{' '}
+                          <span className="text-emerald-300 font-semibold">
+                            {fmtCad(hostFee, sub.currency)}
+                          </span>
+                        </>
+                      )}
                     </div>
+                    {deadlineInfo &&
+                      (isDepositPhase || sub.paymentStatus === 'paid_held') && (
+                        <div
+                          className={`text-[11px] font-medium flex items-center gap-1 ${
+                            deadlineInfo.expired ? 'text-amber-300' : 'text-cyan-300'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>
+                            {isDepositPhase ? 'Balance deadline: ' : 'Auto-release deadline: '}
+                            {deadlineInfo.text}
+                          </span>
+                        </div>
+                      )}
                     {sub.payoutError && (
                       <div className="text-[11px] text-red-300">{sub.payoutError}</div>
                     )}
@@ -847,8 +1083,13 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-semibold text-slate-300">
-                      {sub.paymentStatus === 'paid_held'
-                        ? 'Held in Escrow'
+                      {sub.paymentStatus === 'deposit_paid_held' ||
+                      sub.paymentStatus === 'balance_checkout_pending'
+                        ? 'Deposit Held · Awaiting Balance'
+                        : sub.paymentStatus === 'deposit_forfeited'
+                        ? `Deposit Forfeited · Paid Out (${sub.stripeTransferId?.slice(0, 10) || 'Transfer'})`
+                        : sub.paymentStatus === 'paid_held'
+                        ? 'Full Payment Held in Escrow'
                         : sub.paymentStatus === 'payout_released'
                         ? `Paid Out (${sub.stripeTransferId?.slice(0, 12) || 'Transfer'})`
                         : sub.paymentStatus === 'refunded'
@@ -856,31 +1097,47 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                         : 'Checkout Pending'}
                     </span>
 
+                    {canClaimExpired && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null || !payoutsReady}
+                        onClick={() => void handleSettleExpiredDeadline(sub.id)}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-slate-950 text-[11px] font-black cursor-pointer"
+                      >
+                        {busyAction === `forfeit_${sub.id}`
+                          ? 'Settling...'
+                          : isDepositPhase
+                          ? 'Claim Forfeited Deposit'
+                          : 'Settle Expired Window'}
+                      </button>
+                    )}
+
                     {sub.paymentStatus === 'paid_held' && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyAction !== null || !masterReady || !payoutsReady}
-                          onClick={() => void handleReleasePayout(sub.id)}
-                          title={
-                            !masterReady
-                              ? 'Deliver the approved master link first to unlock payout release'
-                              : 'Transfer your engineering fee to Stripe Express'
-                          }
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer"
-                        >
-                          {busyAction === `release_${sub.id}` ? 'Releasing...' : 'Release Payout'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyAction !== null}
-                          onClick={() => void handleRefundHeld(sub.id)}
-                          className="px-2.5 py-1.5 rounded-lg bg-red-950/70 hover:bg-red-900/70 border border-red-500/40 text-red-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Refund</span>
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        disabled={busyAction !== null || !masterReady || !payoutsReady}
+                        onClick={() => void handleReleasePayout(sub.id)}
+                        title={
+                          !masterReady
+                            ? 'Deliver the approved master link first to unlock payout release'
+                            : 'Transfer your engineering fee to Stripe Express'
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        {busyAction === `release_${sub.id}` ? 'Releasing...' : 'Release Payout'}
+                      </button>
+                    )}
+
+                    {(sub.paymentStatus === 'paid_held' || isDepositPhase) && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleRefundHeld(sub.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-red-950/70 hover:bg-red-900/70 border border-red-500/40 text-red-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>{isDepositPhase ? 'Refund Deposit' : 'Refund'}</span>
+                      </button>
                     )}
                   </div>
                 </div>

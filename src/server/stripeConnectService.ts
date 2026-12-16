@@ -83,7 +83,10 @@ export const DEFAULT_ENGINEER_MARKETPLACE: EngineerMarketplaceConfig = {
   videoAddonProductionCents: 500, // $5.00 -> $6.50 ShowDrive base (+30%)
   hostVideoEngineeringFeeCents: 1000, // $10.00 host sync & video FX fee
   includeStripeFeePassThrough: true,
-  payoutReleaseMode: 'on_master_delivery',
+  payoutReleaseMode: 'singer_release_or_deadline',
+  paymentStructure: 'singer_choice',
+  depositPercent: 50,
+  balanceDeadlineHours: 72,
 };
 
 export const DEFAULT_ENGINEER_ACCOUNT: EngineerPayoutAccountStatus = {
@@ -164,14 +167,37 @@ export function normalizeEngineerMarketplace(
         ? raw.includeStripeFeePassThrough
         : DEFAULT_ENGINEER_MARKETPLACE.includeStripeFeePassThrough,
     payoutReleaseMode:
-      raw?.payoutReleaseMode === 'manual_host_release' ? 'manual_host_release' : 'on_master_delivery',
+      raw?.payoutReleaseMode === 'manual_host_release'
+        ? 'manual_host_release'
+        : raw?.payoutReleaseMode === 'on_master_delivery'
+        ? 'on_master_delivery'
+        : 'singer_release_or_deadline',
+    paymentStructure:
+      raw?.paymentStructure === 'full_upfront'
+        ? 'full_upfront'
+        : raw?.paymentStructure === 'deposit_and_balance'
+        ? 'deposit_and_balance'
+        : 'singer_choice',
+    depositPercent: clamp(raw?.depositPercent, DEFAULT_ENGINEER_MARKETPLACE.depositPercent, 20, 90),
+    balanceDeadlineHours: clamp(
+      raw?.balanceDeadlineHours,
+      DEFAULT_ENGINEER_MARKETPLACE.balanceDeadlineHours,
+      12,
+      336 // 12h to 14 days
+    ),
   };
 }
 
+function calcStripeCardFeeCents(subtotalCents: number, passThrough: boolean): number {
+  if (!passThrough || subtotalCents <= 0) return 0;
+  return Math.max(0, Math.ceil((subtotalCents + 30) / (1 - 0.029)) - subtotalCents);
+}
+
 /**
- * Authoritative Server-Side Pricing Breakdown:
+ * Authoritative Server-Side Pricing Breakdown (2-Tier Deposit + Balance Engine):
  * Production Cost + 30% Platform Margin + Host Custom Engineering Fee + optional Stripe processing pass-through.
- * Guarantees neither ShowDrive's +30% floor nor the host's quoted engineering fee loses margin.
+ * Guarantees ShowDrive is ALWAYS paid 100% of its Base (+30%) immediately on Payment #1 (Deposit),
+ * while the host's deposit share stays safely held until full balance/release or deadline forfeiture.
  */
 export function computeSessionPriceBreakdown(params: {
   packageTier: RecordingPackageTierId;
@@ -196,10 +222,21 @@ export function computeSessionPriceBreakdown(params: {
 
   const subtotalCents = showDriveBaseCents + hostEngineeringFeeCents;
 
-  // Canadian Stripe standard card rate: 2.9% + $0.30 CAD
-  const stripeProcessingCents = config.includeStripeFeePassThrough
-    ? Math.max(0, Math.ceil((subtotalCents + 30) / (1 - 0.029)) - subtotalCents)
-    : 0;
+  // Full-upfront Stripe card processing (2.9% + $0.30 CAD)
+  const stripeProcessingCents = calcStripeCardFeeCents(subtotalCents, config.includeStripeFeePassThrough);
+
+  // 2-Stage Deposit + Balance split: deposit subtotal is ALWAYS >= showDriveBaseCents so ShowDrive is paid immediately
+  const depositPercent = Math.max(20, Math.min(90, Math.round(config.depositPercent || 50)));
+  const rawDepositSubtotal = Math.round(subtotalCents * (depositPercent / 100));
+  const depositSubtotalCents = Math.min(subtotalCents, Math.max(showDriveBaseCents, rawDepositSubtotal));
+  const hostDepositShareCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const remainingBalanceSubtotalCents = Math.max(0, subtotalCents - depositSubtotalCents);
+
+  const depositStripeFeeCents = calcStripeCardFeeCents(depositSubtotalCents, config.includeStripeFeePassThrough);
+  const balanceStripeFeeCents = calcStripeCardFeeCents(
+    remainingBalanceSubtotalCents,
+    config.includeStripeFeePassThrough
+  );
 
   return {
     packageTier,
@@ -210,6 +247,14 @@ export function computeSessionPriceBreakdown(params: {
     hostEngineeringFeeCents,
     stripeProcessingCents,
     artistTotalCents: subtotalCents + stripeProcessingCents,
+    depositPercentApplied: subtotalCents > 0 ? Math.round((depositSubtotalCents / subtotalCents) * 100) : 100,
+    depositSubtotalCents,
+    hostDepositShareCents,
+    depositStripeFeeCents,
+    depositDueCents: depositSubtotalCents + depositStripeFeeCents,
+    remainingBalanceSubtotalCents,
+    balanceStripeFeeCents,
+    remainingBalanceDueCents: remainingBalanceSubtotalCents + balanceStripeFeeCents,
     currency,
   };
 }
@@ -299,12 +344,14 @@ export async function createConnectExpressLoginLink(stripeAccountId: string): Pr
 }
 
 /**
- * Separate Charges & Transfers Checkout:
- * Artist pays one transparent CAD total into ShowDrive's balance (held in escrow until master delivery).
- * On delivery, ShowDrive releases `hostEngineeringFeeCents` directly to the host's Connected Express account.
+ * 2-Tier Separate Charges & Transfers Checkout:
+ * - stage = 'full': Pays ShowDrive Base immediately + holds 100% of Host Engineering Fee until singer release/deadline.
+ * - stage = 'deposit': Pays 100% of ShowDrive Base immediately + holds Host's Deposit Share until balance paid or deadline forfeiture.
+ * - stage = 'balance': Pays remaining Host Engineering Fee -> unlocks master download + releases full host payout immediately.
  */
 export async function createRecordingSessionStripeCheckout(params: {
   submissionId: string;
+  paymentStage: 'full' | 'deposit' | 'balance';
   bandName: string;
   songTitle: string;
   sessionDate: string;
@@ -312,56 +359,139 @@ export async function createRecordingSessionStripeCheckout(params: {
   engineerDisplayName: string;
   hostStripeAccountId: string;
   breakdown: SessionPriceBreakdown;
+  balanceDeadlineHours: number;
   baseUrl: string;
-}): Promise<{ checkoutSessionId: string; url: string }> {
+}): Promise<{ checkoutSessionId: string; url: string; amountChargedCents: number }> {
   const stripe = getStripeClient();
   if (!stripe) {
     throw new Error('Stripe is not configured on the server.');
   }
 
-  const { breakdown } = params;
+  const { breakdown, paymentStage } = params;
   const currency = breakdown.currency.toLowerCase();
   const tierLabel = PACKAGE_TIER_META[breakdown.packageTier].label;
   const formatLabel = breakdown.format === 'audio_video' ? 'Audio + Synced Video' : 'Board Audio Only';
   const transferGroup = `SESSION_${params.submissionId}`;
 
-  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
-    {
+  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
+  let amountChargedCents = 0;
+  let submitMessage = '';
+
+  if (paymentStage === 'deposit') {
+    lineItems.push({
       price_data: {
         currency,
         unit_amount: breakdown.showDriveBaseCents,
         product_data: {
-          name: `ShowDrive Studio Production — ${tierLabel}`,
-          description: `${formatLabel} • Copyright screening, Mini-DAW platform & studio production (${params.bandName} — "${params.songTitle}")`,
-        },
-      },
-      quantity: 1,
-    },
-    {
-      price_data: {
-        currency,
-        unit_amount: breakdown.hostEngineeringFeeCents,
-        product_data: {
-          name: `Live Engineering & Mix Fee — ${params.engineerDisplayName}`,
-          description: `Held in escrow until your host approves & delivers your final recording link for ${params.sessionDate}.`,
-        },
-      },
-      quantity: 1,
-    },
-  ];
-
-  if (breakdown.stripeProcessingCents > 0) {
-    lineItems.push({
-      price_data: {
-        currency,
-        unit_amount: breakdown.stripeProcessingCents,
-        product_data: {
-          name: 'Secure Card Processing Fee',
-          description: 'Covers Stripe payment processing so your engineer receives 100% of their quoted fee.',
+          name: `ShowDrive Studio Production Base (Paid Now) — ${tierLabel}`,
+          description: `${formatLabel} • Paid immediately to ShowDrive for studio platform, copyright screening & hosting (${params.bandName} — "${params.songTitle}")`,
         },
       },
       quantity: 1,
     });
+    if (breakdown.hostDepositShareCents > 0) {
+      lineItems.push({
+        price_data: {
+          currency,
+          unit_amount: breakdown.hostDepositShareCents,
+          product_data: {
+            name: `Engineer Booking Deposit (Held in Escrow) — ${params.engineerDisplayName}`,
+            description: `Held in escrow for ${params.sessionDate}. Remaining balance due within ${params.balanceDeadlineHours}h of master delivery to unlock download; unpaid balance forfeits deposit to engineer.`,
+          },
+        },
+        quantity: 1,
+      });
+    }
+    if (breakdown.depositStripeFeeCents > 0) {
+      lineItems.push({
+        price_data: {
+          currency,
+          unit_amount: breakdown.depositStripeFeeCents,
+          product_data: {
+            name: 'Secure Card Processing Fee (Deposit)',
+            description: 'Covers Stripe payment processing for this deposit transaction.',
+          },
+        },
+        quantity: 1,
+      });
+    }
+    amountChargedCents = breakdown.depositDueCents;
+    submitMessage = `Deposit locks your Sunday slot. ShowDrive's studio base is paid immediately; remaining balance ($${(
+      breakdown.remainingBalanceDueCents / 100
+    ).toFixed(2)} ${breakdown.currency}) is due within ${
+      params.balanceDeadlineHours
+    }h of master delivery to unlock your download, or the deposit is forfeited to your engineer.`;
+  } else if (paymentStage === 'balance') {
+    if (breakdown.remainingBalanceSubtotalCents <= 0) {
+      throw new Error('No remaining balance is due for this session.');
+    }
+    lineItems.push({
+      price_data: {
+        currency,
+        unit_amount: breakdown.remainingBalanceSubtotalCents,
+        product_data: {
+          name: `Final Engineering Balance & Master Unlock — ${params.engineerDisplayName}`,
+          description: `Completes payment for "${params.songTitle}" (${params.bandName}), immediately unlocks your private download link, and releases full payout to your engineer.`,
+        },
+      },
+      quantity: 1,
+    });
+    if (breakdown.balanceStripeFeeCents > 0) {
+      lineItems.push({
+        price_data: {
+          currency,
+          unit_amount: breakdown.balanceStripeFeeCents,
+          product_data: {
+            name: 'Secure Card Processing Fee (Final Balance)',
+            description: 'Covers Stripe payment processing for your final balance payment.',
+          },
+        },
+        quantity: 1,
+      });
+    }
+    amountChargedCents = breakdown.remainingBalanceDueCents;
+    submitMessage =
+      'Completing this final balance immediately unlocks your full master recording download and releases 100% of your engineer’s fee.';
+  } else {
+    lineItems.push(
+      {
+        price_data: {
+          currency,
+          unit_amount: breakdown.showDriveBaseCents,
+          product_data: {
+            name: `ShowDrive Studio Production — ${tierLabel}`,
+            description: `${formatLabel} • Paid immediately to ShowDrive for studio platform & copyright screening (${params.bandName} — "${params.songTitle}")`,
+          },
+        },
+        quantity: 1,
+      },
+      {
+        price_data: {
+          currency,
+          unit_amount: breakdown.hostEngineeringFeeCents,
+          product_data: {
+            name: `Live Engineering & Mix Fee (Held Until Release) — ${params.engineerDisplayName}`,
+            description: `Held safely in escrow until you confirm delivery (or ${params.balanceDeadlineHours}h after master link delivery) for ${params.sessionDate}.`,
+          },
+        },
+        quantity: 1,
+      }
+    );
+    if (breakdown.stripeProcessingCents > 0) {
+      lineItems.push({
+        price_data: {
+          currency,
+          unit_amount: breakdown.stripeProcessingCents,
+          product_data: {
+            name: 'Secure Card Processing Fee',
+            description: 'Covers Stripe payment processing so your engineer receives 100% of their quoted fee.',
+          },
+        },
+        quantity: 1,
+      });
+    }
+    amountChargedCents = breakdown.artistTotalCents;
+    submitMessage = `ShowDrive's studio base is paid now; your engineer's fee is held safely until you release payment upon delivery (or automatically after the ${params.balanceDeadlineHours}h review window).`;
   }
 
   const automaticTaxEnabled = process.env.STRIPE_AUTOMATIC_TAX === 'true';
@@ -374,34 +504,37 @@ export async function createRecordingSessionStripeCheckout(params: {
     ...(automaticTaxEnabled ? { automatic_tax: { enabled: true } } : {}),
     custom_text: {
       submit: {
-        message:
-          'Funds are held safely by ShowDrive until your recording is captured, mixed, and delivered to your Singer Profile. Full refund if copyright screening declines or event cancels.',
+        message: submitMessage.slice(0, 1200),
       },
     },
     metadata: {
       kind: 'recording_session',
+      paymentStage,
       submissionId: params.submissionId,
       packageTier: breakdown.packageTier,
       format: breakdown.format,
       showDriveBaseCents: String(breakdown.showDriveBaseCents),
       hostEngineeringFeeCents: String(breakdown.hostEngineeringFeeCents),
+      hostDepositShareCents: String(breakdown.hostDepositShareCents),
+      amountChargedCents: String(amountChargedCents),
       hostStripeAccountId: params.hostStripeAccountId,
     },
     payment_intent_data: {
       transfer_group: transferGroup,
       metadata: {
         kind: 'recording_session',
+        paymentStage,
         submissionId: params.submissionId,
         hostEngineeringFeeCents: String(breakdown.hostEngineeringFeeCents),
         hostStripeAccountId: params.hostStripeAccountId,
       },
     },
-    success_url: `${params.baseUrl}/?view=guest&session_payment=success&submission_id=${encodeURIComponent(
-      params.submissionId
-    )}&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${params.baseUrl}/?view=guest&session_payment=cancelled&submission_id=${encodeURIComponent(
-      params.submissionId
-    )}`,
+    success_url: `${params.baseUrl}/?view=guest&session_payment=success&stage=${encodeURIComponent(
+      paymentStage
+    )}&submission_id=${encodeURIComponent(params.submissionId)}&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${params.baseUrl}/?view=guest&session_payment=cancelled&stage=${encodeURIComponent(
+      paymentStage
+    )}&submission_id=${encodeURIComponent(params.submissionId)}`,
   });
 
   if (!session.url) {
@@ -411,6 +544,7 @@ export async function createRecordingSessionStripeCheckout(params: {
   return {
     checkoutSessionId: session.id,
     url: session.url,
+    amountChargedCents,
   };
 }
 
@@ -419,6 +553,8 @@ export async function verifyRecordingSessionCheckout(
   expectedSubmissionId: string
 ): Promise<{
   verified: boolean;
+  paymentStage?: 'full' | 'deposit' | 'balance';
+  amountTotalCents?: number;
   paymentIntentId?: string;
   chargeId?: string;
   error?: string;
@@ -443,6 +579,10 @@ export async function verifyRecordingSessionCheckout(
     return { verified: false, error: `Payment not completed yet (${session.payment_status}).` };
   }
 
+  const rawStage = session.metadata?.paymentStage;
+  const paymentStage: 'full' | 'deposit' | 'balance' =
+    rawStage === 'deposit' ? 'deposit' : rawStage === 'balance' ? 'balance' : 'full';
+
   let paymentIntentId: string | undefined;
   let chargeId: string | undefined;
   if (session.payment_intent) {
@@ -461,14 +601,18 @@ export async function verifyRecordingSessionCheckout(
 
   return {
     verified: true,
+    paymentStage,
+    amountTotalCents: typeof session.amount_total === 'number' ? session.amount_total : undefined,
     paymentIntentId,
     chargeId,
   };
 }
 
 /**
- * Escrow Release: Transfer the host's exact Engineering Fee from ShowDrive's balance
- * to the verified host's Stripe Express account once the master link is delivered.
+ * Escrow Release / Forfeited Deposit Transfer:
+ * Transfers either the full Host Engineering Fee (on completion/release) OR the Host's held Deposit Share
+ * (if singer defaults past the payment deadline). Uses `transfer_group` (supports split deposit+balance charges)
+ * and a strict per-submission idempotency key so a session can never be paid out twice.
  */
 export async function releaseHostEngineeringPayoutTransfer(params: {
   submissionId: string;
@@ -476,6 +620,7 @@ export async function releaseHostEngineeringPayoutTransfer(params: {
   amountCents: number;
   currency?: string;
   sourceChargeId?: string;
+  payoutReason?: 'full_release' | 'deposit_forfeit';
   bandName: string;
   songTitle: string;
 }): Promise<{ transferId: string; amountCents: number }> {
@@ -487,25 +632,29 @@ export async function releaseHostEngineeringPayoutTransfer(params: {
     throw new Error('Host must complete Stripe Connect Express payout onboarding first.');
   }
   if (!Number.isFinite(params.amountCents) || params.amountCents < 50) {
-    throw new Error('Host engineering fee must be at least $0.50 to transfer.');
+    throw new Error('Host payout amount must be at least $0.50 to transfer.');
   }
 
+  const isForfeit = params.payoutReason === 'deposit_forfeit';
   const transfer = await stripe.transfers.create(
     {
       amount: Math.round(params.amountCents),
       currency: (params.currency || 'cad').toLowerCase(),
       destination: params.hostStripeAccountId,
       transfer_group: `SESSION_${params.submissionId}`,
+      // Only attach source_transaction on single-charge payouts; split deposit+balance transfers draw from platform balance via transfer_group
       ...(params.sourceChargeId ? { source_transaction: params.sourceChargeId } : {}),
-      description: `ShowDrive Engineering Payout — ${params.bandName}: "${params.songTitle}"`,
+      description: isForfeit
+        ? `ShowDrive Forfeited Deposit Payout — ${params.bandName}: "${params.songTitle}"`
+        : `ShowDrive Engineering Payout — ${params.bandName}: "${params.songTitle}"`,
       metadata: {
         platform: 'showdrive',
         submissionId: params.submissionId,
-        type: 'contractor_engineer_payout',
+        type: isForfeit ? 'contractor_deposit_forfeit_payout' : 'contractor_engineer_payout',
       },
     },
     {
-      // Strict idempotency prevents duplicate transfers on retries
+      // Strict idempotency prevents duplicate transfers on retries or deadline sweeps
       idempotencyKey: `showdrive_engineer_payout_${params.submissionId}`,
     }
   );

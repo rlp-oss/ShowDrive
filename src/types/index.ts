@@ -1769,11 +1769,16 @@ export interface RecordingEventSchedule {
 
 export type RecordingPackageTierId = 'single_song' | 'jam_set' | 'half_show' | 'full_show';
 
+export type PaymentStructureMode = 'full_upfront' | 'deposit_and_balance' | 'singer_choice';
+
 export type SessionPaymentStatus =
   | 'unpaid'
   | 'checkout_pending'
+  | 'deposit_paid_held'
+  | 'balance_checkout_pending'
   | 'paid_held'
   | 'payout_released'
+  | 'deposit_forfeited'
   | 'refunded';
 
 export interface EngineerPayoutAccountStatus {
@@ -1805,7 +1810,10 @@ export interface EngineerMarketplaceConfig {
   videoAddonProductionCents: number;
   hostVideoEngineeringFeeCents: number;
   includeStripeFeePassThrough: boolean;
-  payoutReleaseMode: 'on_master_delivery' | 'manual_host_release';
+  payoutReleaseMode: 'on_master_delivery' | 'singer_release_or_deadline' | 'manual_host_release';
+  paymentStructure: PaymentStructureMode;
+  depositPercent: number; // 20–90%, server enforces floor >= ShowDrive Base
+  balanceDeadlineHours: number; // Hours after master delivery before unpaid deposit forfeits or full payment auto-releases
 }
 
 export interface SessionPriceBreakdown {
@@ -1813,10 +1821,19 @@ export interface SessionPriceBreakdown {
   format: RecordingSessionFormat;
   productionCostCents: number;
   platformMarginCents: number; // 30% of productionCostCents
-  showDriveBaseCents: number; // productionCostCents + platformMarginCents
+  showDriveBaseCents: number; // productionCostCents + platformMarginCents (paid immediately on Stage 1)
   hostEngineeringFeeCents: number; // 100% of host's set engineering fee
   stripeProcessingCents: number;
   artistTotalCents: number;
+  // 2-stage Deposit + Balance fields
+  depositPercentApplied: number;
+  depositSubtotalCents: number; // showDriveBaseCents + hostDepositShareCents
+  hostDepositShareCents: number; // Held in escrow for host from deposit
+  depositStripeFeeCents: number;
+  depositDueCents: number; // What singer pays in Stage 1 Deposit Checkout
+  remainingBalanceSubtotalCents: number; // Remaining host engineering fee
+  balanceStripeFeeCents: number;
+  remainingBalanceDueCents: number; // What singer pays in Stage 2 Balance Checkout to unlock master
   currency: string;
 }
 
@@ -1879,6 +1896,23 @@ export interface SundayRecordingSubmission {
   packageTier?: RecordingPackageTierId;
   priceBreakdown?: SessionPriceBreakdown;
   paymentStatus?: SessionPaymentStatus;
+  selectedPaymentPlan?: 'full' | 'deposit';
+  depositTermsAcceptedAt?: number;
+  depositPaidCents?: number;
+  depositPaidAt?: number;
+  depositCheckoutSessionId?: string;
+  depositPaymentIntentId?: string;
+  depositChargeId?: string;
+  balanceDueCents?: number;
+  balancePaidCents?: number;
+  balancePaidAt?: number;
+  balanceCheckoutSessionId?: string;
+  balancePaymentIntentId?: string;
+  balanceChargeId?: string;
+  balanceDeadlineAt?: number;
+  singerReleasedAt?: number;
+  depositForfeitedAt?: number;
+  masterDownloadLocked?: boolean;
   stripeCheckoutSessionId?: string;
   stripePaymentIntentId?: string;
   stripeChargeId?: string;

@@ -390,9 +390,249 @@ export function handleStripeConnectAccountUpdated(account: {
   return true;
 }
 
+const activeSettlementLocks = new Set<string>();
+
+function isMasterDownloadLockedForSinger(rec: StoredSubmissionRecord): boolean {
+  if (!rec.hasMasterRecording && !rec.externalMasterLink) return false;
+  return (
+    rec.paymentStatus === 'deposit_paid_held' ||
+    rec.paymentStatus === 'balance_checkout_pending' ||
+    rec.paymentStatus === 'deposit_forfeited'
+  );
+}
+
+async function tryTransferHostPayout(
+  db: StoredDatabase,
+  rec: StoredSubmissionRecord,
+  options: {
+    reason: 'full_release' | 'deposit_forfeit';
+    amountCents: number;
+    singleChargeId?: string;
+  }
+): Promise<{ released: boolean; transferId?: string; amountCents?: number; message?: string }> {
+  if (rec.paymentStatus === 'payout_released') {
+    return {
+      released: true,
+      transferId: rec.stripeTransferId,
+      amountCents: rec.hostPayoutCents,
+    };
+  }
+  if (!db.engineerAccount.stripeAccountId || !db.engineerAccount.payoutsEnabled || !isStripeConfigured()) {
+    return { released: false, message: 'Host Stripe Connect Express payouts are not enabled yet.' };
+  }
+  if (options.amountCents < 50) {
+    // Below Stripe minimum transfer (50 cents) — finalize status cleanly without failing
+    rec.hostPayoutCents = 0;
+    rec.hostPayoutReleasedAt = Date.now();
+    rec.paymentStatus = options.reason === 'deposit_forfeit' ? 'deposit_forfeited' : 'payout_released';
+    rec.payoutError = undefined;
+    return { released: true, amountCents: 0, message: 'Finalized (host share below $0.50 Stripe transfer minimum).' };
+  }
+
+  try {
+    const transfer = await releaseHostEngineeringPayoutTransfer({
+      submissionId: rec.id,
+      hostStripeAccountId: db.engineerAccount.stripeAccountId,
+      amountCents: options.amountCents,
+      currency: rec.currency,
+      sourceChargeId: options.singleChargeId,
+      payoutReason: options.reason,
+      bandName: rec.bandName,
+      songTitle: rec.songTitle,
+    });
+    rec.stripeTransferId = transfer.transferId;
+    rec.hostPayoutCents = transfer.amountCents;
+    rec.hostPayoutReleasedAt = Date.now();
+    rec.paymentStatus = options.reason === 'deposit_forfeit' ? 'deposit_forfeited' : 'payout_released';
+    if (options.reason === 'deposit_forfeit') {
+      rec.depositForfeitedAt = rec.depositForfeitedAt || Date.now();
+    }
+    rec.payoutError = undefined;
+    rec.updatedAt = Date.now();
+    return {
+      released: true,
+      transferId: transfer.transferId,
+      amountCents: transfer.amountCents,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Stripe transfer pending manual retry.';
+    rec.payoutError = msg;
+    rec.updatedAt = Date.now();
+    return { released: false, message: msg };
+  }
+}
+
+async function applyCompletedStagePayment(
+  db: StoredDatabase,
+  rec: StoredSubmissionRecord,
+  info: {
+    paymentStage: 'full' | 'deposit' | 'balance';
+    checkoutSessionId?: string;
+    amountTotalCents?: number;
+    paymentIntentId?: string;
+    chargeId?: string;
+  }
+): Promise<{ payoutRelease?: { released: boolean; transferId?: string; amountCents?: number; message?: string } }> {
+  const now = Date.now();
+  const bd = rec.priceBreakdown;
+
+  if (info.paymentStage === 'deposit') {
+    if (
+      rec.paymentStatus === 'paid_held' ||
+      rec.paymentStatus === 'payout_released' ||
+      rec.paymentStatus === 'deposit_forfeited'
+    ) {
+      return {};
+    }
+    rec.selectedPaymentPlan = 'deposit';
+    rec.paymentStatus = 'deposit_paid_held';
+    rec.depositCheckoutSessionId = info.checkoutSessionId || rec.depositCheckoutSessionId;
+    rec.stripeCheckoutSessionId = info.checkoutSessionId || rec.stripeCheckoutSessionId;
+    if (info.paymentIntentId) {
+      rec.depositPaymentIntentId = info.paymentIntentId;
+      rec.stripePaymentIntentId = info.paymentIntentId;
+    }
+    if (info.chargeId) {
+      rec.depositChargeId = info.chargeId;
+      rec.stripeChargeId = info.chargeId;
+    }
+    rec.depositPaidCents = info.amountTotalCents ?? bd?.depositDueCents ?? rec.depositPaidCents ?? 0;
+    rec.depositPaidAt = rec.depositPaidAt || now;
+    rec.balanceDueCents = bd?.remainingBalanceDueCents ?? 0;
+    if ((rec.hasMasterRecording || rec.externalMasterLink) && !rec.balanceDeadlineAt) {
+      rec.balanceDeadlineAt = now + (db.pricing.engineerMarketplace.balanceDeadlineHours || 72) * 3600 * 1000;
+    }
+    rec.updatedAt = now;
+    return {};
+  }
+
+  if (info.paymentStage === 'balance') {
+    if (rec.paymentStatus === 'payout_released') {
+      return {};
+    }
+    rec.balanceCheckoutSessionId = info.checkoutSessionId || rec.balanceCheckoutSessionId;
+    if (info.paymentIntentId) rec.balancePaymentIntentId = info.paymentIntentId;
+    if (info.chargeId) rec.balanceChargeId = info.chargeId;
+    rec.balancePaidCents = info.amountTotalCents ?? bd?.remainingBalanceDueCents ?? rec.balanceDueCents ?? 0;
+    rec.balancePaidAt = rec.balancePaidAt || now;
+    rec.balanceDueCents = 0;
+    rec.paidAt = rec.paidAt || now;
+    rec.singerReleasedAt = rec.singerReleasedAt || now;
+    rec.paymentStatus = 'paid_held';
+    rec.updatedAt = now;
+
+    // Paying final balance on a delivered master unlocks download AND releases 100% of host's full Engineering Fee
+    const feeCents = bd?.hostEngineeringFeeCents ?? 0;
+    if ((rec.hasMasterRecording || rec.externalMasterLink) && feeCents >= 50) {
+      // Split charge (deposit + balance) -> omit singleChargeId so Stripe transfers from transfer_group platform balance
+      const payoutRelease = await tryTransferHostPayout(db, rec, {
+        reason: 'full_release',
+        amountCents: feeCents,
+      });
+      return { payoutRelease };
+    }
+    return {};
+  }
+
+  // Stage = 'full'
+  if (rec.paymentStatus === 'payout_released' || rec.paymentStatus === 'refunded') {
+    return {};
+  }
+  rec.selectedPaymentPlan = 'full';
+  rec.paymentStatus = 'paid_held';
+  rec.stripeCheckoutSessionId = info.checkoutSessionId || rec.stripeCheckoutSessionId;
+  if (info.paymentIntentId) rec.stripePaymentIntentId = info.paymentIntentId;
+  if (info.chargeId) rec.stripeChargeId = info.chargeId;
+  rec.paidAt = rec.paidAt || now;
+  rec.balanceDueCents = 0;
+  if ((rec.hasMasterRecording || rec.externalMasterLink) && !rec.balanceDeadlineAt) {
+    rec.balanceDeadlineAt = now + (db.pricing.engineerMarketplace.balanceDeadlineHours || 72) * 3600 * 1000;
+  }
+  rec.updatedAt = now;
+  return {};
+}
+
+async function settleExpiredDeadlines(targetSubmissionId?: string): Promise<number> {
+  const db = loadDb();
+  const now = Date.now();
+  let settledCount = 0;
+
+  for (const rec of db.submissions) {
+    if (targetSubmissionId && rec.id !== targetSubmissionId) continue;
+    if (activeSettlementLocks.has(rec.id)) continue;
+    if (!rec.balanceDeadlineAt || now < rec.balanceDeadlineAt) continue;
+
+    const isUnpaidDepositPastDeadline =
+      rec.paymentStatus === 'deposit_paid_held' || rec.paymentStatus === 'balance_checkout_pending';
+    const isFullHeldPastDeadline =
+      rec.paymentStatus === 'paid_held' &&
+      Boolean(rec.hasMasterRecording || rec.externalMasterLink) &&
+      db.pricing.engineerMarketplace.payoutReleaseMode !== 'manual_host_release';
+
+    if (!isUnpaidDepositPastDeadline && !isFullHeldPastDeadline) continue;
+
+    activeSettlementLocks.add(rec.id);
+    try {
+      if (isUnpaidDepositPastDeadline) {
+        const hostShare = rec.priceBreakdown?.hostDepositShareCents ?? 0;
+        const result = await tryTransferHostPayout(db, rec, {
+          reason: 'deposit_forfeit',
+          amountCents: hostShare,
+          singleChargeId: rec.depositChargeId || rec.stripeChargeId,
+        });
+        if (result.released) {
+          rec.depositForfeitedAt = rec.depositForfeitedAt || now;
+          rec.messages.push({
+            id: `msg_${crypto.randomUUID().slice(0, 10)}`,
+            sentAt: now,
+            fromAddress: SHOWDRIVE_EMAILS.sales,
+            subject: `Deposit Forfeited (Deadline Expired) — "${rec.songTitle}"`,
+            body: `Remaining balance was not paid before the deadline. The held deposit share (${formatMoney(
+              result.amountCents ?? 0,
+              rec.currency
+            )}) was transferred to the session engineer.`,
+            deliveryMode: 'logged_unconfigured',
+          });
+          settledCount += 1;
+        }
+      } else if (isFullHeldPastDeadline) {
+        const feeCents = rec.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+        const isSplit = Boolean(rec.depositChargeId && rec.balanceChargeId);
+        const result = await tryTransferHostPayout(db, rec, {
+          reason: 'full_release',
+          amountCents: feeCents,
+          singleChargeId: isSplit ? undefined : rec.stripeChargeId,
+        });
+        if (result.released) {
+          rec.messages.push({
+            id: `msg_${crypto.randomUUID().slice(0, 10)}`,
+            sentAt: now,
+            fromAddress: SHOWDRIVE_EMAILS.sales,
+            subject: `Escrow Auto-Released After Review Window — "${rec.songTitle}"`,
+            body: `Review window completed with no dispute. Full engineering fee (${formatMoney(
+              result.amountCents ?? 0,
+              rec.currency
+            )}) released to engineer.`,
+            deliveryMode: 'logged_unconfigured',
+          });
+          settledCount += 1;
+        }
+      }
+    } finally {
+      activeSettlementLocks.delete(rec.id);
+    }
+  }
+
+  if (settledCount > 0) {
+    saveDb(db);
+  }
+  return settledCount;
+}
+
 export function handleRecordingSessionCheckoutCompleted(session: {
   id?: string;
   payment_status?: string;
+  amount_total?: number | null;
   payment_intent?: string | { id?: string; latest_charge?: string | { id?: string } };
   metadata?: Record<string, string | undefined>;
 }): boolean {
@@ -419,13 +659,20 @@ export function handleRecordingSessionCheckoutCompleted(session: {
     else if (latest && typeof latest === 'object') chargeId = latest.id;
   }
 
-  rec.paymentStatus = 'paid_held';
-  rec.stripeCheckoutSessionId = session.id || rec.stripeCheckoutSessionId;
-  if (paymentIntentId) rec.stripePaymentIntentId = paymentIntentId;
-  if (chargeId) rec.stripeChargeId = chargeId;
-  rec.paidAt = rec.paidAt || Date.now();
-  rec.updatedAt = Date.now();
-  saveDb(db);
+  const rawStage = session.metadata?.paymentStage;
+  const paymentStage: 'full' | 'deposit' | 'balance' =
+    rawStage === 'deposit' ? 'deposit' : rawStage === 'balance' ? 'balance' : 'full';
+
+  void applyCompletedStagePayment(db, rec, {
+    paymentStage,
+    checkoutSessionId: session.id,
+    amountTotalCents: typeof session.amount_total === 'number' ? session.amount_total : undefined,
+    paymentIntentId,
+    chargeId,
+  })
+    .then(() => saveDb(db))
+    .catch((err) => console.error('[SundaySessions] Webhook payment application error:', err));
+
   return true;
 }
 
@@ -560,12 +807,16 @@ function generateCheckInCode(): string {
 
 function toPublicSubmission(
   rec: StoredSubmissionRecord,
-  includePrivateDownloadToken: boolean
+  includePrivateDownloadToken: boolean,
+  isHostView = false
 ): SundayRecordingSubmission {
+  const masterDownloadLocked = isMasterDownloadLockedForSinger(rec);
+  const canExposeDownload = includePrivateDownloadToken && (isHostView || !masterDownloadLocked);
+
   const downloadUrl =
-    includePrivateDownloadToken && rec.externalMasterLink
+    canExposeDownload && rec.externalMasterLink
       ? rec.externalMasterLink
-      : includePrivateDownloadToken && rec.hasMasterRecording && rec.downloadToken
+      : canExposeDownload && rec.hasMasterRecording && rec.downloadToken
       ? `/api/recording-sessions/${encodeURIComponent(rec.id)}/media/master?token=${encodeURIComponent(
           rec.downloadToken
         )}`
@@ -581,6 +832,27 @@ function toPublicSubmission(
     sessionDate: rec.sessionDate,
     sundayTimeSlot: rec.sundayTimeSlot,
     format: rec.format,
+    packageTier: rec.packageTier,
+    priceBreakdown: rec.priceBreakdown,
+    paymentStatus: rec.paymentStatus || 'unpaid',
+    selectedPaymentPlan: rec.selectedPaymentPlan,
+    depositTermsAcceptedAt: rec.depositTermsAcceptedAt,
+    depositPaidCents: rec.depositPaidCents,
+    depositPaidAt: rec.depositPaidAt,
+    balanceDueCents: rec.balanceDueCents,
+    balancePaidCents: rec.balancePaidCents,
+    balancePaidAt: rec.balancePaidAt,
+    balanceDeadlineAt: rec.balanceDeadlineAt,
+    singerReleasedAt: rec.singerReleasedAt,
+    depositForfeitedAt: rec.depositForfeitedAt,
+    masterDownloadLocked,
+    paidAt: rec.paidAt,
+    stripeTransferId: isHostView ? rec.stripeTransferId : undefined,
+    hostPayoutCents: rec.hostPayoutCents,
+    hostPayoutReleasedAt: rec.hostPayoutReleasedAt,
+    payoutError: isHostView ? rec.payoutError : undefined,
+    refundId: isHostView ? rec.refundId : undefined,
+    refundedAt: rec.refundedAt,
     feeCents: rec.feeCents,
     takesUsed: rec.takesUsed || 1,
     totalBilledCents: rec.totalBilledCents ?? rec.feeCents,
@@ -612,10 +884,10 @@ function toPublicSubmission(
     masterSizeBytes: rec.masterSizeBytes,
     masterRenderedAt: rec.masterRenderedAt,
     masterExpiresAt: rec.masterExpiresAt,
-    externalMasterLink: includePrivateDownloadToken ? rec.externalMasterLink : undefined,
+    externalMasterLink: canExposeDownload ? rec.externalMasterLink : undefined,
     videoMasterApprovedByHost: rec.videoMasterApprovedByHost,
     videoMasterApprovedAt: rec.videoMasterApprovedAt,
-    downloadToken: includePrivateDownloadToken ? rec.downloadToken : undefined,
+    downloadToken: canExposeDownload ? rec.downloadToken : undefined,
     downloadUrl,
     messages: Array.isArray(rec.messages) ? rec.messages : [],
     createdAt: rec.createdAt,
@@ -793,6 +1065,14 @@ async function applyDecisionAndNotify(
 export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps): Router {
   const router = express.Router();
 
+  // Periodic background sweep (every 5 minutes) to settle expired deposit deadlines or auto-release review holds
+  const sweepTimer = setInterval(() => {
+    void settleExpiredDeadlines().catch((err) =>
+      console.warn('[SundaySessions] Deadline sweep warning:', err instanceof Error ? err.message : err)
+    );
+  }, 5 * 60 * 1000);
+  if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
+
   // Public pricing, schedule, take-tier & engineer marketplace info
   router.get('/pricing', (_req: Request, res: Response) => {
     const db = loadDb();
@@ -902,6 +1182,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
 
   // Host fetches Stripe Connect Express payout status, escrow ledger & tier breakdown
   router.get('/connect/status', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    await settleExpiredDeadlines().catch(() => {});
     const db = loadDb();
     const shouldRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
 
@@ -928,8 +1209,15 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       if (s.paymentStatus === 'paid_held') {
         heldEscrowCents += s.priceBreakdown?.hostEngineeringFeeCents ?? 0;
         heldCount += 1;
-      } else if (s.paymentStatus === 'payout_released') {
-        releasedPayoutCents += s.hostPayoutCents ?? s.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+      } else if (s.paymentStatus === 'deposit_paid_held' || s.paymentStatus === 'balance_checkout_pending') {
+        heldEscrowCents += s.priceBreakdown?.hostDepositShareCents ?? 0;
+        heldCount += 1;
+      } else if (s.paymentStatus === 'payout_released' || s.paymentStatus === 'deposit_forfeited') {
+        releasedPayoutCents +=
+          s.hostPayoutCents ??
+          (s.paymentStatus === 'deposit_forfeited'
+            ? s.priceBreakdown?.hostDepositShareCents ?? 0
+            : s.priceBreakdown?.hostEngineeringFeeCents ?? 0);
         releasedCount += 1;
       }
     }
@@ -1371,8 +1659,8 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
   });
 
-  // Singer fetches their own submissions & ready download links (strict owner/host check)
-  router.get('/mine', (req: Request, res: Response) => {
+  // Singer fetches their own submissions & ready download links (strict owner/host check + locked-until-paid gate)
+  router.get('/mine', async (req: Request, res: Response) => {
     const singerId = sanitizeText(req.query.singerId, 120);
     const email = sanitizeText(req.query.email, 254).toLowerCase();
     const isHost = deps.isRequestFromHost(req);
@@ -1382,6 +1670,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       return;
     }
 
+    await settleExpiredDeadlines().catch(() => {});
     const db = loadDb();
     const matches = db.submissions.filter((sub) => {
       if (singerId && sub.singerId === singerId) return true;
@@ -1392,7 +1681,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     res.json({
       submissions: matches.map((m) => {
         const ownsBySingerId = Boolean(singerId && m.singerId === singerId);
-        return toPublicSubmission(m, Boolean(isHost || ownsBySingerId));
+        return toPublicSubmission(m, Boolean(isHost || ownsBySingerId), isHost);
       }),
     });
   });
@@ -1510,7 +1799,8 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   });
 
   // Host views all Sunday Original Song Recording submissions + slot counts by date
-  router.get('/host', deps.requireHostMutationAuth, (req: Request, res: Response) => {
+  router.get('/host', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    await settleExpiredDeadlines().catch(() => {});
     const db = loadDb();
     const dates = Array.from(new Set(db.submissions.map((s) => s.sessionDate))).sort();
     const queryDate = sanitizeText(req.query.sessionDate, 30);
@@ -1525,7 +1815,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
 
     res.json({
       pricing: db.pricing,
-      submissions: db.submissions.map((rec) => toPublicSubmission(rec, true)),
+      submissions: db.submissions.map((rec) => toPublicSubmission(rec, true, true)),
       slotSummaries,
     });
   });
@@ -1832,15 +2122,44 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         displayFileName = originalName;
       }
 
+      // Start deadline countdown for unpaid balance OR singer acceptance/release window
+      const deadlineHours = db.pricing.engineerMarketplace.balanceDeadlineHours || 72;
+      if (
+        rec.paymentStatus === 'deposit_paid_held' ||
+        rec.paymentStatus === 'balance_checkout_pending' ||
+        rec.paymentStatus === 'paid_held'
+      ) {
+        rec.balanceDeadlineAt = rec.balanceDeadlineAt || now + deadlineHours * 3600 * 1000;
+      }
+
+      const downloadLockedForBalance = isMasterDownloadLockedForSinger(rec);
+
       let emailResult: SendShowDriveEmailResult | null = null;
       if (sendEmail) {
-        const subject = `Host Approved! Your Recording Link Is Ready — "${rec.songTitle}"`;
-        const paragraphs = [
-          `Your live Sunday Session recording of "${rec.songTitle}" (${rec.bandName}) has been synced, mixed, and approved by the host!`,
-          rec.externalMasterLink
-            ? 'Your private cloud access link has been added directly to your Singer Profile in ShowDrive.'
-            : 'Open your Singer Profile or the Sunday Studio tab in the ShowDrive Singer Portal to stream and download your private master (available for 30 days).',
-        ];
+        const subject = downloadLockedForBalance
+          ? `Master Ready! Pay Remaining Balance Within ${deadlineHours}h to Unlock — "${rec.songTitle}"`
+          : `Host Approved! Your Recording Link Is Ready — "${rec.songTitle}"`;
+
+        const balanceRemainingText = formatMoney(
+          rec.balanceDueCents ?? rec.priceBreakdown?.remainingBalanceDueCents ?? 0,
+          rec.currency
+        );
+        const deadlineText = rec.balanceDeadlineAt
+          ? new Date(rec.balanceDeadlineAt).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })
+          : `${deadlineHours} hours`;
+
+        const paragraphs = downloadLockedForBalance
+          ? [
+              `Your live Sunday Session recording of "${rec.songTitle}" (${rec.bandName}) has been mixed and approved by your engineer!`,
+              `Open the ShowDrive Singer Portal under "My Slots" to pay your remaining balance (${balanceRemainingText}) before ${deadlineText}. Payment immediately unlocks your private download link.`,
+              `Per your deposit agreement, if the remaining balance is not paid before the deadline, the deposit is forfeited and transferred to your engineer.`,
+            ]
+          : [
+              `Your live Sunday Session recording of "${rec.songTitle}" (${rec.bandName}) has been synced, mixed, and approved by the host!`,
+              rec.externalMasterLink
+                ? 'Your private cloud access link has been added directly to your Singer Profile in ShowDrive.'
+                : 'Open your Singer Profile or the Sunday Studio tab in the ShowDrive Singer Portal to stream and download your private master (available for 30 days).',
+            ];
         const details: Array<[string, string]> = [
           ['Band / Artist', rec.bandName],
           ['Original Song', rec.songTitle],
@@ -1848,7 +2167,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
           ['Takes Recorded', String(rec.takesUsed || 1)],
           ['Total Session Fee', formatMoney(rec.totalBilledCents, rec.currency)],
         ];
-        if (rec.externalMasterLink) {
+        if (downloadLockedForBalance) {
+          details.push(['Remaining Balance Due', balanceRemainingText]);
+          details.push(['Payment Deadline', deadlineText]);
+        } else if (rec.externalMasterLink) {
           details.push(['Access Link', rec.externalMasterLink]);
         }
 
@@ -1857,9 +2179,14 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
           to: rec.singerEmail,
           subject,
           text: `Hi ${rec.singerName},\n\n${paragraphs.join('\n\n')}\n\nMaster: ${displayFileName}${
-            rec.externalMasterLink ? `\nLink: ${rec.externalMasterLink}` : ''
+            !downloadLockedForBalance && rec.externalMasterLink ? `\nLink: ${rec.externalMasterLink}` : ''
           }\nTakes Used: ${rec.takesUsed} • Total Session Fee: ${formatMoney(rec.totalBilledCents, rec.currency)}`,
-          html: buildSalesEmailHtml('Your Live Recording Link Is Ready!', rec.singerName, paragraphs, details),
+          html: buildSalesEmailHtml(
+            downloadLockedForBalance ? 'Your Master Is Ready — Unlock Download' : 'Your Live Recording Link Is Ready!',
+            rec.singerName,
+            paragraphs,
+            details
+          ),
         });
 
         rec.messages.push({
@@ -1867,14 +2194,16 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
           sentAt: Date.now(),
           fromAddress: SHOWDRIVE_EMAILS.sales,
           subject,
-          body: rec.externalMasterLink
+          body: downloadLockedForBalance
+            ? `Master ready & locked pending remaining balance (${balanceRemainingText}) due by ${deadlineText}.`
+            : rec.externalMasterLink
             ? 'Host-approved external master link delivered to Singer Profile.'
             : 'Host-approved master download link delivered to Singer Profile.',
           deliveryMode: emailResult?.mode || 'logged_unconfigured',
         });
       }
 
-      // Auto-release held Engineer Payout on Master Delivery if Connect payouts are verified & enabled
+      // Auto-release held Engineer Payout ONLY if full payment is already held AND mode is immediate 'on_master_delivery'
       let payoutReleaseResult: { released: boolean; transferId?: string; amountCents?: number; message?: string } | null =
         null;
       if (
@@ -1886,38 +2215,19 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       ) {
         const feeCents = rec.priceBreakdown?.hostEngineeringFeeCents ?? 0;
         if (feeCents >= 50) {
-          try {
-            const transfer = await releaseHostEngineeringPayoutTransfer({
-              submissionId: rec.id,
-              hostStripeAccountId: db.engineerAccount.stripeAccountId,
-              amountCents: feeCents,
-              currency: rec.currency,
-              sourceChargeId: rec.stripeChargeId,
-              bandName: rec.bandName,
-              songTitle: rec.songTitle,
-            });
-            rec.stripeTransferId = transfer.transferId;
-            rec.hostPayoutCents = transfer.amountCents;
-            rec.hostPayoutReleasedAt = Date.now();
-            rec.paymentStatus = 'payout_released';
-            rec.payoutError = undefined;
-            payoutReleaseResult = {
-              released: true,
-              transferId: transfer.transferId,
-              amountCents: transfer.amountCents,
-            };
-          } catch (transferErr) {
-            const msg = transferErr instanceof Error ? transferErr.message : 'Transfer pending manual retry.';
-            rec.payoutError = msg;
-            payoutReleaseResult = { released: false, message: msg };
-          }
+          const isSplit = Boolean(rec.depositChargeId && rec.balanceChargeId);
+          payoutReleaseResult = await tryTransferHostPayout(db, rec, {
+            reason: 'full_release',
+            amountCents: feeCents,
+            singleChargeId: isSplit ? undefined : rec.stripeChargeId,
+          });
         }
       }
 
       saveDb(db);
       res.json({
         ok: true,
-        submission: toPublicSubmission(rec, true),
+        submission: toPublicSubmission(rec, true, true),
         emailDelivery: emailResult,
         payoutRelease: payoutReleaseResult,
       });
@@ -1927,13 +2237,15 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
   });
 
-  // Artist or Host creates Stripe Checkout (Separate Charges & Transfers — funds held safely until master delivery)
+  // 2-Stage Stripe Checkout: 'deposit' (Stage 1), 'balance' (Stage 2 unlock), or 'full' (100% upfront)
   router.post('/:id/checkout', async (req: Request, res: Response) => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
       const singerId = sanitizeText(body.singerId, 120);
       const isHost = deps.isRequestFromHost(req);
+      const requestedStageRaw = sanitizeText(body.paymentStage, 24);
+      const depositTermsAccepted = body.depositTermsAccepted === true;
 
       const db = loadDb();
       const rec = db.submissions.find((s) => s.id === id);
@@ -1948,7 +2260,14 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       }
 
       if (rec.paymentStatus === 'paid_held' || rec.paymentStatus === 'payout_released') {
-        res.status(400).json({ error: 'This recording session is already paid.' });
+        res.status(400).json({ error: 'This recording session is already paid in full.' });
+        return;
+      }
+
+      if (rec.paymentStatus === 'deposit_forfeited') {
+        res.status(400).json({
+          error: 'The payment deadline expired and the deposit was forfeited to the engineer.',
+        });
         return;
       }
 
@@ -1972,19 +2291,65 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         return;
       }
 
+      const mkt = db.pricing.engineerMarketplace;
+      const isPayingBalance =
+        rec.paymentStatus === 'deposit_paid_held' || rec.paymentStatus === 'balance_checkout_pending';
+
+      let paymentStage: 'full' | 'deposit' | 'balance';
+      if (isPayingBalance) {
+        paymentStage = 'balance';
+        if (rec.balanceDeadlineAt && Date.now() >= rec.balanceDeadlineAt) {
+          await settleExpiredDeadlines(rec.id);
+          res.status(410).json({
+            error: 'The balance payment deadline has expired and the deposit was forfeited to the engineer.',
+          });
+          return;
+        }
+      } else {
+        // Stage 1: enforce host's configured payment structure
+        if (mkt.paymentStructure === 'full_upfront') {
+          paymentStage = 'full';
+        } else if (mkt.paymentStructure === 'deposit_and_balance') {
+          paymentStage = 'deposit';
+        } else {
+          paymentStage = requestedStageRaw === 'deposit' ? 'deposit' : 'full';
+        }
+
+        if (!isHost && !depositTermsAccepted && !rec.depositTermsAcceptedAt) {
+          res.status(400).json({
+            error: 'Please check the Payment, Escrow & Deadline Terms box before proceeding to Stripe Checkout.',
+          });
+          return;
+        }
+        if (depositTermsAccepted && !rec.depositTermsAcceptedAt) {
+          rec.depositTermsAcceptedAt = Date.now();
+        }
+      }
+
       const packageTier: RecordingPackageTierId = isValidPackageTier(body.packageTier)
         ? body.packageTier
         : rec.packageTier || 'single_song';
-      const breakdown = computeSessionPriceBreakdown({
-        packageTier,
-        format: rec.format,
-        config: db.pricing.engineerMarketplace,
-        currency: db.pricing.currency,
-      });
+
+      // Reuse locked breakdown on balance payments so price never drifts after deposit is paid
+      const breakdown =
+        isPayingBalance && rec.priceBreakdown
+          ? rec.priceBreakdown
+          : computeSessionPriceBreakdown({
+              packageTier,
+              format: rec.format,
+              config: mkt,
+              currency: db.pricing.currency,
+            });
+
+      // If deposit covers 100% of total (e.g. remaining balance == 0), upgrade cleanly to 'full'
+      if (paymentStage === 'deposit' && breakdown.remainingBalanceSubtotalCents <= 0) {
+        paymentStage = 'full';
+      }
 
       const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
       const checkout = await createRecordingSessionStripeCheckout({
         submissionId: rec.id,
+        paymentStage,
         bandName: rec.bandName,
         songTitle: rec.songTitle,
         sessionDate: rec.sessionDate,
@@ -1992,20 +2357,41 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         engineerDisplayName: db.engineerAccount.engineerDisplayName,
         hostStripeAccountId: db.engineerAccount.stripeAccountId,
         breakdown,
+        balanceDeadlineHours: mkt.balanceDeadlineHours || 72,
         baseUrl,
       });
 
       rec.packageTier = packageTier;
       rec.priceBreakdown = breakdown;
       rec.feeCents = breakdown.artistTotalCents;
-      rec.totalBilledCents = breakdown.artistTotalCents;
-      rec.stripeCheckoutSessionId = checkout.checkoutSessionId;
-      rec.paymentStatus = 'checkout_pending';
+      rec.totalBilledCents =
+        paymentStage === 'full'
+          ? breakdown.artistTotalCents
+          : breakdown.depositDueCents + breakdown.remainingBalanceDueCents;
+
+      if (paymentStage === 'balance') {
+        rec.balanceCheckoutSessionId = checkout.checkoutSessionId;
+        rec.paymentStatus = 'balance_checkout_pending';
+      } else if (paymentStage === 'deposit') {
+        rec.selectedPaymentPlan = 'deposit';
+        rec.depositCheckoutSessionId = checkout.checkoutSessionId;
+        rec.stripeCheckoutSessionId = checkout.checkoutSessionId;
+        rec.balanceDueCents = breakdown.remainingBalanceDueCents;
+        rec.paymentStatus = 'checkout_pending';
+      } else {
+        rec.selectedPaymentPlan = 'full';
+        rec.stripeCheckoutSessionId = checkout.checkoutSessionId;
+        rec.balanceDueCents = 0;
+        rec.paymentStatus = 'checkout_pending';
+      }
+
       rec.updatedAt = Date.now();
       saveDb(db);
 
       res.json({
         ok: true,
+        paymentStage,
+        amountChargedCents: checkout.amountChargedCents,
         checkoutSessionId: checkout.checkoutSessionId,
         url: checkout.url,
         priceBreakdown: breakdown,
@@ -2018,7 +2404,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
   });
 
-  // Verify completed artist checkout on return from Stripe
+  // Verify completed artist checkout (deposit, balance, or full) on return from Stripe
   router.post('/:id/verify-payment', async (req: Request, res: Response) => {
     try {
       const id = sanitizeText(req.params.id, 64);
@@ -2037,12 +2423,9 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         res.status(403).json({ error: 'Unauthorized to verify this session payment.' });
         return;
       }
-      if (rec.paymentStatus === 'paid_held' || rec.paymentStatus === 'payout_released') {
-        res.json({ ok: true, verified: true, submission: toPublicSubmission(rec, true) });
-        return;
-      }
 
-      const targetSessionId = sessionId || rec.stripeCheckoutSessionId || '';
+      const targetSessionId =
+        sessionId || rec.balanceCheckoutSessionId || rec.depositCheckoutSessionId || rec.stripeCheckoutSessionId || '';
       if (!targetSessionId) {
         res.status(400).json({ error: 'Missing Stripe Checkout session ID.' });
         return;
@@ -2054,18 +2437,21 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         return;
       }
 
-      rec.paymentStatus = 'paid_held';
-      rec.stripeCheckoutSessionId = targetSessionId;
-      if (check.paymentIntentId) rec.stripePaymentIntentId = check.paymentIntentId;
-      if (check.chargeId) rec.stripeChargeId = check.chargeId;
-      rec.paidAt = rec.paidAt || Date.now();
-      rec.updatedAt = Date.now();
+      const applied = await applyCompletedStagePayment(db, rec, {
+        paymentStage: check.paymentStage || 'full',
+        checkoutSessionId: targetSessionId,
+        amountTotalCents: check.amountTotalCents,
+        paymentIntentId: check.paymentIntentId,
+        chargeId: check.chargeId,
+      });
       saveDb(db);
 
       res.json({
         ok: true,
         verified: true,
-        submission: toPublicSubmission(rec, true),
+        paymentStage: check.paymentStage || 'full',
+        payoutRelease: applied.payoutRelease || null,
+        submission: toPublicSubmission(rec, true, isHost),
       });
     } catch (err) {
       console.error('[SundaySessions] Payment verification error:', err);
@@ -2073,7 +2459,110 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
   });
 
-  // Host manually releases held Engineering Fee payout to their verified Stripe Express account (requires delivered master)
+  // Singer confirms delivery and immediately releases held full Engineering Fee to the host
+  router.post('/:id/singer-release', async (req: Request, res: Response) => {
+    try {
+      const id = sanitizeText(req.params.id, 64);
+      const singerId = sanitizeText(req.body?.singerId, 120);
+      const isHost = deps.isRequestFromHost(req);
+
+      const db = loadDb();
+      const rec = db.submissions.find((s) => s.id === id);
+      if (!rec) {
+        res.status(404).json({ error: 'Recording session not found.' });
+        return;
+      }
+      if (!isHost && (!singerId || rec.singerId !== singerId)) {
+        res.status(403).json({ error: 'Only the performing artist can release funds for this session.' });
+        return;
+      }
+      if (rec.paymentStatus === 'payout_released') {
+        res.json({ ok: true, alreadyReleased: true, submission: toPublicSubmission(rec, true, isHost) });
+        return;
+      }
+      if (rec.paymentStatus !== 'paid_held') {
+        res.status(400).json({
+          error:
+            rec.paymentStatus === 'deposit_paid_held'
+              ? 'Pay your remaining balance first to unlock your master and release funds.'
+              : 'No held full payment is awaiting release on this session.',
+        });
+        return;
+      }
+      if (!rec.hasMasterRecording && !rec.externalMasterLink) {
+        res.status(400).json({ error: 'Wait until your host delivers the finished master before releasing funds.' });
+        return;
+      }
+
+      const feeCents = rec.priceBreakdown?.hostEngineeringFeeCents ?? 0;
+      const isSplit = Boolean(rec.depositChargeId && rec.balanceChargeId);
+      const result = await tryTransferHostPayout(db, rec, {
+        reason: 'full_release',
+        amountCents: feeCents,
+        singleChargeId: isSplit ? undefined : rec.stripeChargeId,
+      });
+
+      if (!result.released) {
+        saveDb(db);
+        res.status(400).json({ error: result.message || 'Unable to release payout right now.' });
+        return;
+      }
+
+      rec.singerReleasedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        transferId: result.transferId,
+        amountCents: result.amountCents,
+        submission: toPublicSubmission(rec, true, isHost),
+      });
+    } catch (err) {
+      console.error('[SundaySessions] Singer release error:', err);
+      res.status(500).json({ error: 'Unable to release held funds right now.' });
+    }
+  });
+
+  // Host settles an expired deadline (claims forfeited deposit OR releases expired full-payment review window)
+  router.post('/:id/forfeit-deadline', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    try {
+      const id = sanitizeText(req.params.id, 64);
+      const db = loadDb();
+      const rec = db.submissions.find((s) => s.id === id);
+      if (!rec) {
+        res.status(404).json({ error: 'Session not found.' });
+        return;
+      }
+      if (!rec.balanceDeadlineAt || Date.now() < rec.balanceDeadlineAt) {
+        res.status(400).json({
+          error: 'The artist payment deadline has not expired yet.',
+        });
+        return;
+      }
+
+      const count = await settleExpiredDeadlines(rec.id);
+      const refreshed = loadDb().submissions.find((s) => s.id === id);
+      if (!refreshed) {
+        res.status(404).json({ error: 'Session not found.' });
+        return;
+      }
+      if (count === 0 && refreshed.payoutError) {
+        res.status(400).json({ error: refreshed.payoutError });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        settled: count > 0,
+        submission: toPublicSubmission(refreshed, true, true),
+      });
+    } catch (err) {
+      console.error('[SundaySessions] Deadline settlement error:', err);
+      res.status(500).json({ error: 'Unable to settle expired deadline right now.' });
+    }
+  });
+
+  // Host manually releases held Engineering Fee payout to their verified Stripe Express account (requires full paid_held + delivered master)
   router.post('/:id/release-payout', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
     try {
       const id = sanitizeText(req.params.id, 64);
@@ -2084,11 +2573,11 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         return;
       }
       if (rec.paymentStatus === 'payout_released') {
-        res.json({ ok: true, alreadyReleased: true, submission: toPublicSubmission(rec, true) });
+        res.json({ ok: true, alreadyReleased: true, submission: toPublicSubmission(rec, true, true) });
         return;
       }
       if (rec.paymentStatus !== 'paid_held') {
-        res.status(400).json({ error: 'Only paid escrow-held sessions can release an engineer payout.' });
+        res.status(400).json({ error: 'Only fully paid escrow-held sessions can release the full engineer payout.' });
         return;
       }
       if (!rec.hasMasterRecording && !rec.externalMasterLink) {
@@ -2097,35 +2586,26 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         });
         return;
       }
-      if (!db.engineerAccount.stripeAccountId || !db.engineerAccount.payoutsEnabled) {
-        res.status(400).json({ error: 'Complete Stripe Connect Express payout verification first.' });
-        return;
-      }
 
       const feeCents = rec.priceBreakdown?.hostEngineeringFeeCents ?? 0;
-      const transfer = await releaseHostEngineeringPayoutTransfer({
-        submissionId: rec.id,
-        hostStripeAccountId: db.engineerAccount.stripeAccountId,
+      const isSplit = Boolean(rec.depositChargeId && rec.balanceChargeId);
+      const transfer = await tryTransferHostPayout(db, rec, {
+        reason: 'full_release',
         amountCents: feeCents,
-        currency: rec.currency,
-        sourceChargeId: rec.stripeChargeId,
-        bandName: rec.bandName,
-        songTitle: rec.songTitle,
+        singleChargeId: isSplit ? undefined : rec.stripeChargeId,
       });
 
-      rec.stripeTransferId = transfer.transferId;
-      rec.hostPayoutCents = transfer.amountCents;
-      rec.hostPayoutReleasedAt = Date.now();
-      rec.paymentStatus = 'payout_released';
-      rec.payoutError = undefined;
-      rec.updatedAt = Date.now();
       saveDb(db);
+      if (!transfer.released) {
+        res.status(400).json({ error: transfer.message || 'Unable to release engineering payout.' });
+        return;
+      }
 
       res.json({
         ok: true,
         transferId: transfer.transferId,
         amountCents: transfer.amountCents,
-        submission: toPublicSubmission(rec, true),
+        submission: toPublicSubmission(rec, true, true),
       });
     } catch (err) {
       console.error('[SundaySessions] Payout release error:', err);
@@ -2135,7 +2615,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
   });
 
-  // Host cleanly refunds a held pre-payout payment directly from ShowDrive's balance (zero contractor clawback!)
+  // Host cleanly refunds a held pre-payout payment (deposit or full) directly from ShowDrive's balance (zero contractor clawback!)
   router.post('/:id/refund', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
     try {
       const id = sanitizeText(req.params.id, 64);
@@ -2145,34 +2625,41 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         res.status(404).json({ error: 'Session not found.' });
         return;
       }
-      if (rec.paymentStatus !== 'paid_held') {
+      if (rec.paymentStatus !== 'paid_held' && rec.paymentStatus !== 'deposit_paid_held') {
         res.status(400).json({
           error:
-            rec.paymentStatus === 'payout_released'
+            rec.paymentStatus === 'payout_released' || rec.paymentStatus === 'deposit_forfeited'
               ? 'Engineer payout has already been released; handle post-payout refunds directly in your Stripe Dashboard.'
               : 'This session does not have a held payment to refund.',
         });
         return;
       }
-      if (!rec.stripePaymentIntentId) {
+
+      const intentsToRefund = Array.from(
+        new Set([rec.depositPaymentIntentId, rec.balancePaymentIntentId, rec.stripePaymentIntentId].filter(Boolean))
+      ) as string[];
+
+      if (intentsToRefund.length === 0) {
         res.status(400).json({ error: 'Missing Stripe PaymentIntent ID for this session.' });
         return;
       }
 
-      const refund = await refundHeldRecordingSessionPayment({
-        paymentIntentId: rec.stripePaymentIntentId,
-      });
+      let lastRefundId = '';
+      for (const pi of intentsToRefund) {
+        const refund = await refundHeldRecordingSessionPayment({ paymentIntentId: pi });
+        lastRefundId = refund.refundId;
+      }
 
       rec.paymentStatus = 'refunded';
-      rec.refundId = refund.refundId;
+      rec.refundId = lastRefundId;
       rec.refundedAt = Date.now();
       rec.updatedAt = Date.now();
       saveDb(db);
 
       res.json({
         ok: true,
-        refundId: refund.refundId,
-        submission: toPublicSubmission(rec, true),
+        refundId: lastRefundId,
+        submission: toPublicSubmission(rec, true, true),
       });
     } catch (err) {
       console.error('[SundaySessions] Refund error:', err);
@@ -2202,6 +2689,15 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     let mimeType = 'application/octet-stream';
 
     if (kind === 'master') {
+      if (!isHost && isMasterDownloadLockedForSinger(rec)) {
+        res.status(402).json({
+          error:
+            rec.paymentStatus === 'deposit_forfeited'
+              ? 'Payment deadline expired and the deposit was forfeited. Contact the venue engineer.'
+              : 'Complete your remaining balance payment in ShowDrive before the deadline to unlock this master download.',
+        });
+        return;
+      }
       const tokenMatches = Boolean(
         rec.downloadToken &&
           token &&

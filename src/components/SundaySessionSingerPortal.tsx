@@ -20,7 +20,9 @@ import {
   CalendarClock,
   CreditCard,
   Lock,
+  Unlock,
   UserCheck,
+  AlertTriangle,
 } from 'lucide-react';
 import type {
   EngineerMarketplaceConfig,
@@ -123,7 +125,10 @@ const DEFAULT_ENGINEER_MARKETPLACE: EngineerMarketplaceConfig = {
   videoAddonProductionCents: 500,
   hostVideoEngineeringFeeCents: 1000,
   includeStripeFeePassThrough: true,
-  payoutReleaseMode: 'on_master_delivery',
+  payoutReleaseMode: 'singer_release_or_deadline',
+  paymentStructure: 'singer_choice',
+  depositPercent: 50,
+  balanceDeadlineHours: 72,
 };
 
 function computeSingerBreakdown(
@@ -147,6 +152,25 @@ function computeSingerBreakdown(
     ? Math.max(0, Math.ceil((subtotalCents + 30) / (1 - 0.029)) - subtotalCents)
     : 0;
 
+  const depositPct = Math.max(20, Math.min(90, Math.round(config.depositPercent || 50)));
+  const rawDepositSubtotal = Math.round((subtotalCents * depositPct) / 100);
+  const depositSubtotalCents = Math.min(
+    subtotalCents,
+    Math.max(showDriveBaseCents, rawDepositSubtotal)
+  );
+  const hostDepositShareCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const remainingBalanceSubtotalCents = Math.max(0, subtotalCents - depositSubtotalCents);
+  const depositStripeFeeCents = config.includeStripeFeePassThrough
+    ? Math.max(0, Math.ceil((depositSubtotalCents + 30) / (1 - 0.029)) - depositSubtotalCents)
+    : 0;
+  const balanceStripeFeeCents =
+    remainingBalanceSubtotalCents > 0 && config.includeStripeFeePassThrough
+      ? Math.max(
+          0,
+          Math.ceil((remainingBalanceSubtotalCents + 30) / (1 - 0.029)) - remainingBalanceSubtotalCents
+        )
+      : 0;
+
   return {
     packageTier,
     format,
@@ -156,7 +180,38 @@ function computeSingerBreakdown(
     hostEngineeringFeeCents,
     stripeProcessingCents,
     artistTotalCents: subtotalCents + stripeProcessingCents,
+    depositPercentApplied: subtotalCents > 0 ? Math.round((depositSubtotalCents / subtotalCents) * 100) : 100,
+    depositSubtotalCents,
+    hostDepositShareCents,
+    depositStripeFeeCents,
+    depositDueCents: depositSubtotalCents + depositStripeFeeCents,
+    remainingBalanceSubtotalCents,
+    balanceStripeFeeCents,
+    remainingBalanceDueCents: remainingBalanceSubtotalCents + balanceStripeFeeCents,
     currency: currency || 'CAD',
+  };
+}
+
+function formatDeadlineCountdown(deadlineAt?: number): { label: string; expired: boolean } | null {
+  if (!deadlineAt) return null;
+  const diff = deadlineAt - Date.now();
+  if (diff <= 0) {
+    return {
+      label: `Expired ${new Date(deadlineAt).toLocaleString()}`,
+      expired: true,
+    };
+  }
+  const totalMins = Math.ceil(diff / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0 || days > 0) parts.push(`${hours}h`);
+  if (days === 0) parts.push(`${mins}m`);
+  return {
+    label: `${parts.join(' ')} remaining (until ${new Date(deadlineAt).toLocaleString()})`,
+    expired: false,
   };
 }
 
@@ -202,6 +257,9 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
   // Submission Form State
   const [packageTier, setPackageTier] = useState<RecordingPackageTierId>('single_song');
   const [checkoutBusyId, setCheckoutBusyId] = useState<string | null>(null);
+  const [releasingId, setReleasingId] = useState<string | null>(null);
+  const [termsAcceptedBySub, setTermsAcceptedBySub] = useState<Record<string, boolean>>({});
+  const [selectedPlanBySub, setSelectedPlanBySub] = useState<Record<string, 'deposit' | 'full'>>({});
   const [paymentBanner, setPaymentBanner] = useState<{
     type: 'success' | 'info' | 'error';
     text: string;
@@ -307,6 +365,7 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
         const res = await safeFetchJson<{
           ok: boolean;
           verified: boolean;
+          paymentStage?: 'full' | 'deposit' | 'balance';
           submission?: SundayRecordingSubmission;
         }>(`/api/recording-sessions/${encodeURIComponent(returnedSubmissionId)}/verify-payment`, {
           method: 'POST',
@@ -317,9 +376,15 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
           }),
         });
         if (res.ok && res.data?.verified) {
+          const stage = res.data.paymentStage;
           setPaymentBanner({
             type: 'success',
-            text: 'Payment confirmed! Your funds are safely held in ShowDrive escrow until your finished recording link is delivered.',
+            text:
+              stage === 'deposit'
+                ? 'Deposit confirmed! ShowDrive studio base is settled and your engineer deposit is held safely in escrow. Pay your remaining balance within the deadline after delivery to unlock your master.'
+                : stage === 'balance'
+                ? 'Final balance confirmed! Your private master download is now unlocked and your engineer has been paid.'
+                : 'Full payment confirmed! Your engineer fee is held safely in ShowDrive escrow until you approve delivery (or the release deadline ends).',
           });
           await loadData();
         } else {
@@ -333,7 +398,18 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
     }
   }, [singerId, loadData]);
 
-  const handleStartStripeCheckout = async (sub: SundayRecordingSubmission) => {
+  const handleStartStripeCheckout = async (
+    sub: SundayRecordingSubmission,
+    paymentStage: 'full' | 'deposit' | 'balance'
+  ) => {
+    if (paymentStage !== 'balance' && !sub.depositTermsAcceptedAt && !termsAcceptedBySub[sub.id]) {
+      setPaymentBanner({
+        type: 'error',
+        text: 'Please check the Payment, Escrow & Deadline Terms box before proceeding to Stripe Checkout.',
+      });
+      return;
+    }
+
     setCheckoutBusyId(sub.id);
     setPaymentBanner(null);
     const res = await safeFetchJson<{
@@ -346,6 +422,8 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       body: JSON.stringify({
         singerId,
         packageTier: sub.packageTier || 'single_song',
+        paymentStage,
+        depositTermsAccepted: paymentStage === 'balance' ? true : Boolean(termsAcceptedBySub[sub.id] || sub.depositTermsAcceptedAt),
       }),
     });
     setCheckoutBusyId(null);
@@ -357,6 +435,33 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       return;
     }
     window.location.href = res.data.url;
+  };
+
+  const handleSingerReleasePayout = async (sub: SundayRecordingSubmission) => {
+    setReleasingId(sub.id);
+    setPaymentBanner(null);
+    const res = await safeFetchJson<{
+      ok: boolean;
+      transferId?: string;
+      submission?: SundayRecordingSubmission;
+    }>(`/api/recording-sessions/${encodeURIComponent(sub.id)}/singer-release`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ singerId }),
+    });
+    setReleasingId(null);
+    if (!res.ok) {
+      setPaymentBanner({
+        type: 'error',
+        text: res.error || 'Unable to release held funds right now.',
+      });
+      return;
+    }
+    setPaymentBanner({
+      type: 'success',
+      text: `Delivery approved! Your engineer's fee for "${sub.songTitle}" has been released to their bank.`,
+    });
+    await loadData();
   };
 
   const stopCameraStream = useCallback(() => {
@@ -646,7 +751,12 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
     }
   };
 
-  const deliveredSessions = submissions.filter((s) => s.hasMasterRecording && s.downloadUrl);
+  const deliveredSessions = submissions.filter(
+    (s) => s.hasMasterRecording && s.downloadUrl && !s.masterDownloadLocked
+  );
+  const lockedMasterSessions = submissions.filter(
+    (s) => s.hasMasterRecording && Boolean(s.masterDownloadLocked)
+  );
   const activeMarketplace = pricing.engineerMarketplace || DEFAULT_ENGINEER_MARKETPLACE;
   const activeBreakdown = computeSingerBreakdown(
     packageTier,
@@ -958,8 +1068,30 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
               </div>
             </div>
 
+            {activeMarketplace.paymentStructure !== 'full_upfront' &&
+              activeBreakdown.remainingBalanceSubtotalCents > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-950/30 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="text-amber-100">
+                    <span className="font-bold text-amber-300">
+                      {activeMarketplace.paymentStructure === 'deposit_and_balance'
+                        ? '2-Stage Deposit Plan:'
+                        : 'Deposit Option Available:'}
+                    </span>{' '}
+                    Pay{' '}
+                    <strong className="font-mono text-white">
+                      {formatMoney(activeBreakdown.depositDueCents, pricing.currency)}
+                    </strong>{' '}
+                    deposit to book (settles ShowDrive base now + holds engineer deposit in escrow), then{' '}
+                    <strong className="font-mono text-white">
+                      {formatMoney(activeBreakdown.remainingBalanceDueCents, pricing.currency)}
+                    </strong>{' '}
+                    within {activeMarketplace.balanceDeadlineHours || 72}h of delivery to unlock your master.
+                  </div>
+                </div>
+              )}
+
             <p className="text-[10px] text-slate-400 leading-relaxed">
-              Submit your song first for copyright verification. When you check out with Stripe, ShowDrive holds your payment safely in escrow until your engineer delivers your approved recording link.
+              Submit your song first for copyright verification. At Stripe Checkout, ShowDrive&apos;s studio base is settled immediately while your engineer&apos;s fee stays safely in escrow until delivery release—or, if you pick the deposit option, pay the remaining balance within {activeMarketplace.balanceDeadlineHours || 72} hours of master delivery to unlock your download (unpaid balances after the deadline forfeit the deposit to your engineer).
             </p>
           </div>
 
@@ -1199,10 +1331,32 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
           ) : (
             submissions.map((sub) => {
               const payState = sub.paymentStatus || 'unpaid';
-              const canCheckout =
+              const canInitialCheckout =
                 sub.status !== 'denied' &&
                 (payState === 'unpaid' || payState === 'checkout_pending');
+              const isDepositHeld =
+                payState === 'deposit_paid_held' || payState === 'balance_checkout_pending';
+              const isForfeited = payState === 'deposit_forfeited';
               const hostPayoutsReady = Boolean(pricing.engineerAccount?.payoutsEnabled);
+              const subBreakdown =
+                sub.priceBreakdown ||
+                computeSingerBreakdown(
+                  sub.packageTier || 'single_song',
+                  sub.format,
+                  activeMarketplace,
+                  sub.currency || pricing.currency
+                );
+              const deadlineInfo = formatDeadlineCountdown(sub.balanceDeadlineAt);
+              const chosenPlan: 'deposit' | 'full' =
+                activeMarketplace.paymentStructure === 'full_upfront'
+                  ? 'full'
+                  : activeMarketplace.paymentStructure === 'deposit_and_balance'
+                  ? 'deposit'
+                  : selectedPlanBySub[sub.id] || 'deposit';
+              const termsChecked = Boolean(termsAcceptedBySub[sub.id] || sub.depositTermsAcceptedAt);
+              const deadlineHours = activeMarketplace.balanceDeadlineHours || 72;
+              const masterReady = Boolean(sub.hasMasterRecording || sub.externalMasterLink);
+
               return (
               <div
                 key={sub.id}
@@ -1232,7 +1386,9 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                           : sub.status === 'changes_requested'
                           ? 'Changes Needed'
                           : sub.status === 'delivered'
-                          ? 'Master Ready'
+                          ? sub.masterDownloadLocked
+                            ? 'Master Ready (Locked)'
+                            : 'Master Ready'
                           : 'Approved'}
                       </span>
                       <span
@@ -1241,15 +1397,23 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                             ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
                             : payState === 'payout_released'
                             ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
+                            : isDepositHeld
+                            ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                            : isForfeited
+                            ? 'bg-red-600/20 text-red-300 border border-red-500/50'
                             : payState === 'refunded'
                             ? 'bg-slate-700/60 text-slate-300 border border-slate-600'
                             : 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
                         }`}
                       >
                         {payState === 'paid_held'
-                          ? 'Paid · Held in Escrow'
+                          ? 'Paid in Full · Held in Escrow'
                           : payState === 'payout_released'
                           ? 'Paid · Completed'
+                          : isDepositHeld
+                          ? 'Deposit Paid · Balance Due'
+                          : isForfeited
+                          ? 'Deposit Forfeited'
                           : payState === 'refunded'
                           ? 'Refunded'
                           : 'Payment Due'}
@@ -1271,36 +1435,95 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                   </div>
                 </div>
 
-                {/* STRIPE ESCROW CHECKOUT ACTION */}
-                {canCheckout && (
-                  <div className="p-3 rounded-2xl bg-slate-950/90 border border-cyan-500/30 space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="text-[11px] text-slate-300">
-                        <span className="font-bold text-white">Escrow-Protected Stripe Checkout:</span>{' '}
-                        {sub.priceBreakdown ? (
-                          <span>
-                            ShowDrive {formatMoney(sub.priceBreakdown.showDriveBaseCents, sub.currency)} + Engineer{' '}
-                            {formatMoney(sub.priceBreakdown.hostEngineeringFeeCents, sub.currency)}
-                            {sub.priceBreakdown.stripeProcessingCents > 0
-                              ? ` + Processing ${formatMoney(sub.priceBreakdown.stripeProcessingCents, sub.currency)}`
-                              : ''}
-                          </span>
-                        ) : (
-                          <span>Pay securely to lock your Sunday studio session.</span>
-                        )}
-                      </div>
+                {/* STAGE 1: INITIAL STRIPE CHECKOUT (DEPOSIT OR FULL) */}
+                {canInitialCheckout && (
+                  <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-cyan-500/30 space-y-2.5">
+                    <div className="text-[11px] text-slate-300">
+                      <span className="font-bold text-white">Escrow-Protected Stripe Checkout:</span>{' '}
+                      ShowDrive Studio Base {formatMoney(subBreakdown.showDriveBaseCents, sub.currency)} + Engineer Fee{' '}
+                      {formatMoney(subBreakdown.hostEngineeringFeeCents, sub.currency)}
+                      {subBreakdown.stripeProcessingCents > 0
+                        ? ` + Processing ${formatMoney(subBreakdown.stripeProcessingCents, sub.currency)}`
+                        : ''}
+                    </div>
+
+                    {activeMarketplace.paymentStructure === 'singer_choice' &&
+                      subBreakdown.remainingBalanceSubtotalCents > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedPlanBySub((prev) => ({ ...prev, [sub.id]: 'deposit' }))
+                            }
+                            className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                              chosenPlan === 'deposit'
+                                ? 'bg-amber-950/50 border-amber-400 text-white'
+                                : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="text-[11px] font-black text-amber-300">
+                              Pay Deposit Now ({subBreakdown.depositPercentApplied}%)
+                            </div>
+                            <div className="text-xs font-mono font-black text-white mt-0.5">
+                              {formatMoney(subBreakdown.depositDueCents, sub.currency)} today
+                            </div>
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              Remaining {formatMoney(subBreakdown.remainingBalanceDueCents, sub.currency)} due within {deadlineHours}h of master delivery
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedPlanBySub((prev) => ({ ...prev, [sub.id]: 'full' }))
+                            }
+                            className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                              chosenPlan === 'full'
+                                ? 'bg-emerald-950/50 border-emerald-400 text-white'
+                                : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="text-[11px] font-black text-emerald-300">
+                              Pay 100% Upfront (Escrow)
+                            </div>
+                            <div className="text-xs font-mono font-black text-white mt-0.5">
+                              {formatMoney(subBreakdown.artistTotalCents, sub.currency)} total
+                            </div>
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              Instant download on delivery · You release engineer payout
+                            </div>
+                          </button>
+                        </div>
+                      )}
+
+                    <label className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={termsChecked}
+                        onChange={(e) =>
+                          setTermsAcceptedBySub((prev) => ({ ...prev, [sub.id]: e.target.checked }))
+                        }
+                        className="mt-0.5 w-4 h-4 accent-emerald-400 rounded cursor-pointer shrink-0"
+                      />
+                      <span className="text-[10px] text-slate-300 leading-relaxed">
+                        <strong className="text-white">Payment, Escrow &amp; Deadline Terms:</strong> I understand ShowDrive&apos;s studio base is paid immediately upon checkout while the engineer&apos;s fee is held in escrow. If I choose a deposit, my finished download stays locked until I pay the remaining balance within <strong>{deadlineHours} hours</strong> of master delivery—if unpaid after the deadline, my deposit is forfeited to the engineer. If I pay in full, I may approve and release funds immediately upon delivery, or funds auto-release after {deadlineHours} hours.
+                      </span>
+                    </label>
+
+                    <div className="flex items-center justify-end gap-2 flex-wrap">
                       {hostPayoutsReady ? (
                         <button
                           type="button"
-                          disabled={checkoutBusyId === sub.id}
-                          onClick={() => void handleStartStripeCheckout(sub)}
-                          className="px-3.5 py-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-slate-950 font-black text-xs shadow cursor-pointer hover:brightness-110 disabled:opacity-50 flex items-center gap-1.5"
+                          disabled={checkoutBusyId === sub.id || !termsChecked}
+                          onClick={() => void handleStartStripeCheckout(sub, chosenPlan)}
+                          className="px-4 py-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-slate-950 font-black text-xs shadow cursor-pointer hover:brightness-110 disabled:opacity-45 flex items-center gap-1.5"
                         >
                           <CreditCard className="w-3.5 h-3.5" />
                           <span>
                             {checkoutBusyId === sub.id
                               ? 'Opening Stripe Checkout...'
-                              : `Pay ${formatMoney(sub.totalBilledCents ?? sub.feeCents, sub.currency)} with Stripe`}
+                              : chosenPlan === 'deposit' && subBreakdown.remainingBalanceSubtotalCents > 0
+                              ? `Pay Deposit (${formatMoney(subBreakdown.depositDueCents, sub.currency)}) with Stripe`
+                              : `Pay Full (${formatMoney(subBreakdown.artistTotalCents, sub.currency)}) with Stripe`}
                           </span>
                         </button>
                       ) : (
@@ -1309,6 +1532,111 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                         </span>
                       )}
                     </div>
+                  </div>
+                )}
+
+                {/* STAGE 2: DEPOSIT PAID — REMAINING BALANCE & LOCKED MASTER */}
+                {isDepositHeld && (
+                  <div className="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-400/45 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-black text-amber-200 flex items-center gap-1.5">
+                          <Lock className="w-3.5 h-3.5 text-amber-400" />
+                          <span>
+                            {masterReady
+                              ? 'Your Master Is Ready — Pay Final Balance to Unlock Download'
+                              : 'Deposit Confirmed · ShowDrive Base Paid · Remaining Balance Pending'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-300 font-mono">
+                          Deposit Paid: {formatMoney(sub.depositPaidCents || subBreakdown.depositDueCents, sub.currency)} · Remaining Balance:{' '}
+                          <strong className="text-amber-300">
+                            {formatMoney(sub.balanceDueCents || subBreakdown.remainingBalanceDueCents, sub.currency)}
+                          </strong>
+                        </div>
+                        {deadlineInfo && (
+                          <div
+                            className={`text-[11px] font-semibold flex items-center gap-1 pt-0.5 ${
+                              deadlineInfo.expired ? 'text-red-300' : 'text-cyan-300'
+                            }`}
+                          >
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {deadlineInfo.expired
+                                ? `Payment window expired (${deadlineInfo.label})`
+                                : `Pay before deadline or deposit forfeits: ${deadlineInfo.label}`}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {!deadlineInfo?.expired && (
+                        <button
+                          type="button"
+                          disabled={checkoutBusyId === sub.id}
+                          onClick={() => void handleStartStripeCheckout(sub, 'balance')}
+                          className="px-4 py-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 font-black text-xs shadow cursor-pointer hover:brightness-110 disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>
+                            {checkoutBusyId === sub.id
+                              ? 'Opening Stripe...'
+                              : `Pay Final Balance (${formatMoney(
+                                  sub.balanceDueCents || subBreakdown.remainingBalanceDueCents,
+                                  sub.currency
+                                )}) & Unlock`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* DEPOSIT FORFEITED NOTICE */}
+                {isForfeited && (
+                  <div className="p-3 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-black">Deposit Forfeited — Payment Deadline Expired</div>
+                      <div className="text-[11px] text-red-200/85 mt-0.5">
+                        The remaining balance was not completed before the deadline. The held deposit share was released to your engineer and the master download remains locked.
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* PAID IN FULL + MASTER DELIVERED: SINGER APPROVE & RELEASE BUTTON */}
+                {payState === 'paid_held' && masterReady && (
+                  <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-black text-emerald-200 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Master Delivered — Ready to Release Engineer Payment</span>
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        Preview or download your track below, then release your engineer&apos;s{' '}
+                        <strong className="text-emerald-300 font-mono">
+                          {formatMoney(subBreakdown.hostEngineeringFeeCents, sub.currency)}
+                        </strong>{' '}
+                        fee immediately.
+                        {deadlineInfo && !deadlineInfo.expired && (
+                          <span className="text-cyan-300 block">
+                            Auto-releases automatically if uncontested: {deadlineInfo.label}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={releasingId === sub.id}
+                      onClick={() => void handleSingerReleasePayout(sub)}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>
+                        {releasingId === sub.id ? 'Releasing Funds...' : 'Approve Delivery & Release Payment'}
+                      </span>
+                    </button>
                   </div>
                 )}
 
@@ -1529,14 +1857,20 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                   </div>
                 )}
 
-                {sub.hasMasterRecording && sub.downloadUrl && (
+                {sub.hasMasterRecording && !sub.masterDownloadLocked && sub.downloadUrl && (
                   <a
-                    href={`${sub.downloadUrl}&download=1`}
-                    download={sub.masterOriginalName || 'ShowDrive-Master'}
+                    href={sub.externalMasterLink ? sub.externalMasterLink : `${sub.downloadUrl}&download=1`}
+                    target={sub.externalMasterLink ? '_blank' : undefined}
+                    rel={sub.externalMasterLink ? 'noopener noreferrer' : undefined}
+                    download={sub.externalMasterLink ? undefined : sub.masterOriginalName || 'ShowDrive-Master'}
                     className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-2 transition"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Download Master Recording ({sub.masterOriginalName || 'Master'})</span>
+                    <span>
+                      {sub.externalMasterLink
+                        ? 'Open Private Studio Access Link'
+                        : `Download Master Recording (${sub.masterOriginalName || 'Master'})`}
+                    </span>
                   </a>
                 )}
               </div>
@@ -1549,7 +1883,43 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       {/* TAB 3: MY DOWNLOADS (SINGER PROFILE ARCHIVE) */}
       {subTab === 'downloads' && (
         <div className="space-y-3">
-          {deliveredSessions.length === 0 ? (
+          {lockedMasterSessions.length > 0 && (
+            <div className="space-y-2">
+              {lockedMasterSessions.map((locked) => (
+                <div
+                  key={locked.id}
+                  className="p-4 rounded-3xl bg-amber-950/35 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-black text-white flex items-center gap-1.5">
+                      <Lock className="w-4 h-4 text-amber-400" />
+                      <span>{locked.songTitle} — Master Ready (Locked)</span>
+                    </div>
+                    <div className="text-xs text-amber-200/90">
+                      {locked.paymentStatus === 'deposit_forfeited'
+                        ? 'Payment deadline expired and deposit was forfeited.'
+                        : `Pay your remaining balance (${formatMoney(
+                            locked.balanceDueCents || 0,
+                            locked.currency
+                          )}) in My Slots to unlock instant download.`}
+                    </div>
+                  </div>
+                  {locked.paymentStatus !== 'deposit_forfeited' && (
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('sessions')}
+                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Go to My Slots to Unlock</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {deliveredSessions.length === 0 && lockedMasterSessions.length === 0 ? (
             <div className="p-6 rounded-3xl bg-neutral-900 border border-neutral-800 text-center space-y-2">
               <Clock className="w-8 h-8 text-slate-600 mx-auto" />
               <p className="text-xs text-slate-400">

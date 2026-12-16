@@ -208,7 +208,10 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
       videoAddonProductionCents: 500,
       hostVideoEngineeringFeeCents: 1000,
       includeStripeFeePassThrough: true,
-      payoutReleaseMode: 'on_master_delivery',
+      payoutReleaseMode: 'singer_release_or_deadline',
+      paymentStructure: 'singer_choice',
+      depositPercent: 50,
+      balanceDeadlineHours: 72,
     },
   });
   const [loading, setLoading] = useState(false);
