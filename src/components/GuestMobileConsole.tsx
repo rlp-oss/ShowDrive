@@ -11,7 +11,8 @@ import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { MusicBingoGuest } from './MusicBingoGuest';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { SingerYouTubeSongbook } from './SingerYouTubeSongbook';
-import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video, Youtube } from 'lucide-react';
+import { SundaySessionSingerPortal } from './SundaySessionSingerPortal';
+import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video, Youtube, Disc3 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 
@@ -88,7 +89,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   onOpenPromotionsModal,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'music_bingo' | 'trivia' | 'contest' | 'songs' | 'my_songs' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
+    'music_bingo' | 'trivia' | 'contest' | 'songs' | 'my_songs' | 'sunday_studio' | 'wheel' | 'wishlist' | 'stage_cam' | 'cheers' | 'leaderboard'
   >('songs');
 
   // Automatic Game Screen Opening: When the host activates a game mode or question,
@@ -875,6 +876,17 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
               {savedSongs.length}
             </span>
           )}
+        </button>
+        <button
+          onClick={() => setActiveTab('sunday_studio')}
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+            activeTab === 'sunday_studio'
+              ? 'bg-gradient-to-r from-cyan-600 to-amber-500 text-slate-950 font-black shadow-md'
+              : 'text-cyan-300/90 hover:text-white'
+          }`}
+        >
+          <Disc3 className="w-3.5 h-3.5" />
+          <span className="text-xs">Sunday Studio</span>
         </button>
         <button
           onClick={() => setActiveTab('wheel')}
@@ -1752,6 +1764,15 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* SUNDAY ORIGINAL SONG RECORDING SESSIONS PORTAL */}
+      {activeTab === 'sunday_studio' && (
+        <SundaySessionSingerPortal
+          singerId={activeSingerId}
+          singerName={activeSingerName}
+          singerEmail={currentUser?.email}
+        />
       )}
 
       {/* LIVE HOST & STAGE WEBCAM SCREEN */}

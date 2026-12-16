@@ -78,6 +78,9 @@ const GameModeStudio = lazy(() =>
 const MediaDatabaseManager = lazy(() =>
   import('./components/MediaDatabaseManager').then((m) => ({ default: m.MediaDatabaseManager }))
 );
+const SundayRecordingDawStudio = lazy(() =>
+  import('./components/SundayRecordingDawStudio').then((m) => ({ default: m.SundayRecordingDawStudio }))
+);
 const HostWebcamMonitor = lazy(() =>
   import('./components/HostWebcamMonitor').then((m) => ({ default: m.HostWebcamMonitor }))
 );
@@ -2603,6 +2606,13 @@ export default function App() {
                               onRequestLibraryTrackLoad={setPendingLibraryLoad}
                             />
                           </Suspense>
+                        }
+                        sundayStudioSlot={
+                          <WorkspaceErrorBoundary moduleName="Sunday Original Sessions & Mini-DAW">
+                            <Suspense fallback={<WorkspaceLoader label="Sunday Recording Studio" />}>
+                              <SundayRecordingDawStudio />
+                            </Suspense>
+                          </WorkspaceErrorBoundary>
                         }
                         gameShowsSlot={
                           includeGameShows ? (

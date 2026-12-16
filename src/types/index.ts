@@ -1726,3 +1726,135 @@ export interface StreamDeckKeyDefinition {
     | 'PAGE_SWITCH';
   payload?: any;
 }
+
+// --- SUNDAY ORIGINAL SONG RECORDING SESSION & INTERNAL MINI-DAW TYPES ---
+export type RecordingSessionFormat = 'audio_only' | 'audio_video';
+
+export type RecordingSubmissionStatus =
+  | 'pending_review'
+  | 'approved'
+  | 'denied'
+  | 'changes_requested'
+  | 'recorded'
+  | 'delivered';
+
+export type CopyrightScanVerdict = 'clear' | 'infringement_detected' | 'needs_manual_review';
+
+export interface CopyrightScanSource {
+  title?: string;
+  url: string;
+}
+
+export interface CopyrightScanReport {
+  verdict: CopyrightScanVerdict;
+  confidence: number; // 0-100
+  summary: string;
+  matchedTrackTitle?: string;
+  matchedRightsHolder?: string;
+  flags: string[];
+  sources: CopyrightScanSource[];
+  scannedAt: number;
+  model: string;
+  autoDecisionApplied?: 'approved' | 'denied' | 'none';
+}
+
+export interface RecordingEventSchedule {
+  eventStartTime: string; // HH:mm (24h, e.g. "19:00")
+  eventDurationMinutes: number; // e.g. 180 (3 hours)
+  slotDurationMinutes: number; // e.g. 10 mins on stage
+  breakBetweenSetsMinutes: number; // e.g. 8 mins changeover/DJ break between sets
+  maxSlots: number; // adjustable slot cap (auto-suggested from math, editable by host)
+  recommendedMaxSlots: number;
+}
+
+export interface RecordingSessionPricing {
+  oneShotFeeCents: number; // Default 2000 ($20.00)
+  retakeFeeCents: number; // Default 1000 (+$10.00 for Take 2)
+  extraTakeFeeCents: number; // Default 3000 ($30.00 per take for Take 3+)
+  videoAddonFeeCents: number; // Default 1500 (+$15.00 optional phone video sync)
+  // Legacy aliases kept for backwards compatibility
+  audioOnlyFeeCents: number;
+  audioVideoFeeCents: number;
+  currency: string;
+  venueInstructions: string;
+  autoScanOnSubmit: boolean;
+  autoApproveOnClear: boolean;
+  autoDenyOnInfringement: boolean;
+  schedule: RecordingEventSchedule;
+}
+
+export interface EventSlotSummary {
+  sessionDate: string;
+  maxSlots: number;
+  recommendedMaxSlots: number;
+  bookedCount: number;
+  remainingSlots: number;
+  slots: Array<{
+    slotIndex: number;
+    timeLabel: string;
+    bookedBySubmissionId?: string;
+    bookedByBand?: string;
+    bookedBySong?: string;
+  }>;
+}
+
+export interface SundayRecordingMessageLog {
+  id: string;
+  sentAt: number;
+  fromAddress: string;
+  subject: string;
+  body: string;
+  deliveryMode: 'smtp' | 'logged_unconfigured' | 'failed';
+}
+
+export interface SundayRecordingSubmission {
+  id: string;
+  singerId: string;
+  singerName: string;
+  singerEmail: string;
+  bandName: string;
+  songTitle: string;
+  sessionDate: string; // YYYY-MM-DD (Sunday date)
+  sundayTimeSlot?: string; // e.g., "7:30 PM"
+  format: RecordingSessionFormat;
+  feeCents: number; // Base starting fee (One-Shot + optional Video add-on)
+  takesUsed: number; // 1 = One-Shot ($20), 2 = +$10 retake ($30), 3+ = +$30 each additional take
+  totalBilledCents: number; // Live computed total across takes + optional video add-on
+  currency: string;
+  lyrics: string;
+  proofOfOwnershipText: string;
+  ownershipRegistrationId?: string;
+  singerOptInConfirmed: boolean;
+  singerOptInTimestamp: number;
+  ownershipAttestationConfirmed: boolean;
+  status: RecordingSubmissionStatus;
+  checkInCode?: string;
+  hostNote?: string;
+  copyrightScan?: CopyrightScanReport;
+  hasWavFile: boolean;
+  wavOriginalName?: string;
+  wavSizeBytes?: number;
+  hasProofFile: boolean;
+  proofOriginalName?: string;
+  hasPhoneVideo: boolean;
+  phoneVideoOriginalName?: string;
+  phoneVideoUploadedAt?: number;
+  phoneVideoStartedAtMs?: number;
+  dawTakeStartedAtMs?: number;
+  autoSyncOffsetMs?: number;
+  hasMasterRecording: boolean;
+  masterOriginalName?: string;
+  masterMimeType?: string;
+  masterSizeBytes?: number;
+  masterRenderedAt?: number;
+  masterExpiresAt?: number;
+  externalMasterLink?: string;
+  videoMasterApprovedByHost?: boolean;
+  videoMasterApprovedAt?: number;
+  downloadToken?: string;
+  downloadUrl?: string;
+  messages: SundayRecordingMessageLog[];
+  createdAt: number;
+  updatedAt: number;
+}
+

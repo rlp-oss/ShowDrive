@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { SingerProfile } from '../types';
-import { X, Trophy, Users, Eye, Mic2, Star, Plus, Trash2, Search, Check, Sliders } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { SingerProfile, SundayRecordingSubmission } from '../types';
+import { X, Trophy, Users, Eye, Mic2, Star, Plus, Trash2, Search, Check, Sliders, Disc3, Download } from 'lucide-react';
+import { safeFetchJson } from '../utils/apiHelper';
 
 interface SingerProfileModalProps {
   isOpen: boolean;
@@ -33,6 +34,30 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
   const [newGenre, setNewGenre] = useState('Karaoke Classic');
   const [newLocation, setNewLocation] = useState('Main Stage');
   const [searchQuery, setSearchQuery] = useState('');
+  const [savedRecordings, setSavedRecordings] = useState<SundayRecordingSubmission[]>([]);
+
+  const canViewPrivateRecordings = Boolean(isHost || (currentUserId && profile && profile.id === currentUserId));
+
+  useEffect(() => {
+    if (!isOpen || !profile || !canViewPrivateRecordings) {
+      setSavedRecordings([]);
+      return;
+    }
+    let active = true;
+    void safeFetchJson<{ submissions: SundayRecordingSubmission[] }>(
+      `/api/recording-sessions/mine?singerId=${encodeURIComponent(profile.id)}`
+    ).then((res) => {
+      if (!active) return;
+      if (res.ok && Array.isArray(res.data?.submissions)) {
+        setSavedRecordings(res.data.submissions.filter((s) => s.hasMasterRecording && Boolean(s.downloadUrl)));
+      } else {
+        setSavedRecordings([]);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, profile?.id, canViewPrivateRecordings]);
 
   if (!isOpen || !profile) return null;
 
@@ -168,6 +193,65 @@ export const SingerProfileModal: React.FC<SingerProfileModalProps> = ({
               ))}
             </div>
           </div>
+
+          {/* RECORDED SUNDAY ORIGINAL PERFORMANCES (PRIVATE DOWNLOADS) */}
+          {savedRecordings.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                  <Disc3 className="w-3.5 h-3.5 text-amber-400" />
+                  Recorded Performances ({savedRecordings.length})
+                </h3>
+                <span className="text-[10px] text-neutral-500">Private Singer Profile Downloads</span>
+              </div>
+
+              <div className="space-y-2">
+                {savedRecordings.map((rec) => {
+                  const isVideo = Boolean(rec.masterMimeType?.startsWith('video/'));
+                  return (
+                    <div
+                      key={rec.id}
+                      className="p-3 rounded-xl bg-neutral-950 border border-cyan-500/30 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-bold text-xs text-white block truncate">
+                            {rec.songTitle}
+                          </span>
+                          <span className="text-[11px] text-neutral-400">
+                            {rec.bandName} • Sunday {rec.sessionDate}
+                          </span>
+                        </div>
+                        {rec.downloadUrl && (
+                          <a
+                            href={rec.externalMasterLink ? rec.externalMasterLink : `${rec.downloadUrl}&download=1`}
+                            target={rec.externalMasterLink ? '_blank' : undefined}
+                            rel={rec.externalMasterLink ? 'noopener noreferrer' : undefined}
+                            download={rec.externalMasterLink ? undefined : rec.masterOriginalName || `${rec.songTitle}-ShowDrive`}
+                            className="px-2.5 py-1 rounded-lg bg-gradient-to-b from-slate-200 to-slate-400 text-slate-950 font-black text-[11px] flex items-center gap-1 shrink-0 shadow"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{rec.externalMasterLink ? 'Access Link' : 'Download'}</span>
+                          </a>
+                        )}
+                      </div>
+                      {rec.downloadUrl && !rec.externalMasterLink &&
+                        (isVideo ? (
+                          <video
+                            src={rec.downloadUrl}
+                            controls
+                            playsInline
+                            className="w-full rounded-lg bg-black aspect-video"
+                          />
+                        ) : (
+                          <audio src={rec.downloadUrl} controls className="w-full h-8" />
+                        ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* CUSTOMER PROFILE SONG DATA MANAGEMENT */}
           <div className="space-y-3">

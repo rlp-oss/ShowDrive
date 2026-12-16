@@ -165,6 +165,7 @@ interface DjDualDeckStudioProps {
   onRemoveSong?: (songId: string) => void;
   gameShowsSlot?: React.ReactNode;
   mediaLibrarySlot?: React.ReactNode;
+  sundayStudioSlot?: React.ReactNode;
   onLaunchBigScreen?: () => void;
   onOpenHostCam?: () => void;
   onOpenAudience?: () => void;
@@ -458,6 +459,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   onRemoveSong,
   gameShowsSlot,
   mediaLibrarySlot,
+  sundayStudioSlot,
   onLaunchBigScreen,
   onOpenHostCam,
   onOpenAudience,
@@ -580,7 +582,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [isAutoFading, setIsAutoFading] = useState(false);
 
   // Unified Workflow (DJ / Karaoke / Both) & Adaptive Bottom Dock state
-  type DockTabId = 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'games';
+  type DockTabId = 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'sunday_studio' | 'games';
   const [crateTab, setCrateTab] = useState<DockTabId>(() =>
     workflowMode === 'dj' ? 'queue' : 'rotation'
   );
@@ -6324,6 +6326,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <Search className="w-3.5 h-3.5" />
               <span>YouTube Search</span>
             </button>
+            {sundayStudioSlot && (
+              <button
+                type="button"
+                onClick={() => setCrateTab('sunday_studio')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'sunday_studio' ? 'sd-brand-cyan-solid' : 'text-cyan-300/80 hover:text-cyan-200'
+                }`}
+              >
+                <Disc3 className="w-3.5 h-3.5" />
+                <span>Sunday Studio DAW</span>
+              </button>
+            )}
             {includeGameShows && gameShowsSlot && (
               <button
                 type="button"
@@ -6905,6 +6919,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         {mediaLibrarySlot && (
           <div className={crateTab === 'library' ? 'flex-1 min-h-0 overflow-y-auto pr-0.5' : 'hidden'}>
             {mediaLibrarySlot}
+          </div>
+        )}
+
+        {/* TAB: SUNDAY ORIGINAL RECORDING SESSIONS & INTERNAL MINI-DAW */}
+        {sundayStudioSlot && (
+          <div className={crateTab === 'sunday_studio' ? 'flex-1 min-h-0 overflow-hidden' : 'hidden'}>
+            {sundayStudioSlot}
           </div>
         )}
 

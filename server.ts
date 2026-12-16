@@ -55,6 +55,7 @@ import {
   sendShowDriveEmail,
   resolveInboundMailboxForTopic,
 } from './src/server/emailService.js';
+import { createRecordingSessionsRouter } from './src/server/recordingSessionsRouter.js';
 
 import {
   RoomState,
@@ -12381,6 +12382,19 @@ app.get(['/terms-of-service', '/terms'], (_req: Request, res: Response): void =>
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.status(200).send(renderTermsOfServicePageHtml());
 });
+
+app.use(
+  '/api/recording-sessions',
+  createRecordingSessionsRouter({
+    requireHostMutationAuth,
+    isRequestFromHost: (req: Request) => {
+      if (!runtimeSecuritySettings.requireHostAuthForMutations) return true;
+      const authUser = getAuthenticatedUserFromRequest(req);
+      if (!authUser) return false;
+      return authUser.role === 'host' || isMasterAdminEmail(authUser.email);
+    },
+  })
+);
 
 // --- VITE MIDDLEWARE / STATIC ASSETS ---
 async function startServer() {
