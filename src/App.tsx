@@ -31,6 +31,8 @@ import {
   HostWebcamConfig,
   LiveStreamMasterMode,
   SoundEffectTrigger,
+  MediaTrack,
+  DjDeckTrack,
 } from './types';
 import { socketClient, TransportStatusSnapshot } from './services/socket';
 import { soundEngine } from './utils/audio';
@@ -53,6 +55,7 @@ import { LandingPage } from './components/LandingPage';
 import { SocialHub } from './components/SocialHub';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
 import type { SettingsAdminTab } from './components/SettingsAdminModal';
+import type { ShowDriveWorkflowMode } from './components/DjDualDeckStudio';
 import { VideoSettingsModal } from './components/VideoSettingsModal';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import {
@@ -63,17 +66,20 @@ import {
 } from './utils/videoOutputRouter';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera } from 'lucide-react';
 
 // Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
-const HostConsole = lazy(() =>
-  import('./components/HostConsole').then((m) => ({ default: m.HostConsole }))
-);
 const DjDualDeckStudio = lazy(() =>
   import('./components/DjDualDeckStudio').then((m) => ({ default: m.DjDualDeckStudio }))
 );
 const GameModeStudio = lazy(() =>
   import('./components/GameModeStudio').then((m) => ({ default: m.GameModeStudio }))
+);
+const MediaDatabaseManager = lazy(() =>
+  import('./components/MediaDatabaseManager').then((m) => ({ default: m.MediaDatabaseManager }))
+);
+const HostWebcamMonitor = lazy(() =>
+  import('./components/HostWebcamMonitor').then((m) => ({ default: m.HostWebcamMonitor }))
 );
 const BoothKioskStation = lazy(() =>
   import('./components/BoothKioskStation').then((m) => ({ default: m.BoothKioskStation }))
@@ -489,12 +495,44 @@ export default function App() {
     return 'landing';
   });
 
+  const [workflowMode, setWorkflowMode] = useState<ShowDriveWorkflowMode>(() => {
+    try {
+      const saved = localStorage.getItem('showdrive_workflow_mode');
+      if (saved === 'dj' || saved === 'karaoke' || saved === 'both') return saved;
+    } catch {}
+    return 'both';
+  });
+
+  const handleSetWorkflowMode = (mode: ShowDriveWorkflowMode) => {
+    setWorkflowMode(mode);
+    try {
+      localStorage.setItem('showdrive_workflow_mode', mode);
+    } catch {}
+  };
+
+  const [includeGameShows, setIncludeGameShows] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('showdrive_include_gameshows');
+      if (saved === 'false') return false;
+    } catch {}
+    return true;
+  });
+
+  const handleToggleIncludeGameShows = (include: boolean) => {
+    setIncludeGameShows(include);
+    try {
+      localStorage.setItem('showdrive_include_gameshows', String(include));
+    } catch {}
+  };
+
+  const [activeUtilityModal, setActiveUtilityModal] = useState<null | 'webcam' | 'audience'>(null);
+
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
       const saved = localStorage.getItem('crowdpilot_master_mode');
       if (saved === 'venue' || saved === 'dj' || saved === 'games') return saved;
     } catch {}
-    return 'venue';
+    return 'dj';
   });
 
   const [djFadeDurationMs, setDjFadeDurationMs] = useState<number>(() => {
@@ -1690,6 +1728,55 @@ export default function App() {
           }
         : payload,
     });
+
+    // Forward directly to the single Unified Dual-Deck engine when a playable source is present
+    const s = payload.song;
+    if (s && (s.youtubeId || s.streamUrl)) {
+      const isLocal = Boolean(s.streamUrl && (s.streamUrl.startsWith('blob:') || s.source === 'local_file'));
+      const deckTrack: DjDeckTrack = {
+        id: `lib_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        title: s.songTitle,
+        artist: s.artist || 'Library Track',
+        durationSec: s.durationSec || 210,
+        source: isLocal ? 'local_file' : 'youtube',
+        youtubeId: s.youtubeId,
+        streamUrl: s.streamUrl,
+        localObjectUrl: isLocal ? s.streamUrl : undefined,
+        thumbnailUrl: s.thumbnailUrl,
+        genre: s.genre,
+        addedAt: Date.now(),
+      };
+      window.dispatchEvent(
+        new CustomEvent('showdrive:load-deck', {
+          detail: { deck: 'A', track: deckTrack, autoplay: Boolean(payload.autoplay) },
+        })
+      );
+    }
+  };
+
+  const handleLoadMediaTrackToDeck = (deck: 'A' | 'B', track: MediaTrack) => {
+    const rawUrl = track.streamUrl || '';
+    const ytMatch = rawUrl.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/);
+    const isLocalBlob = rawUrl.startsWith('blob:');
+    const deckTrack: DjDeckTrack = {
+      id: `media_${track.id}_${Date.now().toString(36)}`,
+      title: track.title,
+      artist: track.artist || 'Media Library',
+      durationSec: track.durationSec || 210,
+      source: ytMatch?.[1] ? 'youtube' : 'local_file',
+      youtubeId: ytMatch?.[1],
+      streamUrl: rawUrl || undefined,
+      localObjectUrl: isLocalBlob ? rawUrl : undefined,
+      localFileName: track.filePath || track.title,
+      genre: track.genre,
+      bpm: track.bpm,
+      addedAt: Date.now(),
+    };
+    window.dispatchEvent(
+      new CustomEvent('showdrive:load-deck', {
+        detail: { deck, track: deckTrack, autoplay: false },
+      })
+    );
   };
 
   const handleReorderQueue = (songId: string, direction: 'up' | 'down') => {
@@ -2337,7 +2424,7 @@ export default function App() {
           <div className="w-full flex flex-col gap-1.5 lg:h-[calc(100vh-68px)] lg:min-h-[620px] lg:overflow-hidden">
             {hasActiveHostPlan ? (
               <>
-                {/* HOST WORKSPACE BAR: PLAN STATUS & MASTER LIVE STREAMING MODE SWITCH */}
+                {/* HOST WORKSPACE BAR: PLAN STATUS + UNIFIED WORKFLOW FUNCTION BUTTONS + GAME SHOWS CHECKBOX */}
                 <div
                   className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
                     remainingPlanMs < 1000 * 3600 * 2
@@ -2354,91 +2441,81 @@ export default function App() {
                       <Clock className="w-3 h-3" />
                       {formatPlanTimeRemaining(remainingPlanMs)}
                     </span>
-                    {currentSubscription.accessLimits && (
-                      <span className="text-[11px] text-neutral-400 hidden xl:inline truncate">
-                        · {currentSubscription.accessLimits.maxGuests ? `${currentSubscription.accessLimits.maxGuests} guests` : 'Unlimited guests'} ·{' '}
-                        {currentSubscription.accessLimits.maxVenues ? `${currentSubscription.accessLimits.maxVenues} venue${currentSubscription.accessLimits.maxVenues > 1 ? 's' : ''}` : 'Unlimited venues'}
-                      </span>
-                    )}
                   </div>
 
-                  {/* 3-WAY MASTER MODE SWITCH: LIVE KARAOKE VENUE | DJ MODE | GAME MODE */}
+                  {/* WORKFLOW FUNCTION BUTTONS (DJ | KARAOKE | BOTH) + INCLUDE GAME SHOWS CHECKBOX */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div
                       role="group"
-                      aria-label="Master Workspace Mode Switch"
-                      className="inline-flex flex-wrap items-center p-1 rounded-xl bg-neutral-950 border border-neutral-800 gap-1"
+                      aria-label="Dual-Deck Workflow Mode"
+                      className="inline-flex flex-wrap items-center p-0.5 rounded-xl bg-neutral-950 border border-neutral-800 gap-1"
                     >
                       <button
                         type="button"
-                        onClick={() => handleSetMasterStreamMode('venue')}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                          masterStreamMode === 'venue'
+                        onClick={() => handleSetWorkflowMode('dj')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                          workflowMode === 'dj'
                             ? 'sd-brand-cyan-solid'
                             : 'text-neutral-400 hover:text-white'
                         }`}
-                      >
-                        <Tv2 className="w-3.5 h-3.5" />
-                        <span>Live Karaoke Venue</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSetMasterStreamMode('dj')}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                          masterStreamMode === 'dj'
-                            ? 'sd-brand-active'
-                            : 'text-neutral-400 hover:text-white'
-                        }`}
+                        title="Both Deck A & Deck B operate as full DJ music decks with auto-advance"
                       >
                         <Disc3 className="w-3.5 h-3.5" />
-                        <span>DJ Mode (Double Deck)</span>
+                        <span>DJ</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSetMasterStreamMode('games')}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                          masterStreamMode === 'games'
+                        onClick={() => handleSetWorkflowMode('karaoke')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                          workflowMode === 'karaoke'
                             ? 'sd-brand-gold-solid'
                             : 'text-neutral-400 hover:text-white'
                         }`}
+                        title="Deck A = Active Singer Stage · Deck B = Pre-Cued Next Singer for zero dead air"
                       >
-                        <Gamepad2 className="w-3.5 h-3.5" />
-                        <span>Game Mode (All Games)</span>
+                        <Mic2 className="w-3.5 h-3.5" />
+                        <span>Karaoke</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetWorkflowMode('both')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                          workflowMode === 'both'
+                            ? 'sd-brand-active'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                        title="Deck A = Karaoke Stage · Deck B = Auto-DJ House Music (auto-fades seamlessly after each singer)"
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>Both (DJ + Karaoke)</span>
                       </button>
                     </div>
 
-                    {/* Emergency Karaoke -> DJ Smooth Auto-Fade Button */}
-                    {masterStreamMode !== 'dj' && roomState.currentSong && (
-                      <button
-                        type="button"
-                        onClick={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
-                        className="sd-brand-gold-solid px-3 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                        title={`Fade out active karaoke song over ${(djFadeDurationMs / 1000).toFixed(1)}s and smoothly fade in DJ playlist from last saved cue`}
-                      >
-                        <Zap className="w-3.5 h-3.5" />
-                        <span>Emergency Fade → DJ</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleToggleAutoFadeOnDjSwitch}
-                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                        autoFadeOnDjSwitch
-                          ? 'sd-brand-cyan'
-                          : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
+                    {/* INCLUDE GAME SHOWS CHECKBOX */}
+                    <label
+                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap shrink-0 transition ${
+                        includeGameShows
+                          ? 'bg-amber-950/45 border-amber-400/50 text-amber-200'
+                          : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
                       }`}
-                      title="Automatically crossfade Karaoke out and DJ playlist in when switching to DJ Mode during a song"
+                      title="Include Trivia, Music Bingo, Prize Wheel, Polls & Competitions inside the Dual-Deck bottom dock"
                     >
-                      Auto-Fade: {autoFadeOnDjSwitch ? 'ON' : 'OFF'}
-                    </button>
+                      <input
+                        type="checkbox"
+                        checked={includeGameShows}
+                        onChange={(e) => handleToggleIncludeGameShows(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-amber-400 rounded cursor-pointer"
+                      />
+                      <Gamepad2 className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Include Game Shows</span>
+                    </label>
 
                     <UniversalGainStageBar />
 
                     <button
                       type="button"
                       onClick={() => setSettingsModalTab('offline')}
-                      className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition whitespace-nowrap shrink-0 cursor-pointer ${
                         transportStatus.isConnected
                           ? 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-cyan-500/40 hover:text-white'
                           : 'sd-brand-gold'
@@ -2450,7 +2527,7 @@ export default function App() {
                       ) : (
                         <WifiOff className="w-3.5 h-3.5 text-amber-300" />
                       )}
-                      <span>
+                      <span className="hidden xl:inline">
                         {transportStatus.mode === 'local_lan'
                           ? 'LAN Booth'
                           : transportStatus.mode === 'http_fallback'
@@ -2461,7 +2538,7 @@ export default function App() {
                                 ? 'Dry-Run Offline'
                                 : 'Offline Mode'}
                         {transportStatus.pendingOutboxCount > 0
-                          ? ` (${transportStatus.pendingOutboxCount} queued)`
+                          ? ` (${transportStatus.pendingOutboxCount})`
                           : ''}
                       </span>
                     </button>
@@ -2469,31 +2546,31 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setIsPreGigChecklistOpen(true)}
-                      className="sd-brand-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="sd-brand-btn px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       title="60-Second Pre-Gig Booth Checklist & Live Keyboard Shortcuts (?)"
                     >
                       <ClipboardCheck className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Gig Prep</span>
+                      <span className="hidden xl:inline">Gig Prep</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSettingsModalTab('admin')}
-                      className="sd-brand-btn px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="sd-brand-btn px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                       title="Open Settings & Local Admin Console"
                     >
                       <Settings className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>Admin &amp; Settings</span>
+                      <span>Settings</span>
                     </button>
                   </div>
                 </div>
 
-                {/* KEEP-ALIVE WORKSPACES: All 3 modes remain mounted via CSS hidden so every screen preserves 100% of its local state across switches */}
-                <div className={masterStreamMode === 'dj' ? 'flex-1 min-h-0 flex flex-col lg:overflow-hidden' : 'hidden'}>
-                  <WorkspaceErrorBoundary moduleName="DJ Dual-Deck Studio">
-                    <Suspense fallback={<WorkspaceLoader label="DJ Dual-Deck Studio" />}>
+                {/* SINGLE AUTHORITATIVE UNIFIED DUAL-DECK HOST WORKSPACE (Eliminates all duplicate audio decks & conflicts) */}
+                <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+                  <WorkspaceErrorBoundary moduleName="Unified Dual-Deck Console">
+                    <Suspense fallback={<WorkspaceLoader label="Unified Dual-Deck Console" />}>
                       <DjDualDeckStudio
-                        isActive={masterStreamMode === 'dj'}
+                        isActive={true}
                         roomState={roomState}
                         fadeDurationMs={djFadeDurationMs}
                         onChangeFadeDurationMs={handleChangeDjFadeDurationMs}
@@ -2504,154 +2581,161 @@ export default function App() {
                         onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
                         onTriggerEmergencyFadeToDj={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
                         onRequestLibraryTrackLoad={setPendingLibraryLoad}
+                        workflowMode={workflowMode}
+                        onChangeWorkflowMode={handleSetWorkflowMode}
+                        includeGameShows={includeGameShows}
+                        onToggleIncludeGameShows={handleToggleIncludeGameShows}
+                        onUpdateSongStatus={handleUpdateSongStatus}
+                        onSubmitSong={handleSubmitSong}
+                        onReorderQueue={handleReorderQueue}
+                        onRemoveSong={handleRemoveSong}
+                        onLaunchBigScreen={() => setIsVideoSettingsOpen(true)}
+                        onOpenHostCam={() => setActiveUtilityModal('webcam')}
+                        onOpenAudience={() => setActiveUtilityModal('audience')}
+                        mediaLibrarySlot={
+                          <Suspense fallback={<WorkspaceLoader label="Media Library" />}>
+                            <MediaDatabaseManager
+                              dockMode={true}
+                              djDeckMode={true}
+                              onQueueTrack={handleSubmitSong}
+                              onLoadTrackToDeck={(song) => handleLoadToDeck({ song, autoplay: false })}
+                              onLoadDjDeckTrack={handleLoadMediaTrackToDeck}
+                              onRequestLibraryTrackLoad={setPendingLibraryLoad}
+                            />
+                          </Suspense>
+                        }
+                        gameShowsSlot={
+                          includeGameShows ? (
+                            <WorkspaceErrorBoundary moduleName="Game Shows Studio">
+                              <Suspense fallback={<WorkspaceLoader label="Game Shows Studio" />}>
+                                <GameModeStudio
+                                  roomState={roomState}
+                                  currentUser={currentUser}
+                                  songQueue={roomState.songQueue}
+                                  currentSong={roomState.currentSong}
+                                  leaderboard={roomState.leaderboard}
+                                  triviaState={roomState.triviaState}
+                                  hostAnswerIndex={hostAnswerIndex}
+                                  activePoll={roomState.activePoll}
+                                  karaokeCompetition={roomState.karaokeCompetition}
+                                  onSetMode={handleSetMode}
+                                  onSwitchMasterMode={handleSetMasterStreamMode}
+                                  onTriggerSound={handleTriggerSound}
+                                  onSetMicTalkover={handleSetMicTalkover}
+                                  onSetAnnouncement={handleSetAnnouncement}
+                                  onClearAnnouncement={handleClearAnnouncement}
+                                  onOpenVenueManager={() => setIsVenueModalOpen(true)}
+                                  onOpenMonthlyPrizes={() => setIsMonthlyModalOpen(true)}
+                                  onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+                                  onStartTriviaQuestion={handleStartTriviaQuestion}
+                                  onRevealTriviaAnswer={handleRevealTriviaAnswer}
+                                  onNextTriviaRound={handleNextTriviaRound}
+                                  onResetTrivia={handleResetTrivia}
+                                  onSelectTriviaAnswer={handleSelectTriviaAnswer}
+                                  onStartWheelGame={handleStartWheelGame}
+                                  onChooseWheelSpinner={handleChooseWheelSpinner}
+                                  onSpinWheel={handleSpinWheel}
+                                  onResetWheelGame={handleResetWheelGame}
+                                  onUpdateWheelPrizes={handleUpdateWheelPrizes}
+                                  onSetCompetitionPerformer={handleSetCompetitionPerformer}
+                                  onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
+                                  onAssignCompetitionJudge={handleAssignCompetitionJudge}
+                                  onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
+                                  onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
+                                  onUpdateCompetitionRules={handleUpdateCompetitionRules}
+                                  onGenerateCompetitionRules={handleGenerateCompetitionRules}
+                                  onAddCompetitionContestant={handleAddCompetitionContestant}
+                                  onStartPoll={handleStartPoll}
+                                  onClosePoll={handleClosePoll}
+                                  onClearPoll={handleClearPoll}
+                                />
+                              </Suspense>
+                            </WorkspaceErrorBoundary>
+                          ) : null
+                        }
                       />
                     </Suspense>
                   </WorkspaceErrorBoundary>
                 </div>
 
-                <div className={masterStreamMode === 'games' ? 'flex-1 min-h-0 overflow-y-auto pr-0.5' : 'hidden'}>
-                  <WorkspaceErrorBoundary moduleName="Game Mode Studio">
-                    <Suspense fallback={<WorkspaceLoader label="Game Mode Studio" />}>
-                      <GameModeStudio
-                        roomState={roomState}
-                        currentUser={currentUser}
-                        songQueue={roomState.songQueue}
-                        currentSong={roomState.currentSong}
-                        leaderboard={roomState.leaderboard}
-                        triviaState={roomState.triviaState}
-                        hostAnswerIndex={hostAnswerIndex}
-                        activePoll={roomState.activePoll}
-                        karaokeCompetition={roomState.karaokeCompetition}
-                        onSetMode={handleSetMode}
-                        onSwitchMasterMode={handleSetMasterStreamMode}
-                        onTriggerSound={handleTriggerSound}
-                        onSetMicTalkover={handleSetMicTalkover}
-                        onSetAnnouncement={handleSetAnnouncement}
-                        onClearAnnouncement={handleClearAnnouncement}
-                        onOpenVenueManager={() => setIsVenueModalOpen(true)}
-                        onOpenMonthlyPrizes={() => setIsMonthlyModalOpen(true)}
-                        onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-                        onStartTriviaQuestion={handleStartTriviaQuestion}
-                        onRevealTriviaAnswer={handleRevealTriviaAnswer}
-                        onNextTriviaRound={handleNextTriviaRound}
-                        onResetTrivia={handleResetTrivia}
-                        onSelectTriviaAnswer={handleSelectTriviaAnswer}
-                        onStartWheelGame={handleStartWheelGame}
-                        onChooseWheelSpinner={handleChooseWheelSpinner}
-                        onSpinWheel={handleSpinWheel}
-                        onResetWheelGame={handleResetWheelGame}
-                        onUpdateWheelPrizes={handleUpdateWheelPrizes}
-                        onSetCompetitionPerformer={handleSetCompetitionPerformer}
-                        onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
-                        onAssignCompetitionJudge={handleAssignCompetitionJudge}
-                        onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
-                        onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
-                        onUpdateCompetitionRules={handleUpdateCompetitionRules}
-                        onGenerateCompetitionRules={handleGenerateCompetitionRules}
-                        onAddCompetitionContestant={handleAddCompetitionContestant}
-                        onStartPoll={handleStartPoll}
-                        onClosePoll={handleClosePoll}
-                        onClearPoll={handleClearPoll}
-                      />
-                    </Suspense>
-                  </WorkspaceErrorBoundary>
-                </div>
-
-                <div className={masterStreamMode === 'venue' ? 'flex-1 min-h-0 flex flex-col lg:overflow-hidden' : 'hidden'}>
-                  <WorkspaceErrorBoundary moduleName="Karaoke Console">
-                    <Suspense fallback={<WorkspaceLoader label="Karaoke Console" />}>
-                      <HostConsole
-              initialTab={hostConsoleTab}
-              activeRackPreset={activeHostPreset}
-              onSelectRackPreset={handleSelectHostPreset}
-              hideInternalSidebar={true}
-              isAmbientModalOpen={isAmbientModalOpen}
-              onSetAmbientModalOpen={setIsAmbientModalOpen}
-              isAuditionModalOpen={isAuditionModalOpen}
-              onSetAuditionModalOpen={setIsAuditionModalOpen}
-              isMidiModalOpen={isMidiModalOpen}
-              onSetMidiModalOpen={setIsMidiModalOpen}
-              isRequestModalOpen={isRequestModalOpen}
-              onSetRequestModalOpen={setIsRequestModalOpen}
-              isWishlistModalOpen={isWishlistModalOpen}
-              onSetWishlistModalOpen={setIsWishlistModalOpen}
-              isMonthlyModalOpen={isMonthlyModalOpen}
-              onSetMonthlyModalOpen={setIsMonthlyModalOpen}
-              roomState={roomState}
-              currentUser={currentUser}
-              currentSubscription={currentSubscription}
-              onOpenVenueManager={() => setIsVenueModalOpen(true)}
-              onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
-              onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
-              onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
-              onUpdateSongStatus={handleUpdateSongStatus}
-              onLoadToDeck={handleLoadToDeck}
-              onReorderQueue={handleReorderQueue}
-              onRemoveSong={handleRemoveSong}
-              onUpvoteSong={handleUpvoteSong}
-              onSubmitSong={handleSubmitSong}
-              onRequestLibraryTrackLoad={setPendingLibraryLoad}
-              onStartTriviaQuestion={handleStartTriviaQuestion}
-              onRevealTriviaAnswer={handleRevealTriviaAnswer}
-              onNextTriviaRound={handleNextTriviaRound}
-              onResetTrivia={handleResetTrivia}
-              onSetMode={handleSetMode}
-              onSelectTriviaAnswer={handleSelectTriviaAnswer}
-              hostAnswerIndex={hostAnswerIndex}
-              onSetAnnouncement={handleSetAnnouncement}
-              onClearAnnouncement={handleClearAnnouncement}
-              onViewSingerProfile={handleViewSingerProfile}
-              onTriggerCustomFx={handleTriggerCustomFx}
-              onAddCustomFx={handleAddCustomFx}
-              onDeleteCustomFx={handleDeleteCustomFx}
-              onStartPoll={handleStartPoll}
-              onClosePoll={handleClosePoll}
-              onClearPoll={handleClearPoll}
-              onUpvoteWishlist={handleWishlistUpvote}
-              onTriggerAiWishlistSearch={handleTriggerAiWishlistSearch}
-              onAcquireWishlistTrack={handleAcquireWishlistTrack}
-              onSubmitWishlist={handleWishlistSubmit}
-              onSetAutopilotConfig={handleSetAutopilotConfig}
-              onSingerConfirmReady={handleSingerConfirmReady}
-              onResumePausedSong={handleResumePausedSong}
-              onSkipCallingSinger={handleSkipCallingSinger}
-              onSetMicTalkover={handleSetMicTalkover}
-              onAssignSoundPad={handleAssignSoundPad}
-              onResetSoundPads={handleResetSoundPads}
-              onUpdateVirtualHostConfig={handleUpdateVirtualHostConfig}
-              onTriggerVirtualHostCue={handleTriggerVirtualHostCue}
-              onStartWheelGame={handleStartWheelGame}
-              onChooseWheelSpinner={handleChooseWheelSpinner}
-              onSpinWheel={handleSpinWheel}
-              onResetWheelGame={handleResetWheelGame}
-              onUpdateWheelPrizes={handleUpdateWheelPrizes}
-              onSetCompetitionPerformer={handleSetCompetitionPerformer}
-              onUpdateCompetitionStatus={handleUpdateCompetitionStatus}
-              onAssignCompetitionJudge={handleAssignCompetitionJudge}
-              onAdvanceCompetitionRound={handleAdvanceCompetitionRound}
-              onUpdateCompetitionPrizes={handleUpdateCompetitionPrizes}
-              onUpdateCompetitionRules={handleUpdateCompetitionRules}
-              onGenerateCompetitionRules={handleGenerateCompetitionRules}
-              onAddCompetitionContestant={handleAddCompetitionContestant}
-              onUpdateMonthlyPrizes={handleUpdateMonthlyPrizes}
-              onResetMonthlySeason={handleResetMonthlySeason}
-              onStartBingoRound={handleStartBingoRound}
-              onCallBingoSong={handleCallBingoSong}
-              onVerifyBingo={handleVerifyBingo}
-              onAdvanceBingoRound={handleAdvanceBingoRound}
-              onResetBingoGame={handleResetBingoGame}
-              onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-              onSaveSingerProfiles={handleSaveSingerProfiles}
-              onUpdateHostWebcamConfig={handleUpdateHostWebcamConfig}
-              onUpdateVdjStage={handleUpdateVdjStage}
-              autoJumpToDualDeck={autoJumpToDualDeck}
-              onToggleAutoJumpToDualDeck={handleToggleAutoJumpToDualDeck}
-              onAutoJumpToDualDeck={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
-              djCueBookmark={djCueBookmark}
-            />
-                    </Suspense>
-                  </WorkspaceErrorBoundary>
-                </div>
+                {/* QUICK UTILITY OVERLAY: HOST CAM & OBS / CONNECTED AUDIENCE ROSTER */}
+                {activeUtilityModal && (
+                  <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl bg-neutral-950 border border-neutral-800 shadow-2xl overflow-hidden">
+                      <div className="px-4 py-3 border-b border-neutral-800 flex items-center justify-between gap-2 bg-neutral-900/90">
+                        <div className="flex items-center gap-2 text-sm font-black text-white">
+                          {activeUtilityModal === 'webcam' ? (
+                            <>
+                              <Camera className="w-4 h-4 text-cyan-400" />
+                              <span>Host Camera &amp; OBS Broadcast Studio</span>
+                            </>
+                          ) : (
+                            <>
+                              <Users className="w-4 h-4 text-amber-300" />
+                              <span>Connected Crowd &amp; Singer Leaderboard</span>
+                            </>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveUtilityModal(null)}
+                          className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-300 hover:text-white cursor-pointer"
+                          title="Close overlay"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+                        {activeUtilityModal === 'webcam' ? (
+                          <Suspense fallback={<WorkspaceLoader label="Host Camera Studio" />}>
+                            <HostWebcamMonitor
+                              webcamConfig={roomState.hostWebcamConfig}
+                              onUpdateConfig={handleUpdateHostWebcamConfig}
+                              isHost={true}
+                            />
+                          </Suspense>
+                        ) : (
+                          <div className="space-y-2">
+                            {roomState.leaderboard.length === 0 ? (
+                              <div className="py-12 text-center text-sm text-neutral-400">
+                                No singers or guests connected yet. Open Stage TV to show the room join QR code ({roomState.roomCode}).
+                              </div>
+                            ) : (
+                              roomState.leaderboard.map((entry, i) => (
+                                <div
+                                  key={entry.playerId || `${entry.username}_${i}`}
+                                  className="px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-3"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <span className="w-6 h-6 rounded-lg bg-neutral-950 border border-neutral-800 text-xs font-mono font-black text-cyan-300 flex items-center justify-center shrink-0">
+                                      #{i + 1}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-bold text-white truncate">{entry.username}</div>
+                                      <div className="text-[11px] text-neutral-400">
+                                        Points: {entry.score || 0} · Streak: {entry.streak || 0}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleViewSingerProfile(entry.playerId || entry.username, entry.username);
+                                      setActiveUtilityModal(null);
+                                    }}
+                                    className="sd-brand-cyan px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer shrink-0"
+                                  >
+                                    Profile
+                                  </button>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </>
             ) : subscriptionLoaded ? (
               /* HOST PLAN DURATION EXPIRED / ACTIVE PLAN REQUIRED LOCK SCREEN */

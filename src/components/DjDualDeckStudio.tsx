@@ -44,6 +44,12 @@ import {
   ChevronRight,
   RefreshCw,
   HardDrive,
+  Mic2,
+  Gamepad2,
+  Database,
+  Users,
+  Camera,
+  ArrowRightLeft,
 } from 'lucide-react';
 import {
   DjAudioSource,
@@ -52,6 +58,8 @@ import {
   LiveStreamMasterMode,
   MidiControlAction,
   RoomState,
+  SongRequest,
+  SongStatus,
   SoundEffectTrigger,
   StreamingPlaylistItem,
   ConnectedMidiDevice,
@@ -117,7 +125,23 @@ import {
 import { AiStemDeckPlayer } from '../utils/aiStemPlaybackEngine';
 import { DeckStemMixer } from './DeckStemMixer';
 import { StemVaultPanel } from './StemVaultPanel';
+import { DualDeckSingerRotationPanel, DualDeckWorkflowMode } from './DualDeckSingerRotationPanel';
+import { DeckBeatGridVisualizer, DeckVisualViewMode } from './DeckBeatGridVisualizer';
+import { BeatMatchPhaseBar } from './BeatMatchPhaseBar';
+import {
+  CueLoopBeatPreset,
+  DeckBeatGridState,
+  ROOM_EQ_BANDS,
+  RoomEqProfile,
+  computePhaseMatchedSeekSec,
+  computeSyncedPitchRate,
+  createDefaultDeckBeatGrid,
+  detectLocalAudioBpmAndGrid,
+  loadRoomEqProfile,
+} from '../utils/beatGridAndRoomEq';
 import { Layers } from 'lucide-react';
+
+export type ShowDriveWorkflowMode = DualDeckWorkflowMode;
 
 interface DjDualDeckStudioProps {
   isActive: boolean;
@@ -131,6 +155,19 @@ interface DjDualDeckStudioProps {
   onOpenLicensingGuide?: () => void;
   onTriggerEmergencyFadeToDj?: () => void;
   onRequestLibraryTrackLoad?: (item: import('./HostTrackLoadModal').PendingLibraryTrackLoad) => void;
+  workflowMode?: ShowDriveWorkflowMode;
+  onChangeWorkflowMode?: (mode: ShowDriveWorkflowMode) => void;
+  includeGameShows?: boolean;
+  onToggleIncludeGameShows?: (include: boolean) => void;
+  onUpdateSongStatus?: (songId: string, status: SongStatus) => void;
+  onSubmitSong?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
+  onReorderQueue?: (songId: string, direction: 'up' | 'down') => void;
+  onRemoveSong?: (songId: string) => void;
+  gameShowsSlot?: React.ReactNode;
+  mediaLibrarySlot?: React.ReactNode;
+  onLaunchBigScreen?: () => void;
+  onOpenHostCam?: () => void;
+  onOpenAudience?: () => void;
 }
 
 interface DeckEqState {
@@ -182,6 +219,7 @@ interface WebAudioDeckNodes {
   lowFilter: BiquadFilterNode;
   midFilter: BiquadFilterNode;
   highFilter: BiquadFilterNode;
+  roomEqFilters: BiquadFilterNode[];
   analyser: AnalyserNode;
   limiter: DynamicsCompressorNode;
   gainNode: GainNode;
@@ -410,7 +448,22 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   onOpenLicensingGuide,
   onTriggerEmergencyFadeToDj,
   onRequestLibraryTrackLoad,
+  workflowMode = 'both',
+  onChangeWorkflowMode,
+  includeGameShows = true,
+  onToggleIncludeGameShows,
+  onUpdateSongStatus,
+  onSubmitSong,
+  onReorderQueue,
+  onRemoveSong,
+  gameShowsSlot,
+  mediaLibrarySlot,
+  onLaunchBigScreen,
+  onOpenHostCam,
+  onOpenAudience,
 }) => {
+  void onChangeWorkflowMode;
+  void onToggleIncludeGameShows;
   const initialRef = useRef<PersistedDjState | null>(null);
   if (!initialRef.current) {
     initialRef.current = loadInitialPersistedState();
@@ -465,6 +518,30 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   });
   const [deckAAiStemsActive, setDeckAAiStemsActive] = useState(false);
   const [deckBAiStemsActive, setDeckBAiStemsActive] = useState(false);
+
+  // Beat Grid, Cue-Length Presets, Visual Mode (Beat Grid <-> Frequencies) & 5-Band Auto Room Tuning EQ
+  const [deckABeatGrid, setDeckABeatGrid] = useState<DeckBeatGridState>(() =>
+    createDefaultDeckBeatGrid(deckATrack?.bpm || 122)
+  );
+  const [deckBBeatGrid, setDeckBBeatGrid] = useState<DeckBeatGridState>(() =>
+    createDefaultDeckBeatGrid(deckBTrack?.bpm || 124)
+  );
+  const deckABeatGridRef = useRef<DeckBeatGridState>(deckABeatGrid);
+  deckABeatGridRef.current = deckABeatGrid;
+  const deckBBeatGridRef = useRef<DeckBeatGridState>(deckBBeatGrid);
+  deckBBeatGridRef.current = deckBBeatGrid;
+
+  const [deckAPeaks, setDeckAPeaks] = useState<number[] | null>(null);
+  const [deckBPeaks, setDeckBPeaks] = useState<number[] | null>(null);
+  const bpmCacheRef = useRef<Map<string, { bpm: number; gridOffsetSec: number; peaks: number[] }>>(new Map());
+  const tapTimesRef = useRef<{ A: number[]; B: number[] }>({ A: [], B: [] });
+
+  const [visualViewMode, setVisualViewMode] = useState<DeckVisualViewMode>('beat_grid');
+  const [roomEq, setRoomEq] = useState<RoomEqProfile>(() => loadRoomEqProfile());
+  const roomEqRef = useRef<RoomEqProfile>(roomEq);
+  roomEqRef.current = roomEq;
+  const [isRoomTuneOpen, setIsRoomTuneOpen] = useState(false);
+
   const sharedAudioCtxRef = useRef<AudioContext | null>(null);
   const handleDeckTrackEndedRef = useRef<(deck: 'A' | 'B') => void>(() => {});
   const pendingStemUploadDeckRef = useRef<'A' | 'B' | null>(null);
@@ -502,8 +579,47 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [fadeBanner, setFadeBanner] = useState<{ type: 'info' | 'success' | 'warn'; text: string } | null>(null);
   const [isAutoFading, setIsAutoFading] = useState(false);
 
-  // Crate / Saved Stems Vault / Import / Search UI state
-  const [crateTab, setCrateTab] = useState<'queue' | 'stems_vault' | 'url_import' | 'search'>('queue');
+  // Unified Workflow (DJ / Karaoke / Both) & Adaptive Bottom Dock state
+  type DockTabId = 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'games';
+  const [crateTab, setCrateTab] = useState<DockTabId>(() =>
+    workflowMode === 'dj' ? 'queue' : 'rotation'
+  );
+  const [dockExpanded, setDockExpanded] = useState(false);
+  const [autoFadeToMusicAfterKaraoke, setAutoFadeToMusicAfterKaraoke] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const raw = window.localStorage.getItem('showdrive_auto_fade_to_deck_b');
+    return raw === null ? true : raw === '1';
+  });
+  const autoFadeToMusicRef = useRef<boolean>(autoFadeToMusicAfterKaraoke);
+  useEffect(() => {
+    autoFadeToMusicRef.current = autoFadeToMusicAfterKaraoke;
+    try {
+      window.localStorage.setItem('showdrive_auto_fade_to_deck_b', autoFadeToMusicAfterKaraoke ? '1' : '0');
+    } catch {}
+  }, [autoFadeToMusicAfterKaraoke]);
+
+  const workflowModeRef = useRef<ShowDriveWorkflowMode>(workflowMode);
+  workflowModeRef.current = workflowMode;
+
+  const [deckAKaraokeSong, setDeckAKaraokeSong] = useState<SongRequest | null>(null);
+  const [deckBKaraokeSong, setDeckBKaraokeSong] = useState<SongRequest | null>(null);
+  const deckAKaraokeSongRef = useRef<SongRequest | null>(deckAKaraokeSong);
+  deckAKaraokeSongRef.current = deckAKaraokeSong;
+  const deckBKaraokeSongRef = useRef<SongRequest | null>(deckBKaraokeSong);
+  deckBKaraokeSongRef.current = deckBKaraokeSong;
+  const [loadingKaraokeSongId, setLoadingKaraokeSongId] = useState<string | null>(null);
+
+  // Keep bottom dock tab valid whenever workflow mode or Game Shows toggle changes
+  useEffect(() => {
+    if (workflowMode === 'dj' && crateTab === 'rotation') {
+      setCrateTab('queue');
+    } else if (workflowMode === 'karaoke' && (crateTab === 'queue' || crateTab === 'stems_vault')) {
+      setCrateTab('rotation');
+    } else if (!includeGameShows && crateTab === 'games') {
+      setCrateTab(workflowMode === 'karaoke' ? 'rotation' : 'queue');
+    }
+  }, [workflowMode, includeGameShows, crateTab]);
+
   const [stemCatalogEntries, setStemCatalogEntries] = useState<SavedStemCatalogEntry[]>([]);
   const [autoSaveAiSplits, setAutoSaveAiSplits] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -1036,6 +1152,17 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       highFilter.frequency.value = 4500;
       highFilter.gain.value = eq.high;
 
+      // 5-Band Auto Room Tuning Acoustic Correction EQ (63Hz, 160Hz, 500Hz, 2kHz, 8kHz)
+      const activeRoomEq = roomEqRef.current;
+      const roomEqFilters: BiquadFilterNode[] = ROOM_EQ_BANDS.map((spec, idx) => {
+        const f = ctx.createBiquadFilter();
+        f.type = spec.type;
+        f.frequency.value = spec.frequency;
+        f.Q.value = spec.q;
+        f.gain.value = activeRoomEq.enabled ? activeRoomEq.bandsDb[idx] : 0;
+        return f;
+      });
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 2048;
       analyser.smoothingTimeConstant = 0.85;
@@ -1051,14 +1178,19 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       gainNode.gain.value = 0.85;
 
       // Both Live STFT Spectral Matrix (from <audio>) and Studio AI 5-Stem Player
-      // feed cleanly into inputTrimGain -> 3-Band EQ -> RMS Analyser -> Limiter -> Fader -> Output
+      // feed cleanly into inputTrimGain -> 3-Band EQ -> 5-Band Room EQ -> RTA/RMS Analyser -> Limiter -> Fader -> Output
       source.connect(stemMatrix.input);
       stemMatrix.output.connect(inputTrimGain);
       aiStemPlayer.output.connect(inputTrimGain);
       inputTrimGain.connect(lowFilter);
       lowFilter.connect(midFilter);
       midFilter.connect(highFilter);
-      highFilter.connect(analyser);
+      let chainTail: AudioNode = highFilter;
+      for (const rf of roomEqFilters) {
+        chainTail.connect(rf);
+        chainTail = rf;
+      }
+      chainTail.connect(analyser);
       analyser.connect(limiter);
       limiter.connect(gainNode);
       gainNode.connect(ctx.destination);
@@ -1072,6 +1204,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         lowFilter,
         midFilter,
         highFilter,
+        roomEqFilters,
         analyser,
         limiter,
         gainNode,
@@ -1083,6 +1216,20 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       // Fallback gracefully to direct HTMLAudioElement.volume
     }
   }, [deckAEq, deckBEq, deckAStems, deckBStems, deckAPitch, deckBPitch, applyLiveAudioGains]);
+
+  // Apply live 5-Band Auto Room Tuning EQ updates cleanly to both Deck A & Deck B Web Audio chains
+  useEffect(() => {
+    const applyToNodes = (nodes: WebAudioDeckNodes | null) => {
+      if (!nodes?.roomEqFilters) return;
+      const now = nodes.ctx.currentTime;
+      nodes.roomEqFilters.forEach((f, idx) => {
+        const targetDb = roomEq.enabled ? roomEq.bandsDb[idx] ?? 0 : 0;
+        f.gain.setTargetAtTime(targetDb, now, 0.03);
+      });
+    };
+    applyToNodes(webAudioARef.current);
+    applyToNodes(webAudioBRef.current);
+  }, [roomEq]);
 
   // Real-time Web Audio RMS Auto-Leveling loop for Deck A & Deck B local tracks
   useEffect(() => {
@@ -1583,17 +1730,52 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     ]
   );
 
-  // Auto-advance helper when a deck finishes a track
+  // Ref hook for hybrid Karaoke -> Auto-DJ Deck B handoff
+  const handleFadeKaraokeToMusicRef = useRef<(markComplete?: boolean) => void>(() => {});
+
+  // Auto-advance helper when a deck finishes a track (Workflow-aware: zero deck conflicts)
   const handleDeckTrackEnded = useCallback(
     (deck: 'A' | 'B') => {
       const s = stateRef.current;
+      const mode = workflowModeRef.current;
       if (deck === 'A') setDeckAPlaying(false);
       else setDeckBPlaying(false);
 
+      // 1. HYBRID MODE (Both): Deck A is Karaoke Stage, Deck B is Auto-DJ Music
+      if (mode === 'both' && deck === 'A') {
+        const finishedSinger = deckAKaraokeSongRef.current || roomState.currentSong;
+        if (finishedSinger && onUpdateSongStatus) {
+          onUpdateSongStatus(finishedSinger.id, 'completed');
+        }
+        setDeckAKaraokeSong(null);
+        if (onUpdateVdjStage) {
+          onUpdateVdjStage({ active: false, isPlaying: false, updatedAt: Date.now() });
+        }
+        // Automatically fade back into Auto-DJ Music on Deck B right where it left off!
+        if (autoFadeToMusicRef.current) {
+          handleFadeKaraokeToMusicRef.current(false);
+        }
+        return;
+      }
+
+      // 2. PURE KARAOKE MODE: Deck A & Deck B are Active / Pre-Cued Singer Decks
+      if (mode === 'karaoke') {
+        const finishedSinger = deck === 'A' ? deckAKaraokeSongRef.current : deckBKaraokeSongRef.current;
+        if (finishedSinger && onUpdateSongStatus) {
+          onUpdateSongStatus(finishedSinger.id, 'completed');
+        }
+        if (deck === 'A') setDeckAKaraokeSong(null);
+        else setDeckBKaraokeSong(null);
+        if (onUpdateVdjStage) {
+          onUpdateVdjStage({ active: false, isPlaying: false, updatedAt: Date.now() });
+        }
+        return;
+      }
+
+      // 3. DJ MODE (A or B) OR HYBRID MUSIC DECK (B): Continuous Auto-Advance from assigned DJ Crate
       if (!s.autoAdvanceQueue || s.playlist.length === 0) return;
       const finishedTrack = deck === 'A' ? s.deckATrack : s.deckBTrack;
       const currentIdx = finishedTrack ? s.playlist.findIndex((t) => t.id === finishedTrack.id) : -1;
-      // Find next programmatically playable track (bounded search so 50k playlists stay instant)
       const maxSearch = Math.min(s.playlist.length, 200);
       for (let offset = 1; offset <= maxSearch; offset += 1) {
         const candidate = s.playlist[(currentIdx + offset) % s.playlist.length];
@@ -1603,7 +1785,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         }
       }
     },
-    [isTrackPlayableOnDeck, loadTrackToDeck]
+    [isTrackPlayableOnDeck, loadTrackToDeck, onUpdateSongStatus, onUpdateVdjStage, roomState.currentSong]
   );
 
   useEffect(() => {
@@ -2272,6 +2454,128 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return Math.max(0, Number.isFinite(fallback) ? fallback : 0);
   }, []);
 
+  // Auto-detect real BPM, downbeat phase & waveform overview peaks whenever a local track loads
+  useEffect(() => {
+    const analyzeDeck = (
+      deck: 'A' | 'B',
+      track: DjDeckTrack | null,
+      setGrid: React.Dispatch<React.SetStateAction<DeckBeatGridState>>,
+      setPeaks: React.Dispatch<React.SetStateAction<number[] | null>>
+    ) => {
+      if (!track) {
+        setPeaks(null);
+        setGrid((prev) => ({ ...prev, loopActive: false, isAnalyzingBpm: false }));
+        return;
+      }
+
+      const cached = bpmCacheRef.current.get(track.id);
+      if (cached) {
+        setPeaks(cached.peaks);
+        setGrid((prev) => ({
+          ...prev,
+          baseBpm: cached.bpm,
+          gridOffsetSec: cached.gridOffsetSec,
+          bpmConfidence: 'detected',
+          isAnalyzingBpm: false,
+          loopActive: false,
+        }));
+        return;
+      }
+
+      // Reset loop & apply track metadata BPM if known while analyzing
+      setGrid((prev) => ({
+        ...prev,
+        baseBpm: track.bpm && track.bpm >= 65 && track.bpm <= 190 ? track.bpm : prev.baseBpm,
+        gridOffsetSec: 0,
+        loopActive: false,
+        bpmConfidence: track.bpm ? 'detected' : 'estimated',
+        isAnalyzingBpm: Boolean(track.source === 'local_file' && track.localObjectUrl),
+      }));
+      setPeaks(null);
+
+      if (track.source === 'local_file' && track.localObjectUrl) {
+        let cancelled = false;
+        void detectLocalAudioBpmAndGrid(track.localObjectUrl).then((res) => {
+          if (cancelled) return;
+          if (res) {
+            bpmCacheRef.current.set(track.id, res);
+            setPeaks(res.peaks);
+            setGrid((prev) => ({
+              ...prev,
+              baseBpm: res.bpm,
+              gridOffsetSec: res.gridOffsetSec,
+              bpmConfidence: 'detected',
+              isAnalyzingBpm: false,
+            }));
+          } else {
+            setGrid((prev) => ({ ...prev, isAnalyzingBpm: false }));
+          }
+        });
+        return () => {
+          cancelled = true;
+        };
+      }
+      return undefined;
+    };
+
+    const cleanA = analyzeDeck('A', deckATrack, setDeckABeatGrid, setDeckAPeaks);
+    return cleanA;
+  }, [deckATrack?.id, deckATrack?.localObjectUrl]);
+
+  useEffect(() => {
+    const track = deckBTrack;
+    if (!track) {
+      setDeckBPeaks(null);
+      setDeckBBeatGrid((prev) => ({ ...prev, loopActive: false, isAnalyzingBpm: false }));
+      return;
+    }
+    const cached = bpmCacheRef.current.get(track.id);
+    if (cached) {
+      setDeckBPeaks(cached.peaks);
+      setDeckBBeatGrid((prev) => ({
+        ...prev,
+        baseBpm: cached.bpm,
+        gridOffsetSec: cached.gridOffsetSec,
+        bpmConfidence: 'detected',
+        isAnalyzingBpm: false,
+        loopActive: false,
+      }));
+      return;
+    }
+    setDeckBBeatGrid((prev) => ({
+      ...prev,
+      baseBpm: track.bpm && track.bpm >= 65 && track.bpm <= 190 ? track.bpm : prev.baseBpm,
+      gridOffsetSec: 0,
+      loopActive: false,
+      bpmConfidence: track.bpm ? 'detected' : 'estimated',
+      isAnalyzingBpm: Boolean(track.source === 'local_file' && track.localObjectUrl),
+    }));
+    setDeckBPeaks(null);
+
+    if (track.source === 'local_file' && track.localObjectUrl) {
+      let cancelled = false;
+      void detectLocalAudioBpmAndGrid(track.localObjectUrl).then((res) => {
+        if (cancelled) return;
+        if (res) {
+          bpmCacheRef.current.set(track.id, res);
+          setDeckBPeaks(res.peaks);
+          setDeckBBeatGrid((prev) => ({
+            ...prev,
+            baseBpm: res.bpm,
+            gridOffsetSec: res.gridOffsetSec,
+            bpmConfidence: 'detected',
+            isAnalyzingBpm: false,
+          }));
+        } else {
+          setDeckBBeatGrid((prev) => ({ ...prev, isAnalyzingBpm: false }));
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [deckBTrack?.id, deckBTrack?.localObjectUrl]);
+
   // Transport controls per deck
   const toggleDeckPlayPause = useCallback(
     (deck: 'A' | 'B') => {
@@ -2445,6 +2749,152 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       recordCueBookmark(deck, track, target);
     },
     [recordCueBookmark]
+  );
+
+  // High-precision beat-locked loop monitor (wraps playback seamlessly at cue/loop out point)
+  useEffect(() => {
+    if (!((deckAPlaying && deckABeatGrid.loopActive) || (deckBPlaying && deckBBeatGrid.loopActive))) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const checkDeckLoop = (deck: 'A' | 'B') => {
+        const isPlay = deck === 'A' ? stateRef.current.deckAPlaying : stateRef.current.deckBPlaying;
+        const grid = deck === 'A' ? deckABeatGridRef.current : deckBBeatGridRef.current;
+        if (!isPlay || !grid.loopActive) return;
+        const pitchNow = deck === 'A' ? deckAPitchRef.current : deckBPitchRef.current;
+        const effBpm = Math.max(55, Math.min(220, grid.baseBpm * pitchNow));
+        const loopDurSec = grid.cueLoopBeats * (60 / effBpm);
+        const loopEndSec = grid.loopStartSec + loopDurSec;
+        const liveT = getLiveDeckTime(deck);
+        if (liveT >= loopEndSec - 0.025) {
+          seekDeck(deck, grid.loopStartSec);
+        }
+      };
+      checkDeckLoop('A');
+      checkDeckLoop('B');
+    }, 30);
+    return () => window.clearInterval(timer);
+  }, [deckAPlaying, deckBPlaying, deckABeatGrid.loopActive, deckBBeatGrid.loopActive, getLiveDeckTime, seekDeck]);
+
+  const handleSelectCuePreset = useCallback((deck: 'A' | 'B', beats: CueLoopBeatPreset) => {
+    const setGrid = deck === 'A' ? setDeckABeatGrid : setDeckBBeatGrid;
+    setGrid((prev) => ({ ...prev, cueLoopBeats: beats }));
+  }, []);
+
+  const handleToggleDeckLoop = useCallback(
+    (deck: 'A' | 'B') => {
+      const setGrid = deck === 'A' ? setDeckABeatGrid : setDeckBBeatGrid;
+      const curGrid = deck === 'A' ? deckABeatGridRef.current : deckBBeatGridRef.current;
+      if (curGrid.loopActive) {
+        setGrid((prev) => ({ ...prev, loopActive: false }));
+      } else {
+        const nowSec = getLiveDeckTime(deck);
+        setGrid((prev) => ({ ...prev, loopActive: true, loopStartSec: nowSec }));
+      }
+    },
+    [getLiveDeckTime]
+  );
+
+  const handleBeatJump = useCallback(
+    (deck: 'A' | 'B', direction: -1 | 1) => {
+      const grid = deck === 'A' ? deckABeatGridRef.current : deckBBeatGridRef.current;
+      const pitchNow = deck === 'A' ? deckAPitchRef.current : deckBPitchRef.current;
+      const effBpm = Math.max(55, Math.min(220, grid.baseBpm * pitchNow));
+      const jumpSec = grid.cueLoopBeats * (60 / effBpm) * direction;
+      const dur = deck === 'A' ? deckADuration : deckBDuration;
+      const target = Math.max(0, Math.min(Math.max(1, dur), getLiveDeckTime(deck) + jumpSec));
+      seekDeck(deck, target);
+      if (grid.loopActive) {
+        const setGrid = deck === 'A' ? setDeckABeatGrid : setDeckBBeatGrid;
+        setGrid((prev) => ({ ...prev, loopStartSec: target }));
+      }
+    },
+    [deckADuration, deckBDuration, getLiveDeckTime, seekDeck]
+  );
+
+  const handleTapBpm = useCallback((deck: 'A' | 'B') => {
+    const now = performance.now();
+    const taps = tapTimesRef.current[deck];
+    const recent = taps.length > 0 && now - taps[taps.length - 1] > 2200 ? [] : [...taps];
+    recent.push(now);
+    const trimmed = recent.slice(-6);
+    tapTimesRef.current[deck] = trimmed;
+
+    if (trimmed.length >= 2) {
+      let totalInterval = 0;
+      for (let i = 1; i < trimmed.length; i++) {
+        totalInterval += trimmed[i] - trimmed[i - 1];
+      }
+      const avgMs = totalInterval / (trimmed.length - 1);
+      if (avgMs > 250 && avgMs < 1100) {
+        const pitchNow = deck === 'A' ? deckAPitchRef.current : deckBPitchRef.current;
+        const tappedBaseBpm = Math.round((60000 / avgMs / Math.max(0.5, pitchNow)) * 10) / 10;
+        const setGrid = deck === 'A' ? setDeckABeatGrid : setDeckBBeatGrid;
+        setGrid((prev) => ({
+          ...prev,
+          baseBpm: Math.max(65, Math.min(195, tappedBaseBpm)),
+          bpmConfidence: 'tapped',
+        }));
+      }
+    }
+  }, []);
+
+  const handleNudgeGridOffset = useCallback((deck: 'A' | 'B', deltaSec: number) => {
+    const setGrid = deck === 'A' ? setDeckABeatGrid : setDeckBBeatGrid;
+    setGrid((prev) => ({
+      ...prev,
+      gridOffsetSec: Number((prev.gridOffsetSec + deltaSec).toFixed(3)),
+    }));
+  }, []);
+
+  // Precise Auto-BPM Synchronization & Beat Phase Match between Deck A and Deck B
+  const handleSyncDeckToOther = useCallback(
+    (slaveDeck: 'A' | 'B') => {
+      const masterDeck: 'A' | 'B' = slaveDeck === 'A' ? 'B' : 'A';
+      const slaveGrid = slaveDeck === 'A' ? deckABeatGridRef.current : deckBBeatGridRef.current;
+      const masterGrid = masterDeck === 'A' ? deckABeatGridRef.current : deckBBeatGridRef.current;
+      const masterPitch = masterDeck === 'A' ? deckAPitchRef.current : deckBPitchRef.current;
+      const masterEffBpm = masterGrid.baseBpm * masterPitch;
+
+      const slaveTrack = slaveDeck === 'A' ? stateRef.current.deckATrack : stateRef.current.deckBTrack;
+      const nextPitch = computeSyncedPitchRate(slaveGrid.baseBpm, masterEffBpm);
+
+      if (slaveTrack?.source === 'local_file') {
+        if (slaveDeck === 'A') setDeckAPitch(nextPitch);
+        else setDeckBPitch(nextPitch);
+      } else {
+        // For streaming/YouTube tracks (fixed playbackRate = 1.0), align grid BPM so visual beat-match stays locked
+        const setSlaveGrid = slaveDeck === 'A' ? setDeckABeatGrid : setDeckBBeatGrid;
+        setSlaveGrid((prev) => ({
+          ...prev,
+          baseBpm: Math.round(masterEffBpm * 10) / 10,
+        }));
+      }
+
+      // Snap beat phase cleanly onto the master deck when both are playable
+      const slaveEffBpm = slaveTrack?.source === 'local_file' ? slaveGrid.baseBpm * nextPitch : masterEffBpm;
+      const masterTime = getLiveDeckTime(masterDeck);
+      const slaveTime = getLiveDeckTime(slaveDeck);
+      if (isTrackPlayableOnDeck(slaveTrack) && (stateRef.current.deckAPlaying || stateRef.current.deckBPlaying)) {
+        const alignedSec = computePhaseMatchedSeekSec(
+          slaveTime,
+          slaveEffBpm,
+          slaveGrid.gridOffsetSec,
+          masterTime,
+          masterEffBpm,
+          masterGrid.gridOffsetSec
+        );
+        if (Math.abs(alignedSec - slaveTime) > 0.015) {
+          seekDeck(slaveDeck, alignedSec);
+        }
+      }
+
+      setFadeBanner({
+        type: 'success',
+        text: `Deck ${slaveDeck} Auto-Synced to Deck ${masterDeck} (${masterEffBpm.toFixed(1)} BPM · Phase Aligned)`,
+      });
+    },
+    [getLiveDeckTime, isTrackPlayableOnDeck, seekDeck]
   );
 
   const setDeckCueHere = useCallback(
@@ -2812,70 +3262,310 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   }, [applyLiveAudioGains, getLiveDeckTime, isTrackPlayableOnDeck, loadTrackToDeck, pauseDeckImmediate, recordCueBookmark, seekDeck, toggleDeckPlayPause]);
 
   // =========================================================================
-  // FADE TO KARAOKE (FADE OUT DJ DECK, BOOKMARK EXACT CUE, JUMP TO KARAOKE)
+  // UNIFIED HYBRID HANDOFF: KARAOKE (DECK A) <-> AUTO-DJ MUSIC (DECK B)
   // =========================================================================
-  const handleFadeBackToKaraoke = useCallback(() => {
-    const s = stateRef.current;
-    const durationMs = s.fadeDurationMs || 3500;
-    if (activeFadeIntervalRef.current) {
-      window.clearInterval(activeFadeIntervalRef.current);
-      activeFadeIntervalRef.current = null;
-    }
+  const handleFadeKaraokeToMusicB = useCallback(
+    (markComplete: boolean = true) => {
+      const s = stateRef.current;
+      const durationMs = Math.max(600, Math.min(8000, s.fadeDurationMs || 3500));
 
-    // Bookmark the currently active DJ deck's exact playback timestamp before fading out
-    const activeDeck: 'A' | 'B' | null = s.deckAPlaying ? 'A' : s.deckBPlaying ? 'B' : null;
-    if (activeDeck) {
-      const activeTrack = activeDeck === 'A' ? s.deckATrack : s.deckBTrack;
-      if (activeTrack) {
-        recordCueBookmark(activeDeck, activeTrack, getLiveDeckTime(activeDeck));
-      }
-    }
-
-    const hadPlayingDeck = Boolean(activeDeck);
-    // Switch workspace to Live Karaoke Venue
-    onSwitchMode('venue');
-    if (roomState.currentSong) {
-      window.dispatchEvent(new CustomEvent('crowdpilot:karaoke-fade-in', { detail: { durationMs } }));
-    }
-
-    if (!hadPlayingDeck) return;
-
-    setIsAutoFading(true);
-    // Smoothly fade out active DJ decks over durationMs, then pause cleanly at exact position
-    const stepMs = 75;
-    const totalSteps = Math.max(1, Math.round(durationMs / stepMs));
-    let step = 0;
-
-    activeFadeIntervalRef.current = window.setInterval(() => {
-      step += 1;
-      const progress = Math.min(1, step / totalSteps);
-      const eased = Math.cos((progress * Math.PI) / 2);
-      fadeMultiplierARef.current = eased;
-      fadeMultiplierBRef.current = eased;
-      applyLiveAudioGains();
-
-      if (progress >= 1) {
-        if (activeFadeIntervalRef.current) {
-          window.clearInterval(activeFadeIntervalRef.current);
-          activeFadeIntervalRef.current = null;
+      if (markComplete) {
+        const activeSinger = deckAKaraokeSongRef.current || roomState.currentSong;
+        if (activeSinger && onUpdateSongStatus) {
+          onUpdateSongStatus(activeSinger.id, 'completed');
         }
-        const latest = stateRef.current;
-        const finalDeck: 'A' | 'B' | null = latest.deckAPlaying ? 'A' : latest.deckBPlaying ? 'B' : null;
-        if (finalDeck) {
-          const finalTrack = finalDeck === 'A' ? latest.deckATrack : latest.deckBTrack;
-          if (finalTrack) {
-            recordCueBookmark(finalDeck, finalTrack, getLiveDeckTime(finalDeck));
+        setDeckAKaraokeSong(null);
+      }
+
+      if (onUpdateVdjStage) {
+        onUpdateVdjStage({ active: false, isPlaying: false, updatedAt: Date.now() });
+      }
+
+      // Ensure Auto-Advance stays ON for Deck B's assigned house playlist
+      stateRef.current.autoAdvanceQueue = true;
+      setAutoAdvanceQueue(true);
+
+      // Resolve Deck B track & exact saved cue bookmark
+      const bookmark = s.cueBookmark?.deck === 'B' ? s.cueBookmark : null;
+      let targetTrack: DjDeckTrack | null = isTrackPlayableOnDeck(s.deckBTrack) ? s.deckBTrack : null;
+      let resumeSec = 0;
+
+      if (bookmark) {
+        const bmTrack =
+          (s.deckBTrack?.id === bookmark.trackId ? s.deckBTrack : null) ||
+          s.playlist.find((t) => t.id === bookmark.trackId) ||
+          null;
+        if (bmTrack && isTrackPlayableOnDeck(bmTrack)) {
+          targetTrack = bmTrack;
+          resumeSec = bookmark.positionSec || 0;
+        }
+      } else if (targetTrack) {
+        resumeSec = getLiveDeckTime('B');
+      }
+
+      if (!targetTrack) {
+        targetTrack = s.playlist.find((t) => isTrackPlayableOnDeck(t)) || null;
+        resumeSec = 0;
+      }
+
+      if (!targetTrack) {
+        pauseDeckImmediate('A');
+        setFadeBanner({
+          type: 'warn',
+          text: 'Karaoke ended. Add a Local or YouTube track to the DJ Crate so Deck B can auto-fade into music.',
+        });
+        return;
+      }
+
+      // Start or resume Deck B at exact saved position, then smoothly glide Crossfader A -> B
+      if (s.deckBTrack?.id === targetTrack.id) {
+        if (resumeSec > 0) seekDeck('B', resumeSec);
+        if (!stateRef.current.deckBPlaying) {
+          toggleDeckPlayPause('B');
+        }
+      } else {
+        loadTrackToDeck('B', targetTrack, { autoplay: true, startSec: resumeSec });
+      }
+
+      runAutoCrossfade(1);
+      setFadeBanner({
+        type: 'success',
+        text: `Fading to Auto-DJ Music on Deck B: "${targetTrack.title}" from ${formatClock(resumeSec)}`,
+      });
+
+      // Pause Deck A cleanly once the crossfade completes
+      window.setTimeout(() => {
+        if (stateRef.current.crossfader >= 0.92) {
+          pauseDeckImmediate('A');
+        }
+      }, durationMs + 150);
+    },
+    [
+      getLiveDeckTime,
+      isTrackPlayableOnDeck,
+      loadTrackToDeck,
+      onUpdateSongStatus,
+      onUpdateVdjStage,
+      pauseDeckImmediate,
+      roomState.currentSong,
+      runAutoCrossfade,
+      seekDeck,
+      toggleDeckPlayPause,
+    ]
+  );
+
+  useEffect(() => {
+    handleFadeKaraokeToMusicRef.current = handleFadeKaraokeToMusicB;
+  }, [handleFadeKaraokeToMusicB]);
+
+  const handleFadeMusicBToKaraokeA = useCallback(() => {
+    const s = stateRef.current;
+    const durationMs = Math.max(600, Math.min(8000, s.fadeDurationMs || 3500));
+
+    // Bookmark Deck B's exact live second before fading out so returning picks up seamlessly
+    if (s.deckBTrack) {
+      const exactBPos = getLiveDeckTime('B');
+      recordCueBookmark('B', s.deckBTrack, exactBPos);
+    }
+
+    if (s.deckATrack && isTrackPlayableOnDeck(s.deckATrack) && !s.deckAPlaying) {
+      toggleDeckPlayPause('A');
+    }
+
+    runAutoCrossfade(0);
+
+    // Broadcast Karaoke Deck A video to Stage TV if it's a YouTube karaoke track
+    if (s.deckATrack?.source === 'youtube' && s.deckATrack.youtubeId && onUpdateVdjStage) {
+      const singer = deckAKaraokeSongRef.current || roomState.currentSong;
+      onUpdateVdjStage({
+        active: true,
+        mode: 'karaoke',
+        youtubeId: s.deckATrack.youtubeId,
+        title: singer?.songTitle || s.deckATrack.title,
+        artist: singer?.artist || s.deckATrack.artist,
+        singerName: singer?.singerName || 'Singer',
+        keyShift: singer?.keyShift || 0,
+        isPlaying: true,
+        positionSec: getLiveDeckTime('A'),
+        updatedAt: Date.now(),
+      });
+    }
+
+    setFadeBanner({
+      type: 'info',
+      text: 'Fading to Karaoke Stage (Deck A) — Deck B music position bookmarked.',
+    });
+
+    window.setTimeout(() => {
+      if (stateRef.current.crossfader <= 0.08) {
+        const latestB = stateRef.current.deckBTrack;
+        if (latestB) {
+          recordCueBookmark('B', latestB, getLiveDeckTime('B'));
+        }
+        pauseDeckImmediate('B');
+      }
+    }, durationMs + 150);
+  }, [
+    getLiveDeckTime,
+    isTrackPlayableOnDeck,
+    onUpdateVdjStage,
+    pauseDeckImmediate,
+    recordCueBookmark,
+    roomState.currentSong,
+    runAutoCrossfade,
+    toggleDeckPlayPause,
+  ]);
+
+  // Load any Singer Rotation Karaoke song onto Deck A (or pre-cue on Deck B in Karaoke mode)
+  const handleLoadKaraokeSongToDeck = useCallback(
+    async (deck: 'A' | 'B', song: SongRequest, autoplay: boolean = true) => {
+      setLoadingKaraokeSongId(song.id);
+      try {
+        let resolvedYoutubeId = song.youtubeId || '';
+        let resolvedThumb = song.thumbnailUrl;
+        let resolvedDuration = song.durationSec || 210;
+
+        // Extract YouTube ID from streamUrl if present
+        if (!resolvedYoutubeId && song.streamUrl) {
+          const match = song.streamUrl.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/);
+          if (match?.[1]) resolvedYoutubeId = match[1];
+        }
+
+        // Auto-resolve Karaoke lyric track via YouTube Search if not already attached
+        if (!resolvedYoutubeId && song.source !== 'local' && song.source !== 'local_file') {
+          const token = localStorage.getItem('pulsebeat_token') || '';
+          const headers: Record<string, string> =
+            token && token !== 'demo_guest_token' ? { Authorization: `Bearer ${token}` } : {};
+          const q = `${song.songTitle} ${song.artist || ''} karaoke lyrics`.trim();
+          const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&mode=karaoke&limit=3`, {
+            headers,
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const list: StreamingPlaylistItem[] = Array.isArray(data.tracks)
+              ? data.tracks
+              : Array.isArray(data.results)
+                ? data.results
+                : [];
+            const best = list.find((item) => Boolean(item.youtubeId));
+            if (best?.youtubeId) {
+              resolvedYoutubeId = best.youtubeId;
+              resolvedThumb = best.thumbnailUrl || resolvedThumb;
+              resolvedDuration = best.durationSec || resolvedDuration;
+            }
           }
         }
-        pauseDeckImmediate('A');
-        pauseDeckImmediate('B');
-        fadeMultiplierARef.current = 1;
-        fadeMultiplierBRef.current = 1;
-        applyLiveAudioGains();
-        setIsAutoFading(false);
+
+        const isLocal = Boolean(song.streamUrl && (song.streamUrl.startsWith('blob:') || song.source === 'local_file'));
+        const track: DjDeckTrack = {
+          id: `karaoke_${song.id}_${Date.now().toString(36)}`,
+          title: `${song.songTitle} (${song.singerName})`,
+          artist: song.artist || 'Karaoke Stage',
+          durationSec: resolvedDuration,
+          source: isLocal ? 'local_file' : 'youtube',
+          youtubeId: resolvedYoutubeId || undefined,
+          localObjectUrl: isLocal ? song.streamUrl : undefined,
+          streamUrl: song.streamUrl || (resolvedYoutubeId ? `https://www.youtube.com/watch?v=${resolvedYoutubeId}` : undefined),
+          thumbnailUrl: resolvedThumb,
+          genre: song.genre || 'Karaoke',
+          addedAt: Date.now(),
+        };
+
+        if (!track.youtubeId && !track.localObjectUrl) {
+          setFadeBanner({
+            type: 'warn',
+            text: `Could not auto-find a karaoke video for "${song.songTitle}". Use YouTube Search below to pick one manually.`,
+          });
+          setCrateTab('search');
+          setSearchQuery(`${song.songTitle} ${song.artist || ''} karaoke`.trim());
+          return;
+        }
+
+        // In Hybrid mode, bookmark Deck B's exact spot and smoothly fade B -> A when starting a singer on Deck A
+        const s = stateRef.current;
+        if (deck === 'A' && autoplay && workflowModeRef.current === 'both' && s.deckBPlaying && s.deckBTrack) {
+          recordCueBookmark('B', s.deckBTrack, getLiveDeckTime('B'));
+        }
+
+        if (deck === 'A') setDeckAKaraokeSong(song);
+        else setDeckBKaraokeSong(song);
+
+        loadTrackToDeck(deck, track, { autoplay, startSec: 0 });
+
+        if (onUpdateSongStatus) {
+          onUpdateSongStatus(song.id, deck === 'A' && autoplay ? 'playing' : 'calling_singer');
+        }
+
+        if (deck === 'A' && autoplay) {
+          runAutoCrossfade(0);
+          if (workflowModeRef.current === 'both' && s.deckBPlaying) {
+            const dur = Math.max(600, Math.min(8000, s.fadeDurationMs || 3500));
+            window.setTimeout(() => {
+              if (stateRef.current.crossfader <= 0.08) {
+                if (stateRef.current.deckBTrack) {
+                  recordCueBookmark('B', stateRef.current.deckBTrack, getLiveDeckTime('B'));
+                }
+                pauseDeckImmediate('B');
+              }
+            }, dur + 150);
+          }
+
+          if (onUpdateVdjStage && resolvedYoutubeId) {
+            onUpdateVdjStage({
+              active: true,
+              mode: 'karaoke',
+              youtubeId: resolvedYoutubeId,
+              title: song.songTitle,
+              artist: song.artist || '',
+              singerName: song.singerName,
+              keyShift: song.keyShift || 0,
+              isPlaying: true,
+              positionSec: 0,
+              updatedAt: Date.now(),
+            });
+          }
+        }
+
+        setFadeBanner({
+          type: 'success',
+          text: `${deck === 'A' ? 'Live on Karaoke Deck A' : 'Pre-cued on Deck B'}: ${song.singerName} — "${song.songTitle}"`,
+        });
+      } finally {
+        setLoadingKaraokeSongId(null);
       }
-    }, stepMs);
-  }, [applyLiveAudioGains, getLiveDeckTime, onSwitchMode, pauseDeckImmediate, recordCueBookmark, roomState.currentSong]);
+    },
+    [
+      getLiveDeckTime,
+      loadTrackToDeck,
+      onUpdateSongStatus,
+      onUpdateVdjStage,
+      pauseDeckImmediate,
+      recordCueBookmark,
+      runAutoCrossfade,
+    ]
+  );
+
+  // Listen for direct deck loads from Media Library dock or HostTrackLoadModal
+  useEffect(() => {
+    const handleDirectDeckLoad = (ev: Event) => {
+      const custom = ev as CustomEvent<{
+        deck?: 'A' | 'B';
+        track?: DjDeckTrack;
+        autoplay?: boolean;
+      }>;
+      const track = custom.detail?.track;
+      if (!track) return;
+      const targetDeck: 'A' | 'B' = custom.detail?.deck || 'A';
+      setPlaylist((prev) => (prev.some((p) => p.id === track.id) ? prev : [track, ...prev]));
+      loadTrackToDeck(targetDeck, track, { autoplay: Boolean(custom.detail?.autoplay), startSec: 0 });
+      setFadeBanner({
+        type: 'success',
+        text: `Loaded "${track.title}" onto Deck ${targetDeck}`,
+      });
+    };
+    window.addEventListener('showdrive:load-deck', handleDirectDeckLoad);
+    return () => window.removeEventListener('showdrive:load-deck', handleDirectDeckLoad);
+  }, [loadTrackToDeck]);
 
   // =========================================================================
   // HARDWARE WEB MIDI CONTROLLER BINDING (ACTIVE WHEN DJ STUDIO IS VISIBLE)
@@ -4055,7 +4745,22 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className={`text-[11px] font-black uppercase tracking-wider shrink-0 ${accentText}`}>Deck {deck}</span>
+                <span className={`text-[11px] font-black uppercase tracking-wider shrink-0 ${accentText}`}>
+                  {workflowMode === 'both'
+                    ? isA
+                      ? 'Deck A · Karaoke'
+                      : 'Deck B · Music'
+                    : workflowMode === 'karaoke'
+                      ? isA
+                        ? 'Deck A · Stage'
+                        : 'Deck B · Next'
+                      : `Deck ${deck}`}
+                </span>
+                {(isA ? deckAKaraokeSong : deckBKaraokeSong) && (
+                  <span className="px-1.5 py-0 rounded border border-cyan-500/45 bg-cyan-950/60 text-cyan-200 text-[9px] font-black truncate max-w-[130px]">
+                    🎤 {(isA ? deckAKaraokeSong : deckBKaraokeSong)?.singerName}
+                  </span>
+                )}
                 {track && (
                   <span className={`px-1 py-0 rounded border text-[9px] font-bold shrink-0 ${getSourceAccent(track.source)}`}>
                     {getSourceLabel(track.source)}
@@ -4074,7 +4779,15 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               </div>
               <div className="flex items-baseline gap-1.5 min-w-0">
                 <h3 className="text-xs font-bold text-white truncate">
-                  {track ? track.title : 'Empty Deck — Load from Crate'}
+                  {track
+                    ? track.title
+                    : workflowMode === 'both' && isA
+                      ? 'Karaoke Stage Ready — Load Singer Below'
+                      : workflowMode === 'karaoke'
+                        ? isA
+                          ? 'Active Singer Deck — Load from Rotation'
+                          : 'Next Singer Deck — Pre-Cue from Rotation'
+                        : 'Empty Deck — Load from Crate'}
                 </h3>
                 {track?.artist && (
                   <span className="text-[10px] text-neutral-400 truncate hidden sm:inline">
@@ -4109,8 +4822,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           </div>
         </div>
 
-        {/* Media Viewport (YouTube Player, Official Platform Embed, or Local Waveform Deck) */}
-        <div className="relative rounded-lg overflow-hidden bg-neutral-950 border border-neutral-800 h-[88px] xl:h-[96px] 2xl:h-[112px] flex items-center justify-center shrink-0">
+        {/* YouTube / Official Platform Embed Video Frame (compact when active; hidden for local/empty so Beat Grid takes center stage) */}
+        <div
+          className={`relative rounded-lg overflow-hidden bg-neutral-950 border border-neutral-800 shrink-0 ${
+            track?.source === 'youtube' || isEmbedOnly ? 'h-[62px] xl:h-[68px] flex items-center justify-center' : 'hidden'
+          }`}
+        >
           {/* Always keep YT mount div in DOM so YT.Player stays alive across track switches */}
           <div
             ref={ytMountRef}
@@ -4127,90 +4844,47 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               loading="lazy"
             />
           )}
-
-          {track?.source === 'local_file' && (
-            <div className="w-full h-full p-4 flex flex-col justify-between bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950">
-              <div className="flex items-center justify-between text-[11px] text-neutral-400">
-                <span className="truncate font-mono">{track.localFileName || track.title}</span>
-                <span className="text-cyan-300 font-bold shrink-0 ml-2">5-Stem Matrix · 3-Band EQ</span>
-              </div>
-              {isMissingLocalBlob ? (
-                <div className="text-center space-y-2">
-                  <p className="text-xs text-amber-300 font-semibold">
-                    Browser refreshed — re-select this local file to restore playback.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer"
-                  >
-                    Reload Local File
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {/* Click-to-Seek Waveform Visual with Amber Cue Point Marker */}
-                  <div
-                    role="slider"
-                    tabIndex={0}
-                    aria-label={`Deck ${deck} waveform seek`}
-                    aria-valuemin={0}
-                    aria-valuemax={Math.max(1, duration)}
-                    aria-valuenow={Math.floor(curTime)}
-                    onClick={(e) => {
-                      if (!canControlDeck || duration <= 0) return;
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                      seekDeck(deck, ratio * duration);
-                    }}
-                    className="w-full h-12 rounded-lg bg-neutral-950/90 border border-neutral-800 hover:border-neutral-700 relative overflow-hidden flex items-center px-2 gap-1 cursor-pointer select-none"
-                    title="Click anywhere on waveform to seek, then click Set Cue"
-                  >
-                    {Array.from({ length: 36 }).map((_, idx) => {
-                      const barPct = ((idx + 1) / 36) * 100;
-                      const active = barPct <= pct;
-                      const height = 22 + ((idx * 17 + (isA ? 7 : 13)) % 68);
-                      return (
-                        <div
-                          key={idx}
-                          className={`flex-1 rounded-sm transition-colors ${
-                            active
-                              ? isA
-                                ? 'bg-cyan-400'
-                                : 'bg-amber-400'
-                              : 'bg-neutral-800'
-                          }`}
-                          style={{ height: `${height}%` }}
-                        />
-                      );
-                    })}
-                    {/* Live Cue Point Pin */}
-                    <div
-                      className="absolute top-0 bottom-0 w-0.5 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] pointer-events-none"
-                      style={{ left: `${cuePct}%` }}
-                    >
-                      <span className="absolute top-0.5 left-1 px-1 rounded bg-amber-400 text-neutral-950 text-[8px] font-black leading-tight">
-                        CUE
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-neutral-400 tabular-nums">
-                    <span className={cueSec > 0 ? 'text-amber-300 font-bold' : ''}>
-                      CUE: {formatClock(cueSec)}
-                    </span>
-                    <span>TEMPO: {((pitch - 1) * 100 >= 0 ? '+' : '') + ((pitch - 1) * 100).toFixed(1)}%</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {!track && (
-            <div className="text-center px-4 text-neutral-500 text-xs">
-              Select a track from the DJ Crate below or drop local audio files to load Deck {deck}.
-            </div>
-          )}
         </div>
+
+        {/* Missing Local File Reconnect Notice */}
+        {track?.source === 'local_file' && isMissingLocalBlob && (
+          <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/50 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-amber-200 truncate">
+              Browser refreshed — re-select local file to restore playback.
+            </span>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="sd-brand-cyan-solid px-2 py-0.5 rounded text-[10px] font-black cursor-pointer shrink-0"
+            >
+              Reload
+            </button>
+          </div>
+        )}
+
+        {/* GLOWING PULSING BEAT GRID / LIVE FREQUENCY SPECTRUM + CUE-LENGTH PRESETS */}
+        <DeckBeatGridVisualizer
+          deck={deck}
+          viewMode={visualViewMode}
+          onChangeViewMode={setVisualViewMode}
+          isPlaying={isPlaying}
+          canControl={canControlDeck}
+          getLiveTime={() => getLiveDeckTime(deck)}
+          durationSec={duration}
+          cueSec={cueSec}
+          pitchRate={pitch}
+          beatGrid={isA ? deckABeatGrid : deckBBeatGrid}
+          waveformPeaks={isA ? deckAPeaks : deckBPeaks}
+          analyserNode={(isA ? webAudioARef.current : webAudioBRef.current)?.analyser || null}
+          roomEq={roomEq}
+          onSelectCuePreset={(beats) => handleSelectCuePreset(deck, beats)}
+          onToggleLoop={() => handleToggleDeckLoop(deck)}
+          onBeatJump={(dir) => handleBeatJump(deck, dir)}
+          onTapBpm={() => handleTapBpm(deck)}
+          onNudgeGridOffset={(delta) => handleNudgeGridOffset(deck, delta)}
+          onSeekToSec={(sec) => seekDeck(deck, sec)}
+          onOpenRoomTuning={() => setIsRoomTuneOpen(true)}
+        />
 
         {/* DRM / Official Embed Helper Strip */}
         {isEmbedOnly && track && (
@@ -4545,20 +5219,65 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-1.5">
             <Disc3 className="w-4 h-4 text-cyan-400 shrink-0" />
-            <h2 className="text-xs font-black text-white tracking-tight whitespace-nowrap">Double-Deck DJ Booth</h2>
+            <h2 className="text-xs font-black text-white tracking-tight whitespace-nowrap">
+              {workflowMode === 'dj'
+                ? 'Dual-Deck DJ Booth'
+                : workflowMode === 'karaoke'
+                  ? 'Dual-Deck Karaoke Stage'
+                  : 'Unified DJ + Karaoke Console'}
+            </h2>
           </div>
 
           {cueBookmark && (
             <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[10px]">
               <Bookmark className="w-3 h-3 text-amber-400 shrink-0" />
-              <span className="text-neutral-400">Cue:</span>
-              <span className="text-white font-semibold max-w-[170px] truncate">{cueBookmark.title}</span>
+              <span className="text-neutral-400">Saved Cue (Deck {cueBookmark.deck}):</span>
+              <span className="text-white font-semibold max-w-[160px] truncate">{cueBookmark.title}</span>
               <span className="font-mono text-amber-300 tabular-nums">{formatClock(cueBookmark.positionSec)}</span>
             </div>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Hybrid Karaoke <-> Auto-DJ Deck B Instant Crossfade Buttons */}
+          {workflowMode === 'both' && (
+            <>
+              <button
+                type="button"
+                disabled={isAutoFading}
+                onClick={() => handleFadeMusicBToKaraokeA()}
+                className="sd-brand-cyan-solid px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                title="Bookmark Deck B music position and smoothly fade to Karaoke Stage (Deck A)"
+              >
+                <Mic2 className="w-3 h-3" />
+                <span>Fade → Karaoke (A)</span>
+              </button>
+              <button
+                type="button"
+                disabled={isAutoFading}
+                onClick={() => handleFadeKaraokeToMusicB(true)}
+                className="sd-brand-gold-solid px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                title="Smoothly fade back to Auto-DJ Music on Deck B right where it left off"
+              >
+                <ArrowRightLeft className="w-3 h-3" />
+                <span>Fade → Music (B)</span>
+              </button>
+            </>
+          )}
+
+          {/* Launch Big Screen Stage TV */}
+          {onLaunchBigScreen && (
+            <button
+              type="button"
+              onClick={onLaunchBigScreen}
+              className="sd-brand-cyan px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              title="Open Big Screen TV / Stage Display window"
+            >
+              <Tv2 className="w-3 h-3" />
+              <span>Stage TV</span>
+            </button>
+          )}
+
           {/* VDJ Official Music Video Preview Toggle Button */}
           <button
             type="button"
@@ -4582,7 +5301,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           >
             <Sliders className="w-3 h-3 text-cyan-300" />
             <span>
-              {midiDevices.length > 0 ? `MIDI: ${midiDevices[0].name.slice(0, 16)}` : 'MIDI'}
+              {midiDevices.length > 0 ? `MIDI: ${midiDevices[0].name.slice(0, 14)}` : 'MIDI'}
             </span>
           </button>
 
@@ -4602,29 +5321,43 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <span>{micTalkover ? 'Talkover -80%' : 'Talkover'}</span>
           </button>
 
+          {/* Host Cam & Audience Quick Utilities */}
+          {onOpenHostCam && (
+            <button
+              type="button"
+              onClick={onOpenHostCam}
+              className="sd-brand-btn px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              title="Open Host Camera & OBS Overlay Controls"
+            >
+              <Camera className="w-3 h-3 text-cyan-300" />
+              <span className="hidden xl:inline">Cam</span>
+            </button>
+          )}
+          {onOpenAudience && (
+            <button
+              type="button"
+              onClick={onOpenAudience}
+              className="sd-brand-btn px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              title="View Connected Audience & Singer Roster"
+            >
+              <Users className="w-3 h-3 text-amber-300" />
+              <span className="hidden xl:inline">
+                Crowd ({roomState.leaderboard?.length || 0})
+              </span>
+            </button>
+          )}
+
           {/* Booth Setup, Licensing & Hardware Guide Toggle */}
           <button
             type="button"
             onClick={() => setShowBoothGuide((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
               showBoothGuide ? 'sd-brand-gold' : 'sd-brand-btn'
             }`}
             title="Licensing, streaming DRM, hardware MIDI, and pre-show soundcheck guide"
           >
             <Info className="w-3 h-3 text-amber-300" />
-            <span>Guide</span>
-          </button>
-
-          {/* Fade Out Dual-Deck & Jump to Karaoke Stage (always available to bookmark spot and switch) */}
-          <button
-            type="button"
-            disabled={isAutoFading}
-            onClick={handleFadeBackToKaraoke}
-            className="sd-brand-cyan-solid px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-            title="Fade out DJ deck, save exact cue timestamp, and switch cleanly to Karaoke"
-          >
-            <Tv2 className="w-3 h-3" />
-            <span>{roomState.currentSong ? 'Fade to Karaoke' : 'Jump to Karaoke'}</span>
+            <span className="hidden 2xl:inline">Guide</span>
           </button>
         </div>
       </div>
@@ -5112,8 +5845,81 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
       )}
 
-      {/* MAIN DUAL-DECK + CENTER 2-CHANNEL MIXER WORKSPACE */}
-      <div className="shrink-0 grid grid-cols-1 xl:grid-cols-12 gap-2 items-stretch">
+      {/* COMPACT LIVE TRANSPORT BAR (shown only when Bottom Dock is Expanded for Game Shows / Library) */}
+      {dockExpanded && (
+        <div className="shrink-0 rounded-xl bg-neutral-900/95 border border-neutral-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[10px] font-black uppercase text-cyan-400">Deck A</span>
+            <button
+              type="button"
+              disabled={!isTrackPlayableOnDeck(deckATrack)}
+              onClick={() => toggleDeckPlayPause('A')}
+              className={`sd-chrome-btn ${deckAPlaying ? 'sd-chrome-pause' : 'sd-chrome-play'} px-2 py-0.5 rounded text-[10px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-40`}
+            >
+              {deckAPlaying ? <Pause className="w-2.5 h-2.5 fill-current" /> : <Play className="w-2.5 h-2.5 fill-current" />}
+              <span>{deckAPlaying ? 'Pause' : 'Play'}</span>
+            </button>
+            <span className="text-[11px] text-white font-semibold truncate max-w-[180px]">
+              {deckATrack ? deckATrack.title : 'Empty'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-black text-cyan-400">A</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={crossfader}
+              onChange={(e) => setCrossfader(Number(e.target.value))}
+              className="w-24 h-1.5 accent-white"
+              aria-label="Compact Crossfader"
+            />
+            <span className="text-[10px] font-black text-amber-300">B</span>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[10px] font-black uppercase text-amber-300">Deck B</span>
+            <button
+              type="button"
+              disabled={!isTrackPlayableOnDeck(deckBTrack)}
+              onClick={() => toggleDeckPlayPause('B')}
+              className={`sd-chrome-btn ${deckBPlaying ? 'sd-chrome-pause' : 'sd-chrome-play'} px-2 py-0.5 rounded text-[10px] font-black flex items-center gap-1 cursor-pointer disabled:opacity-40`}
+            >
+              {deckBPlaying ? <Pause className="w-2.5 h-2.5 fill-current" /> : <Play className="w-2.5 h-2.5 fill-current" />}
+              <span>{deckBPlaying ? 'Pause' : 'Play'}</span>
+            </button>
+            <span className="text-[11px] text-white font-semibold truncate max-w-[180px]">
+              {deckBTrack ? deckBTrack.title : 'Empty'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* MASTER VISUAL BEAT-MATCH PHASE BAR + AUTO-BPM SYNC + VIEW SWITCH + AUTO ROOM TUNING */}
+      {!dockExpanded && (
+        <BeatMatchPhaseBar
+          deckAPlaying={deckAPlaying}
+          deckBPlaying={deckBPlaying}
+          getLiveTimeA={() => getLiveDeckTime('A')}
+          getLiveTimeB={() => getLiveDeckTime('B')}
+          deckAPitch={deckAPitch}
+          deckBPitch={deckBPitch}
+          beatGridA={deckABeatGrid}
+          beatGridB={deckBBeatGrid}
+          visualViewMode={visualViewMode}
+          onChangeVisualViewMode={setVisualViewMode}
+          onSyncDeckToOther={handleSyncDeckToOther}
+          roomEq={roomEq}
+          onChangeRoomEq={setRoomEq}
+          isRoomTuneOpen={isRoomTuneOpen}
+          onSetRoomTuneOpen={setIsRoomTuneOpen}
+        />
+      )}
+
+      {/* MAIN DUAL-DECK + CENTER 2-CHANNEL MIXER WORKSPACE (kept mounted via CSS hidden when dock expanded so audio never stops) */}
+      <div className={dockExpanded ? 'hidden' : 'shrink-0 grid grid-cols-1 xl:grid-cols-12 gap-2 items-stretch'}>
         {/* DECK A */}
         <div className="xl:col-span-5">{renderDeckPanel('A')}</div>
 
@@ -5369,6 +6175,26 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
             </button>
 
+            {/* Hybrid Mode Auto-Fade Back to Music (Deck B) Checkbox */}
+            {workflowMode === 'both' && (
+              <label
+                className={`w-full py-1 px-2 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer select-none transition ${
+                  autoFadeToMusicAfterKaraoke
+                    ? 'bg-amber-950/40 border-amber-400/45 text-amber-200'
+                    : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                }`}
+                title="When a Karaoke song finishes on Deck A, automatically crossfade back into Auto-DJ Music on Deck B right where it left off"
+              >
+                <input
+                  type="checkbox"
+                  checked={autoFadeToMusicAfterKaraoke}
+                  onChange={(e) => setAutoFadeToMusicAfterKaraoke(e.target.checked)}
+                  className="w-3 h-3 accent-amber-400 rounded cursor-pointer shrink-0"
+                />
+                <span className="truncate">Auto-Fade → Music B</span>
+              </label>
+            )}
+
             {/* Cross-Deck Live Stem Mashup Controls */}
             <div className="pt-1 border-t border-neutral-800/80 space-y-1">
               <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-neutral-400">
@@ -5423,30 +6249,61 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         <div className="xl:col-span-5">{renderDeckPanel('B')}</div>
       </div>
 
-      {/* DJ CRATE: VIRTUALDJ-STYLE FLEX-FILL BOTTOM BROWSER (Scrolls Internally, Zero Outer Page Scroll) */}
+      {/* ADAPTIVE BOTTOM DOCK: VIRTUALDJ-STYLE FLEX-FILL BROWSER (Scrolls Internally, Zero Outer Page Scroll) */}
       <div className="flex-1 min-h-[180px] flex flex-col overflow-hidden rounded-xl bg-neutral-900/90 border border-neutral-800 p-2.5 gap-1.5">
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1 p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 overflow-x-auto max-w-full">
-            <button
-              type="button"
-              onClick={() => setCrateTab('queue')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'queue' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <ListMusic className="w-3.5 h-3.5" />
-              <span>DJ Crate ({playlist.length.toLocaleString()})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCrateTab('stems_vault')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'stems_vault' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Saved Stems ({stemCatalogEntries.length})</span>
-            </button>
+            {workflowMode !== 'dj' && (
+              <button
+                type="button"
+                onClick={() => setCrateTab('rotation')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'rotation' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Mic2 className="w-3.5 h-3.5" />
+                <span>
+                  Singer Rotation (
+                  {roomState.songQueue.filter((s) => s.status === 'pending' || s.status === 'calling_singer').length})
+                </span>
+              </button>
+            )}
+            {workflowMode !== 'karaoke' && (
+              <button
+                type="button"
+                onClick={() => setCrateTab('queue')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'queue' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <ListMusic className="w-3.5 h-3.5" />
+                <span>DJ Crate ({playlist.length.toLocaleString()})</span>
+              </button>
+            )}
+            {workflowMode !== 'karaoke' && (
+              <button
+                type="button"
+                onClick={() => setCrateTab('stems_vault')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'stems_vault' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Saved Stems ({stemCatalogEntries.length})</span>
+              </button>
+            )}
+            {mediaLibrarySlot && (
+              <button
+                type="button"
+                onClick={() => setCrateTab('library')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'library' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Media Library</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setCrateTab('url_import')}
@@ -5467,6 +6324,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <Search className="w-3.5 h-3.5" />
               <span>YouTube Search</span>
             </button>
+            {includeGameShows && gameShowsSlot && (
+              <button
+                type="button"
+                onClick={() => setCrateTab('games')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'games' ? 'sd-brand-gold-solid' : 'text-amber-300/80 hover:text-amber-200'
+                }`}
+              >
+                <Gamepad2 className="w-3.5 h-3.5" />
+                <span>Game Shows</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -5476,7 +6345,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               className="sd-brand-cyan-solid px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Upload className="w-3 h-3" />
-              <span>Add Local Files</span>
+              <span>Add Files</span>
             </button>
             <button
               type="button"
@@ -5494,7 +6363,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               ) : (
                 <FolderOpen className="w-3 h-3 text-amber-300" />
               )}
-              <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 14)}` : 'Mount Folder'}</span>
+              <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 12)}` : 'Mount Folder'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDockExpanded((v) => !v)}
+              className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                dockExpanded ? 'sd-brand-gold' : 'sd-brand-btn'
+              }`}
+              title={dockExpanded ? 'Restore split Dual-Deck + Bottom Dock view' : 'Expand Bottom Dock full-height while keeping live deck transport bar above'}
+            >
+              {dockExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+              <span className="hidden sm:inline">{dockExpanded ? 'Split View' : 'Expand'}</span>
             </button>
           </div>
         </div>
@@ -5986,35 +6866,54 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             )}
           </div>
         )}
-      </div>
+        {/* TAB: KARAOKE SINGER ROTATION */}
+        {crateTab === 'rotation' && workflowMode !== 'dj' && (
+          <DualDeckSingerRotationPanel
+            roomState={roomState}
+            workflowMode={workflowMode}
+            deckASongId={deckAKaraokeSong?.id || null}
+            deckBSongId={deckBKaraokeSong?.id || null}
+            loadingSongId={loadingKaraokeSongId}
+            onLoadSongToDeck={handleLoadKaraokeSongToDeck}
+            onFinishSongOnDeck={(deck) => {
+              if (workflowMode === 'both' && deck === 'A') {
+                handleFadeKaraokeToMusicB(true);
+              } else {
+                const finished = deck === 'A' ? deckAKaraokeSongRef.current : deckBKaraokeSongRef.current;
+                if (finished && onUpdateSongStatus) {
+                  onUpdateSongStatus(finished.id, 'completed');
+                }
+                if (deck === 'A') setDeckAKaraokeSong(null);
+                else setDeckBKaraokeSong(null);
+                stopDeck(deck);
+                if (onUpdateVdjStage) {
+                  onUpdateVdjStage({ active: false, isPlaying: false, updatedAt: Date.now() });
+                }
+              }
+            }}
+            onSubmitSong={onSubmitSong}
+            onReorderQueue={onReorderQueue}
+            onRemoveSong={onRemoveSong}
+            onSearchYouTubeKaraoke={(query) => {
+              setSearchQuery(query);
+              setCrateTab('search');
+            }}
+          />
+        )}
 
-      {/* Compact Persistent Licensing & Compatibility Strip */}
-      <div className="rounded-xl bg-neutral-950/90 border border-neutral-800/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-400">
-        <div className="flex items-center gap-2 min-w-0">
-          <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span>
-            Commercial venues require active PRO music licenses; consumer streaming accounts are personal-use. Web MIDI &amp; Persistent Folders require desktop Chrome/Edge.
-          </span>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowBoothGuide((v) => !v)}
-            className="text-amber-300 hover:text-amber-200 font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-          >
-            <span>{showBoothGuide ? 'Hide Details' : 'Booth Guide'}</span>
-            {showBoothGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-          {onOpenLicensingGuide && (
-            <button
-              type="button"
-              onClick={onOpenLicensingGuide}
-              className="text-cyan-400 hover:text-cyan-300 font-bold underline cursor-pointer whitespace-nowrap"
-            >
-              Licensing Guide
-            </button>
-          )}
-        </div>
+        {/* TAB: FULL MEDIA LIBRARY (Local Drives, Google Drive, Playlists) */}
+        {mediaLibrarySlot && (
+          <div className={crateTab === 'library' ? 'flex-1 min-h-0 overflow-y-auto pr-0.5' : 'hidden'}>
+            {mediaLibrarySlot}
+          </div>
+        )}
+
+        {/* TAB: GAME SHOWS (Keep-alive via CSS hidden while Include Game Shows is checked so timers never reset) */}
+        {includeGameShows && gameShowsSlot && (
+          <div className={crateTab === 'games' ? 'flex-1 min-h-0 overflow-y-auto pr-0.5' : 'hidden'}>
+            {gameShowsSlot}
+          </div>
+        )}
       </div>
 
       {/* Hardware MIDI Controller Modal (Mounted directly inside DJ Studio so it displays above DJ decks) */}
