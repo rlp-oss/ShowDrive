@@ -218,7 +218,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     return list;
   }, []);
 
-  // Query real indexed Media Vault (/api/media/tracks) whenever dropdown is open or query changes
+  // Query real indexed Media Vault (/api/media/tracks) whenever dropdown is open, query changes, or category tab switches
   useEffect(() => {
     if (!isLibOpen && !libQuery.trim()) return;
     let cancelled = false;
@@ -226,9 +226,12 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
       setIsVaultLoading(true);
       try {
         const params = new URLSearchParams();
-        params.set('limit', '24');
+        params.set('limit', '50');
         params.set('offset', '0');
         params.set('archived', 'false');
+        if (activeFilter === 'karaoke' || activeFilter === 'music' || activeFilter === 'video') {
+          params.set('category', activeFilter);
+        }
         if (libQuery.trim()) params.set('query', libQuery.trim());
         const res = await fetch(`/api/media/tracks?${params.toString()}`, {
           headers: getAuthHeaders(),
@@ -247,13 +250,13 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
       } finally {
         if (!cancelled) setIsVaultLoading(false);
       }
-    }, 180);
+    }, 150);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isLibOpen, libQuery]);
+  }, [isLibOpen, libQuery, activeFilter]);
 
   // Load saved playlists from server API + IndexedDB offline mirror
   const refreshSavedPlaylists = useCallback(async () => {
@@ -427,16 +430,35 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
 
     const mappedVault: UnifiedSearchResult[] = vaultMatches.map((t) => {
       const ytId = extractYouTubeId(t.streamUrl);
+      const explicitCat =
+        t.category === 'karaoke' || t.category === 'music' || t.category === 'video' ? t.category : null;
+      const metaHint = `${t.folderUrl || ''} ${t.filePath || ''} ${t.genre || ''}`.toLowerCase();
       const isVid = t.format === 'mp4' || t.format === 'avi' || t.format === 'wmv';
-      const isKar = t.format === 'cdg+mp3' || t.format === 'zip' || /karaoke/i.test(t.genre || '');
+      const isKar =
+        t.format === 'cdg+mp3' ||
+        t.format === 'zip' ||
+        /karaoke|cdg|karafun/.test(metaHint);
+      const resolvedTrackType: 'karaoke' | 'music' | 'video' =
+        explicitCat ||
+        (/strictly music|\bdj music\b/.test(metaHint)
+          ? 'music'
+          : /music videos?/.test(metaHint)
+            ? 'video'
+            : isKar
+              ? 'karaoke'
+              : isVid
+                ? 'video'
+                : 'music');
       return {
         id: `media_${t.id}`,
         source: 'media_vault',
         title: t.title,
         artist: t.artist || 'Unknown Artist',
-        genre: t.genre || (isKar ? 'Karaoke' : 'Music'),
+        genre:
+          t.genre ||
+          (resolvedTrackType === 'karaoke' ? 'Karaoke' : resolvedTrackType === 'video' ? 'Music Video' : 'Music'),
         format: t.format || 'mp3',
-        trackType: isKar ? 'karaoke' : isVid ? 'video' : 'music',
+        trackType: resolvedTrackType,
         bpm: t.bpm,
         subfolder: t.filePath,
         filePath: t.filePath,

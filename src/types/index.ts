@@ -597,11 +597,14 @@ export interface LibrarySeparationSettings {
   lastUpdated: number;
 }
 
+export type MediaLibraryCategory = 'karaoke' | 'music' | 'video';
+
 export interface MediaTrack {
   id: string;
   title: string;
   artist: string;
   format: TrackFormat;
+  category?: MediaLibraryCategory;
   folderUrl: string;
   filePath: string;
   key?: string;
@@ -627,6 +630,7 @@ export interface MediaDatabase {
   name: string;
   folderUrl: string;
   source: MediaSourceType;
+  category?: MediaLibraryCategory;
   trackCount: number;
   lastSynced: number;
   formatCounts: {

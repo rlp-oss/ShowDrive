@@ -12,6 +12,7 @@ export interface StoredVaultTrack {
   title: string;
   artist: string;
   format: MediaTrack['format'];
+  category?: MediaTrack['category'];
   filePath: string;
   keySignature?: string;
   bpm?: number;
@@ -156,6 +157,7 @@ export async function idbSaveTracksBatch(
             title: t.title || 'Untitled Track',
             artist: t.artist || 'Unknown Artist',
             format: (t.format || 'mp3') as MediaTrack['format'],
+            category: t.category,
             filePath,
             keySignature: t.key,
             bpm: t.bpm,

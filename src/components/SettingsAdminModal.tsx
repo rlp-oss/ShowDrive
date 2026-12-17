@@ -11,8 +11,12 @@ import {
   User,
   Venue,
 } from '../types';
-import { PRESET_RACKS, RackPresetId } from '../types/rack';
-import { isMasterAdminEmail } from '../data/subscriptionPlans';
+import type { RackPresetId } from '../types/rack';
+import {
+  isMasterAdminEmail,
+  hasCommercialGameShowsAccess,
+  hasSundayRecordingAccess,
+} from '../data/subscriptionPlans';
 import { soundEngine } from '../utils/audio';
 import { getVaultSummary } from '../utils/localMediaVaultDb';
 import {
@@ -147,12 +151,14 @@ interface SettingsAdminModalProps {
   activeVenue?: Venue;
   currentView: ClientConsoleView;
   masterStreamMode: LiveStreamMasterMode;
+  workflowMode?: 'dj' | 'karaoke' | 'both' | 'recording';
   activeHostPreset: RackPresetId;
   isHostSidebarVisible: boolean;
   autoFadeOnDjSwitch: boolean;
   djFadeDurationMs: number;
   onChangeView: (view: ClientConsoleView) => void;
   onChangeMasterMode: (mode: LiveStreamMasterMode) => void;
+  onChangeWorkflowMode?: (mode: 'dj' | 'karaoke' | 'both' | 'recording') => void;
   onSelectHostPreset: (preset: RackPresetId) => void;
   onToggleHostSidebar: () => void;
   onToggleAutoFade: () => void;
@@ -165,6 +171,7 @@ interface SettingsAdminModalProps {
   onLogout: () => void;
   onOpenAuthModal: () => void;
   onOpenVenueManager: () => void;
+  onOpenMonthlyPrizes?: () => void;
   onOpenPromotionsModal: () => void;
   onOpenSubscriptionModal: () => void;
   onOpenLicensingGuide: () => void;
@@ -224,12 +231,14 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
   activeVenue,
   currentView,
   masterStreamMode,
+  workflowMode = 'both',
   activeHostPreset,
   isHostSidebarVisible,
   autoFadeOnDjSwitch,
   djFadeDurationMs,
   onChangeView,
   onChangeMasterMode,
+  onChangeWorkflowMode,
   onSelectHostPreset,
   onToggleHostSidebar,
   onToggleAutoFade,
@@ -242,6 +251,7 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
   onLogout,
   onOpenAuthModal,
   onOpenVenueManager,
+  onOpenMonthlyPrizes,
   onOpenPromotionsModal,
   onOpenSubscriptionModal,
   onOpenLicensingGuide,
@@ -1192,66 +1202,122 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                     </p>
                   </div>
 
-                  {/* Master 3-Mode Selector */}
+                  {/* Active Booth Workflow & Suite Selector */}
                   <div className="pt-4 border-t border-neutral-800 space-y-3">
-                    <div className="text-sm font-semibold text-white">Active Host Mode</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {(
-                        [
-                          { id: 'venue', label: 'Live Karaoke Venue', desc: 'Queue, lyrics & rotation' },
-                          { id: 'dj', label: 'DJ Mode (Double Deck)', desc: 'Dual decks, mixer & VDJ' },
-                          { id: 'games', label: 'Game Mode (All Games)', desc: '7 interactive game shows' },
-                        ] as const
-                      ).map((mode) => {
-                        const active = masterStreamMode === mode.id;
-                        return (
+                    <div className="text-sm font-semibold text-white">Active Host Mode &amp; Suites</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {(() => {
+                        const canUseGames = hasCommercialGameShowsAccess(currentSubscription, currentUser?.email);
+                        const canUseRecording = hasSundayRecordingAccess(currentSubscription, currentUser?.email);
+                        const modeCards = [
+                          {
+                            id: 'dj',
+                            label: 'DJ Mode (Dual Deck)',
+                            desc: 'Beat Grid, 5-stem AI & any deck plays any track',
+                            isActive: workflowMode === 'dj',
+                            lockedReason: null as string | null,
+                            onSelect: () => {
+                              onChangeView('host');
+                              onChangeWorkflowMode?.('dj');
+                              onChangeMasterMode('dj');
+                              onNavigateHostTab('dj');
+                              onClose();
+                            },
+                          },
+                          {
+                            id: 'karaoke',
+                            label: 'Live Karaoke Stage',
+                            desc: 'Singer rotation, lyrics & assign to Deck A or B',
+                            isActive: workflowMode === 'karaoke',
+                            lockedReason: null as string | null,
+                            onSelect: () => {
+                              onChangeView('host');
+                              onChangeWorkflowMode?.('karaoke');
+                              onChangeMasterMode('venue');
+                              onNavigateHostTab('karaoke');
+                              onClose();
+                            },
+                          },
+                          {
+                            id: 'both',
+                            label: 'Both (Karaoke + DJ)',
+                            desc: 'Run rotation & music freely on Deck A & Deck B',
+                            isActive: workflowMode === 'both',
+                            lockedReason: null as string | null,
+                            onSelect: () => {
+                              onChangeView('host');
+                              onChangeWorkflowMode?.('both');
+                              onChangeMasterMode('venue');
+                              onNavigateHostTab('karaoke');
+                              onClose();
+                            },
+                          },
+                          {
+                            id: 'games',
+                            label: 'Game Shows & Points',
+                            desc: 'Bingo, Trivia, Prize Wheel, Contest & Polls',
+                            isActive: masterStreamMode === 'games' && canUseGames,
+                            lockedReason: canUseGames ? null : 'Commercial Plan',
+                            onSelect: () => {
+                              if (!canUseGames) {
+                                onClose();
+                                onOpenSubscriptionModal();
+                                return;
+                              }
+                              onChangeView('host');
+                              onChangeMasterMode('games');
+                              onNavigateHostTab('games');
+                              onClose();
+                            },
+                          },
+                          {
+                            id: 'recording',
+                            label: 'Sunday Recording Suite',
+                            desc: 'Mini-DAW, multi-input capture & video sync',
+                            isActive: workflowMode === 'recording' && canUseRecording,
+                            lockedReason: canUseRecording ? null : 'KJ / DJ / Commercial',
+                            onSelect: () => {
+                              if (!canUseRecording) {
+                                onClose();
+                                onOpenSubscriptionModal();
+                                return;
+                              }
+                              onChangeView('host');
+                              onChangeWorkflowMode?.('recording');
+                              onNavigateHostTab('sunday_studio');
+                              onClose();
+                            },
+                          },
+                        ];
+                        return modeCards.map((mode) => (
                           <button
                             key={mode.id}
                             type="button"
-                            onClick={() => {
-                              onChangeView('host');
-                              onChangeMasterMode(mode.id);
-                              showNotice('success', `Switched to ${mode.label}.`);
-                            }}
+                            onClick={mode.onSelect}
                             className={`p-3 rounded-lg border text-left transition cursor-pointer ${
-                              active
+                              mode.isActive
                                 ? 'bg-neutral-900 border-cyan-500 text-white'
-                                : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
+                                : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700 hover:bg-neutral-900'
                             }`}
                           >
-                            <div className="text-xs font-semibold text-white">{mode.label}</div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-white">{mode.label}</span>
+                              {mode.lockedReason && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 whitespace-nowrap">
+                                  {mode.lockedReason}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-neutral-400 mt-0.5">{mode.desc}</div>
                           </button>
-                        );
-                      })}
+                        ));
+                      })()}
                     </div>
                   </div>
 
-                  {/* Rack Preset & Sidebar */}
+                  {/* Sidebar & Auto-Fade Preferences */}
                   <div className="pt-6 border-t border-neutral-800 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                      <div>
-                        <div className="text-sm font-semibold text-white">Karaoke Console Rack Preset</div>
-                        <p className="text-xs text-neutral-400 mt-0.5">
-                          Show only the modules you need for tonight&apos;s format.
-                        </p>
-                      </div>
-                      <select
-                        value={activeHostPreset}
-                        onChange={(e) => onSelectHostPreset(e.target.value as RackPresetId)}
-                        className="px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-xs font-medium text-white focus:outline-none cursor-pointer"
-                      >
-                        {(Object.entries(PRESET_RACKS) as Array<[keyof typeof PRESET_RACKS, (typeof PRESET_RACKS)[keyof typeof PRESET_RACKS]]>).map(
-                          ([presetId, preset]) => (
-                            <option key={presetId} value={presetId}>
-                              {preset.name}
-                            </option>
-                          )
-                        )}
-                      </select>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-neutral-900">
                       <div>
                         <div className="text-sm font-semibold text-white">Master Side Menu</div>
                         <p className="text-xs text-neutral-400 mt-0.5">
@@ -1304,23 +1370,172 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Streamlined Tools Launcher (moved from cluttered Navbar) */}
+                  {/* All Suites, Tabs & Booth Tools Direct Launcher */}
                   <div className="pt-6 border-t border-neutral-800 space-y-3">
-                    <div className="text-sm font-semibold text-white">Console Views &amp; Support Tools</div>
+                    <div className="text-sm font-semibold text-white">All Suites, Tabs &amp; Booth Tools</div>
+                    <p className="text-xs text-neutral-400">
+                      Jump straight into any ShowDrive studio, game show, points tool, or hardware config.
+                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {(() => {
+                        const canUseGames = hasCommercialGameShowsAccess(currentSubscription, currentUser?.email);
+                        const canUseRecording = hasSundayRecordingAccess(currentSubscription, currentUser?.email);
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onNavigateHostTab('games');
+                                onClose();
+                              }}
+                              className="px-3.5 py-2.5 rounded-lg border border-amber-500/40 bg-amber-950/30 hover:bg-amber-950/60 text-left text-xs font-semibold text-amber-200 transition cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <span>Game Shows &amp; Points Hub</span>
+                              {!canUseGames && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 whitespace-nowrap">
+                                  Commercial
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onNavigateHostTab('sunday_studio');
+                                onClose();
+                              }}
+                              className="px-3.5 py-2.5 rounded-lg border border-rose-500/40 bg-rose-950/30 hover:bg-rose-950/60 text-left text-xs font-semibold text-rose-200 transition cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <span>Sunday Recording Suite &amp; Mini-DAW</span>
+                              {!canUseRecording && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 whitespace-nowrap">
+                                  KJ / DJ / Comm
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onNavigateHostTab('library');
+                                onClose();
+                              }}
+                              className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                            >
+                              Media Library &amp; Local Drives
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onNavigateHostTab('streaming');
+                                onClose();
+                              }}
+                              className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                            >
+                              Streaming Hub (YouTube / Spotify / KaraFun)
+                            </button>
+                            {onOpenMonthlyPrizes && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onOpenMonthlyPrizes();
+                                }}
+                                className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-amber-200 transition cursor-pointer flex items-center justify-between gap-2"
+                              >
+                                <span>Monthly Prizes &amp; Points Leaderboard</span>
+                                {!canUseGames && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 whitespace-nowrap">
+                                    Commercial
+                                  </span>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onOpenPromotionsModal();
+                              }}
+                              className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-emerald-200 transition cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <span>Promotions &amp; Points Deals</span>
+                              {!canUseGames && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 whitespace-nowrap">
+                                  Commercial
+                                </span>
+                              )}
+                            </button>
+                          </>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => {
-                          onChangeView('host');
+                          onNavigateHostTab('stream_deck');
                           onClose();
                         }}
-                        className={`px-3.5 py-2.5 rounded-lg border text-left text-xs font-medium transition cursor-pointer ${
-                          currentView === 'host'
-                            ? 'bg-neutral-900 border-cyan-500 text-white'
-                            : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:bg-neutral-900'
-                        }`}
+                        className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
                       >
-                        DJ Host Deck
+                        Macro Pad (Stream Deck SFX)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigateHostTab('webcam');
+                          onClose();
+                        }}
+                        className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                      >
+                        Host Cam &amp; OBS Virtual Monitor
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigateHostTab('players');
+                          onClose();
+                        }}
+                        className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                      >
+                        Audience &amp; Singer Leaderboard
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigateHostTab('wishlist');
+                          onClose();
+                        }}
+                        className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                      >
+                        Singer Song Wishlist Hub
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigateHostTab('migration');
+                          onClose();
+                        }}
+                        className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                      >
+                        Singer CSV Migration &amp; Profiles
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenAmbientModal();
+                        }}
+                        className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                      >
+                        Booth Audio &amp; Auto-Fade Settings
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenVideoSettings();
+                        }}
+                        className="px-3.5 py-2.5 rounded-lg border border-neutral-800 bg-neutral-950 hover:bg-neutral-900 text-left text-xs font-medium text-neutral-200 transition cursor-pointer"
+                      >
+                        Stage &amp; Multi-Monitor Outputs
                       </button>
                       <button
                         type="button"

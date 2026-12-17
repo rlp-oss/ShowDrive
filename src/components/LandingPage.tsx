@@ -8,21 +8,18 @@ import {
   Mic,
   Tv,
   Heart,
+  Globe,
   ArrowRight,
   Check,
+  CheckCircle2,
   Eye,
   EyeOff,
   AlertCircle,
   LogOut,
-  Globe,
   Cloud,
   Copy,
   ExternalLink,
-  Download,
-  HardDrive,
-  Sliders,
-  CheckCircle2,
-  Monitor,
+  QrCode,
   ShieldCheck,
 } from 'lucide-react';
 import {
@@ -31,7 +28,6 @@ import {
   loadRuntimeGoogleConfig,
 } from '../utils/googleDriveScanner';
 import { saveUserProfile } from '../services/storageApi';
-import { usePWAInstall } from '../hooks/usePWAInstall';
 import { PuzzleGateModal } from './SliderPuzzleChallenge';
 
 interface LandingPageProps {
@@ -41,7 +37,7 @@ interface LandingPageProps {
   onOpenAuthModal: (role?: UserRole, mode?: 'login' | 'signup') => void;
   onAuthSuccess: (user: User, token: string, targetView?: 'host' | 'guest') => void;
   onLogout: () => void;
-  onGuestEnter: (nickname: string, role: 'player' | 'guest') => void;
+  onGuestEnter: (nickname: string, role: 'player' | 'guest', roomCode?: string) => void;
   onQuickDjLogin: () => void;
   onOpenAiExpert?: () => void;
   onOpenSubscriptionModal?: () => void;
@@ -75,19 +71,8 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
   const [connectGoogleDrive, setConnectGoogleDrive] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [domainErrorInfo, setDomainErrorInfo] = useState<{ hostname: string; settingsUrl: string } | null>(null);
-  const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
 
   useEffect(() => {
-    fetch('/api/health')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((health) => {
-        const dbMode = health?.database?.mode;
-        if (dbMode === 'postgres' || dbMode === 'local-memory') {
-          setServerDbMode(dbMode);
-        }
-      })
-      .catch(() => {});
-
     void loadRuntimeGoogleConfig();
   }, []);
   const [copiedDomain, setCopiedDomain] = useState(false);
@@ -204,7 +189,9 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
     setDomainErrorInfo(null);
     setGoogleLoading(true);
     try {
-      const googleRes = await signInWithGoogleAccount({ connectDrive: connectGoogleDrive });
+      const googleRes = await signInWithGoogleAccount({
+        connectDrive: isHost ? connectGoogleDrive : false,
+      });
       const res = await fetch('/api/auth/google', {
         method: 'POST',
         credentials: 'same-origin',
@@ -259,7 +246,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-neutral-400">
-              {isHost ? 'DJ & Venue Console' : 'Singers, Trivia & Audience · Free Forever'}
+              {isHost ? 'Host, DJ & Recording Engineer Console' : 'Singers, Trivia & Audience · Free Forever'}
             </span>
             {isHost ? (
               <Disc className="w-4 h-4 text-fuchsia-400 shrink-0" />
@@ -268,12 +255,12 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
             )}
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-white">
-            {isHost ? 'Host Sign Up & Login' : 'Player Sign Up & Login'}
+            {isHost ? 'Host, DJ & Engineer Login' : 'Player & Singer Account'}
           </h2>
           <p className="text-sm text-neutral-400 leading-relaxed">
             {isHost
-              ? 'Run DJ, Karaoke, or Both plus Crowd Game Shows from one unified Dual-Deck screen—complete with Beat Grid auto-sync, Auto Room Tuning, Mini-DAW live recording, and Stripe Connect Express contractor engineer payouts.'
-              : 'Import your YouTube karaoke playlists, submit requests from your phone, play fact-checked trivia, book escrow-protected Sunday Recording Sessions, and capture auto-synced stage videos.'}
+              ? 'Run DJ, Karaoke, Both, or Recording Studio from one unified booth—complete with Beat Grid auto-sync, Auto Room Tuning, Mini-DAW live recording, and Stripe Connect Express contractor engineer payouts.'
+              : 'Optional free account to save your YouTube karaoke playlists, earn venue badges, book Sunday Recording Sessions, and download synced stage videos.'}
           </p>
         </div>
 
@@ -346,20 +333,22 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
             </span>
           </button>
 
-          <label className="flex items-start gap-2 p-2.5 rounded-xl bg-neutral-950/80 border border-neutral-800 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={connectGoogleDrive}
-              onChange={(e) => setConnectGoogleDrive(e.target.checked)}
-              className="mt-0.5 rounded border-neutral-700 bg-neutral-900 text-cyan-500 cursor-pointer shrink-0"
-            />
-            <span className="text-[11px] leading-snug text-neutral-300 flex items-start gap-1.5">
-              <Cloud className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
-              <span>
-                Also connect <strong className="text-white">Google Drive (read-only)</strong> now to scan karaoke &amp; music folders without signing in again.
+          {isHost && (
+            <label className="flex items-start gap-2 p-2.5 rounded-xl bg-neutral-950/80 border border-neutral-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={connectGoogleDrive}
+                onChange={(e) => setConnectGoogleDrive(e.target.checked)}
+                className="mt-0.5 rounded border-neutral-700 bg-neutral-900 text-cyan-500 cursor-pointer shrink-0"
+              />
+              <span className="text-[11px] leading-snug text-neutral-300 flex items-start gap-1.5">
+                <Cloud className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
+                <span>
+                  Also connect <strong className="text-white">Google Drive (read-only)</strong> now to scan karaoke &amp; music folders without signing in again.
+                </span>
               </span>
-            </span>
-          </label>
+            </label>
+          )}
         </div>
 
         <div className="relative flex items-center">
@@ -367,17 +356,6 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           <span className="px-3 text-[11px] text-neutral-500 uppercase tracking-wider">or with email</span>
           <div className="flex-grow border-t border-neutral-800" />
         </div>
-
-        {serverDbMode === 'local-memory' && (
-          <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200/90 text-[11px] leading-snug">
-            <strong className="text-amber-200">Local Disk Mode:</strong> Accounts are saved locally on this server. Configure PostgreSQL (<span className="font-mono">DATABASE_URL</span>) on Canner to persist accounts and libraries across container redeploys.
-          </div>
-        )}
-        {serverDbMode === 'postgres' && (
-          <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-200/90 text-[11px] leading-snug">
-            <strong className="text-emerald-200">PostgreSQL Connected:</strong> Accounts, venues, and libraries persist automatically via <span className="font-mono">DATABASE_URL</span>.
-          </div>
-        )}
 
         {error && (
           <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs space-y-2">
@@ -617,14 +595,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenComplianceModal,
 }) => {
   const [guestNickname, setGuestNickname] = useState('');
+  const [venueRoomCode, setVenueRoomCode] = useState('');
+  const [portalTab, setPortalTab] = useState<'host' | 'player'>('host');
   const [bannerError, setBannerError] = useState(false);
-  const [showInstallSteps, setShowInstallSteps] = useState(false);
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   const handleQuickGuestSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!guestNickname.trim()) return;
-    onGuestEnter(guestNickname.trim(), 'player');
+    const cleanName = guestNickname.trim() || 'Guest Singer';
+    const cleanCode = venueRoomCode.trim().toUpperCase();
+    onGuestEnter(cleanName, 'player', cleanCode || undefined);
     onSelectView('guest');
   };
 
@@ -655,9 +634,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               referrerPolicy="no-referrer"
               className="w-9 h-9 rounded-lg border border-cyan-500/30 object-cover shrink-0 bg-black"
             />
-            <span>
-              Show<span className="text-cyan-300">Drive</span>
-            </span>
+            <span>ShowDrive</span>
           </a>
 
           {/* Zone 2: Clean Single-Line Nav Links */}
@@ -712,47 +689,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => scrollToSection('portals')}
+                onClick={() => {
+                  setPortalTab('host');
+                  scrollToSection('portals');
+                }}
                 className="px-4 py-2 text-xs font-semibold text-white bg-fuchsia-600 hover:bg-fuchsia-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Host / Player Login
+                Host &amp; DJ Login
               </button>
             )}
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-20">
-        {/* 1. HERO SECTION */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-20">
+        {/* 1. HERO SECTION — CLEAR ENTRY PATHS ABOVE THE FOLD */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
-              <span>Unified Dual-Deck Booth</span>
-              <span aria-hidden="true">·</span>
-              <span>Auto Room Tuning</span>
-              <span aria-hidden="true">·</span>
-              <span>Live Recording Studio</span>
-              <span aria-hidden="true">·</span>
-              <span>Contractor Engineer Payouts</span>
-            </div>
-
             <div className="space-y-3">
               <h1
                 className="text-white font-extrabold tracking-tight leading-[1.04]"
                 style={{ fontSize: 'clamp(2.5rem, 4.5vw, 3.75rem)', textWrap: 'balance' }}
               >
-                Show<span className="text-cyan-300">Drive</span>
+                ShowDrive
               </h1>
               <p className="text-lg sm:text-xl font-semibold text-neutral-200 leading-snug" style={{ textWrap: 'balance' }}>
-                Live DJ, Karaoke, Crowd Trivia &amp; Contractor Recording Studio
+                Live Karaoke, Dual-Deck DJ Booth &amp; Venue Recording Studio
+              </p>
+              <p className="text-sm sm:text-base text-neutral-400 leading-relaxed max-w-xl">
+                Singers and crowd players join any live show right from their phone in seconds—zero app download required. Hosts, DJs, and audio engineers run the full booth, room acoustics, and live recordings from one browser.
               </p>
             </div>
 
-            <p className="text-base text-neutral-400 leading-relaxed max-w-xl">
-              Run every night from one unified Dual-Deck screen—switch between DJ, Karaoke, or Both with optional Game Shows, calibrate rooms with the glowing Beat Grid and Auto Room Tuning, and get paid your own engineering rate on Sunday Original Sessions and live band video shoots via Stripe Connect Express escrow.
-            </p>
-
-            {/* Active Session Bar OR Clear Primary Entry Actions */}
+            {/* Active Session Bar OR Separated Entry Paths (Primary Quick Guest Join + Secondary Host/DJ/Engineer Entry) */}
             {currentUser ? (
               <div className="p-4 bg-neutral-900 border border-neutral-800 rounded-xl flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -790,28 +759,86 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onStartHostTrialAuth) {
-                      onStartHostTrialAuth('signup');
-                    } else {
-                      onOpenAuthModal('host', 'signup');
-                    }
-                  }}
-                  className="px-5 py-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-sm font-semibold flex items-center gap-2 transition whitespace-nowrap cursor-pointer"
+              <div className="space-y-4">
+                {/* Primary Quick-Entry Action for Mobile Guests & Singers */}
+                <form
+                  onSubmit={handleQuickGuestSubmit}
+                  className="p-4 sm:p-5 rounded-2xl bg-neutral-900 border border-cyan-500/35 space-y-3"
                 >
-                  <span>Sign Up / Sign In — Start 2-Week Free Trial</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenAuthModal('player', 'signup')}
-                  className="px-5 py-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-sm font-semibold transition whitespace-nowrap cursor-pointer"
-                >
-                  Player Sign Up (Free)
-                </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <QrCode className="w-4 h-4 text-cyan-400 shrink-0" />
+                      <h2 className="text-sm font-bold text-white">
+                        At a venue? Join with Room Code
+                      </h2>
+                    </div>
+                    <span className="text-[11px] font-medium text-cyan-300 whitespace-nowrap">
+                      Free · No app needed
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      value={venueRoomCode}
+                      onChange={(e) => setVenueRoomCode(e.target.value.toUpperCase())}
+                      placeholder="Room Code (e.g. PULSE)"
+                      maxLength={12}
+                      aria-label="Venue Room Code"
+                      className="sm:col-span-5 bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider text-white placeholder-neutral-500 outline-none transition"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={guestNickname}
+                      onChange={(e) => setGuestNickname(e.target.value)}
+                      placeholder="Your stage nickname"
+                      aria-label="Stage Nickname"
+                      className="sm:col-span-7 bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-3 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-sm font-bold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Join Live Venue Now</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+
+                {/* Secondary Grouped Actions for Hosts, DJs & Recording Engineers */}
+                <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-neutral-400">
+                  <span className="font-medium text-neutral-300">Running a show or recording?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPortalTab('host');
+                      scrollToSection('portals');
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-semibold transition whitespace-nowrap cursor-pointer"
+                  >
+                    Host / DJ / Engineer Login
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onStartHostTrialAuth) {
+                        onStartHostTrialAuth('signup');
+                      } else {
+                        onOpenAuthModal('host', 'signup');
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 font-semibold transition whitespace-nowrap cursor-pointer"
+                  >
+                    Start 14-Day Free Trial
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('pricing')}
+                    className="text-neutral-300 hover:text-white underline underline-offset-4 font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    View Host Plans
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -843,181 +870,177 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* 1B. DESKTOP / APP INSTALL RECOMMENDATION FOR DJ DECK, LOCAL STORAGE & MIDI */}
-        <section
-          aria-label="Install ShowDrive as an App"
-          className="rounded-2xl bg-gradient-to-r from-cyan-950/50 via-neutral-900 to-fuchsia-950/40 border border-cyan-500/35 p-5 sm:p-6 space-y-4 shadow-xl"
-        >
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-            <div className="space-y-2.5 max-w-3xl">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-cyan-300">
-                <Monitor className="w-4 h-4 shrink-0" />
-                <span>Best Performance for Live Booths, MIDI &amp; Multi-Input Recording</span>
-              </div>
-              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
-                Download &amp; install ShowDrive as an app for Local Storage, MIDI &amp; Audio Interfaces
+        {/* 2. ROLE-SEPARATED ACCOUNT PORTALS: HOST / DJ / ENGINEER vs PLAYER / SINGER */}
+        <section id="portals" className="scroll-mt-24 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-medium text-neutral-400">Account Portals</p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                Sign in to your ShowDrive workspace
               </h2>
-              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                For rock-solid live karaoke playback, beat-matched DJ mixing, and multi-input band recording, install ShowDrive directly to your booth laptop (Chrome or Edge). Running as a standalone app unlocks reliable{' '}
-                <strong className="text-white">local hard-drive karaoke vaults</strong>, low-latency{' '}
-                <strong className="text-white">USB MIDI controllers</strong>, and multi-channel{' '}
-                <strong className="text-white">USB audio interfaces, cameras &amp; hardware output buses</strong> without browser tab throttling.
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Dedicated sign-in for Hosts, DJs, and Recording Engineers—kept separate from free Singer &amp; Player accounts.
               </p>
-
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-neutral-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <HardDrive className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span>Direct Local Drive &amp; 250k+ Media Vault</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Sliders className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
-                  <span>USB MIDI &amp; Multi-Channel Audio Interfaces</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Tv className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Multi-Screen Stage TV &amp; Video FX Output</span>
-                </span>
-              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {isInstalled ? (
-                <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold inline-flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Installed App Active</span>
-                </div>
-              ) : isInstallable ? (
-                <button
-                  type="button"
-                  onClick={() => void install()}
-                  className="px-5 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span>Download &amp; Install App</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowInstallSteps((prev) => !prev)}
-                  className="px-5 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-lg shadow-cyan-500/20 transition whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span>{showInstallSteps ? 'Hide Install Steps' : 'How to Install as App'}</span>
-                </button>
-              )}
-
-              {isInstallable && !isInstalled && (
-                <button
-                  type="button"
-                  onClick={() => setShowInstallSteps((prev) => !prev)}
-                  className="px-3.5 py-3 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 text-xs font-semibold transition whitespace-nowrap cursor-pointer"
-                >
-                  {showInstallSteps ? 'Hide Steps' : 'Manual Steps'}
-                </button>
-              )}
+            {/* Dedicated Role Tabs */}
+            <div
+              role="tablist"
+              aria-label="Account portal role"
+              className="inline-flex p-1 rounded-xl bg-neutral-900 border border-neutral-800 shrink-0 self-start md:self-auto"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={portalTab === 'host'}
+                onClick={() => setPortalTab('host')}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+                  portalTab === 'host'
+                    ? 'bg-fuchsia-600 text-white'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Disc className="w-3.5 h-3.5" />
+                <span>Host, DJ &amp; Engineer</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={portalTab === 'player'}
+                onClick={() => setPortalTab('player')}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer whitespace-nowrap ${
+                  portalTab === 'player'
+                    ? 'bg-cyan-500 text-neutral-950'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span>Singer &amp; Player (Free)</span>
+              </button>
             </div>
           </div>
 
-          {showInstallSteps && !isInstalled && (
-            <div className="pt-4 border-t border-cyan-500/20 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-neutral-300">
-              {isIOS ? (
-                <div className="md:col-span-2 p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
-                  <p className="font-bold text-white">Install on iPhone / iPad (Safari)</p>
-                  <ol className="list-decimal list-inside space-y-1 text-neutral-400">
-                    <li>Tap the <strong className="text-neutral-200">Share</strong> button in the Safari toolbar.</li>
-                    <li>Scroll down and tap <strong className="text-neutral-200">Add to Home Screen</strong>, then tap <strong className="text-neutral-200">Add</strong>.</li>
-                  </ol>
-                </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-7">
+              {portalTab === 'host' ? (
+                <InlineAuthPortalCard
+                  key="portal-host"
+                  role="host"
+                  onAuthSuccess={onAuthSuccess}
+                  onOpenComplianceModal={onOpenComplianceModal}
+                  footerSlot={
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-xs text-neutral-400">
+                        Includes a 14-day free Host trial. Desktop booth setup &amp; app install live inside your post-login Booth Setup checklist.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => scrollToSection('pricing')}
+                        className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-200 transition whitespace-nowrap cursor-pointer"
+                      >
+                        View Host Plans
+                      </button>
+                    </div>
+                  }
+                />
+              ) : (
+                <InlineAuthPortalCard
+                  key="portal-player"
+                  role="player"
+                  onAuthSuccess={onAuthSuccess}
+                  onOpenComplianceModal={onOpenComplianceModal}
+                  footerSlot={
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-xs text-neutral-400">
+                        Just singing tonight? You can also jump straight in with a Room Code at the top of this page—no account required.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                        className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-cyan-300 transition whitespace-nowrap cursor-pointer"
+                      >
+                        Join with Room Code
+                      </button>
+                    </div>
+                  }
+                />
+              )}
+            </div>
+
+            {/* Companion Role Highlights Card */}
+            <div className="lg:col-span-5 bg-neutral-900/70 border border-neutral-800 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
+              {portalTab === 'host' ? (
+                <>
+                  <div className="space-y-4">
+                    <p className="text-xs font-medium text-fuchsia-400">For Hosts, DJs &amp; Audio Engineers</p>
+                    <h3 className="text-xl font-bold text-white leading-snug">
+                      Everything for your booth, stage TVs, and live recording nights
+                    </h3>
+                    <ul className="space-y-2.5 text-sm text-neutral-300">
+                      <li className="flex items-start gap-2.5">
+                        <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>Switch cleanly between DJ, Karaoke, Both, and Recording Studio modes with zero mid-show clutter.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>Real-time 5-stem AI audio isolation, Beat Grid sync, and automated room acoustic tuning EQ.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>Set your own contractor engineering rate and receive Stripe Connect Express escrow payouts with CRA T2125 CSV exports.</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div className="pt-4 border-t border-neutral-800 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection('pricing')}
+                      className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-white transition cursor-pointer whitespace-nowrap"
+                    >
+                      Compare Host Plans
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection('engineer-payouts')}
+                      className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer whitespace-nowrap"
+                    >
+                      Contractor Payouts
+                    </button>
+                  </div>
+                </>
               ) : (
                 <>
-                  <div className="p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
-                    <p className="font-bold text-white">Google Chrome (Windows, macOS &amp; Chromebook)</p>
-                    <ol className="list-decimal list-inside space-y-1 text-neutral-400">
-                      <li>Open <strong className="text-cyan-300">showdrive.ca</strong> directly in Chrome (outside embedded previews).</li>
-                      <li>Click the <strong className="text-neutral-200">Install App icon</strong> on the right side of the address bar (or open <strong className="text-neutral-200">⋮ Menu → Cast, save, and share → Install ShowDrive</strong>).</li>
-                      <li>Click <strong className="text-neutral-200">Install</strong> to launch ShowDrive in its own dedicated booth window with full Local Storage &amp; Web MIDI support.</li>
-                    </ol>
+                  <div className="space-y-4">
+                    <p className="text-xs font-medium text-cyan-400">Free Forever for Singers &amp; Players</p>
+                    <h3 className="text-xl font-bold text-white leading-snug">
+                      Save your karaoke songs, scores, and live studio takes
+                    </h3>
+                    <ul className="space-y-2.5 text-sm text-neutral-300">
+                      <li className="flex items-start gap-2.5">
+                        <Check className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                        <span>Import personal YouTube karaoke playlists so your go-to tracks are ready at any ShowDrive venue.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <Check className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                        <span>Play live crowd trivia, Music Bingo, and vocal competitions right from your mobile browser.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <Check className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                        <span>Record synced multi-angle phone videos during Sunday Original Sessions and download your finished masters.</span>
+                      </li>
+                    </ul>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-neutral-950/80 border border-neutral-800 space-y-1.5">
-                    <p className="font-bold text-white">Microsoft Edge (Windows &amp; macOS)</p>
-                    <ol className="list-decimal list-inside space-y-1 text-neutral-400">
-                      <li>Open <strong className="text-cyan-300">showdrive.ca</strong> in Microsoft Edge.</li>
-                      <li>Click the <strong className="text-neutral-200">App available</strong> icon in the address bar (or open <strong className="text-neutral-200">⋯ Menu → Apps → Install ShowDrive</strong>).</li>
-                      <li>Pin ShowDrive to your Taskbar or Dock for instant one-click gig startup with MIDI &amp; local folders ready.</li>
-                    </ol>
+                  <div className="pt-4 border-t border-neutral-800 flex items-center gap-2 text-xs text-neutral-400">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>No credit card required. Protected under Canadian PIPEDA &amp; Law 25 privacy standards.</span>
                   </div>
                 </>
               )}
             </div>
-          )}
-        </section>
-
-        {/* 2. DUAL ACCOUNT PORTALS: HOST SIGN UP/LOGIN + PLAYER SIGN UP/LOGIN */}
-        <section id="portals" className="scroll-mt-24 space-y-6">
-          <div className="space-y-2 max-w-2xl">
-            <p className="text-xs font-medium text-neutral-400">Account Portals</p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Choose your console to sign up or log in
-            </h2>
-            <p className="text-sm text-neutral-400 leading-relaxed">
-              Hosts manage the show, music library, and stage screen. Players and singers sign up free to submit requests and join live venue games.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-            {/* Portal 1: Host Sign Up / Login */}
-            <InlineAuthPortalCard
-              role="host"
-              onAuthSuccess={onAuthSuccess}
-              onOpenComplianceModal={onOpenComplianceModal}
-              footerSlot={
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p className="text-xs text-neutral-400">
-                    Sign in with Google or email to unlock your cloud-saved Host Deck.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection('pricing')}
-                    className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-200 transition whitespace-nowrap cursor-pointer"
-                  >
-                    View Host Plans
-                  </button>
-                </div>
-              }
-            />
-
-            {/* Portal 2: Player / Singer Sign Up / Login */}
-            <InlineAuthPortalCard
-              role="player"
-              onAuthSuccess={onAuthSuccess}
-              onOpenComplianceModal={onOpenComplianceModal}
-              footerSlot={
-                <form onSubmit={handleQuickGuestSubmit} className="space-y-2.5">
-                  <p className="text-xs text-neutral-400">
-                    At a venue right now? Join immediately without an account:
-                  </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={guestNickname}
-                      onChange={(e) => setGuestNickname(e.target.value)}
-                      placeholder="Enter your stage nickname..."
-                      className="flex-1 min-w-0 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-3.5 py-2 text-xs text-white placeholder-neutral-500 outline-none transition"
-                    />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-200 transition whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Join as Guest
-                    </button>
-                  </div>
-                </form>
-              }
-            />
           </div>
         </section>
 
-        {/* 3. CORE CAPABILITIES (ASYMMETRIC BENTO) */}
+        {/* 3. CORE CAPABILITIES (ASYMMETRIC BENTO — NUMBERED 1 THROUGH 6) */}
         <section id="capabilities" className="scroll-mt-24 space-y-6">
           <div className="space-y-2 max-w-2xl">
             <p className="text-xs font-medium text-neutral-400">Platform Architecture</p>
@@ -1026,67 +1049,79 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Unified Dual-Deck Workflow (DJ · Karaoke · Both + Game Shows)</p>
+          <ol className="grid grid-cols-1 lg:grid-cols-3 gap-5 list-none p-0 m-0">
+            <li className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">
+                1. Unified Dual-Deck Workflow (DJ · Karaoke · Both · Recording Studio)
+              </p>
               <h3 className="text-xl font-bold text-white">
                 One dual-deck screen handles every format without jumping windows
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Switch workflow modes on the fly between DJ Only, Karaoke Only, or DJ + Karaoke Both, and check Include Game Shows whenever you want trivia or wheels ready in the same booth. Search YouTube karaoke safely, import singer playlists via QR code, or index 250,000+ local CDG+MP3, ZIP, MP4, and Google Drive tracks into your Media Vault.
+                Switch booth modes on the fly between DJ, Karaoke, Both, or Recording Studio so only the controls you need stay on screen. Search YouTube karaoke safely, import singer playlists via Room Code or QR, or index 250,000+ local CDG+MP3, ZIP, MP4, and Google Drive tracks into your Media Vault.
               </p>
-            </div>
+            </li>
 
-            <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">02. Beat Grid, Auto BPM Sync &amp; Room Tuning</p>
+            <li className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">
+                2. Beat Grid, Auto BPM Sync &amp; Room Tuning
+              </p>
               <h3 className="text-xl font-bold text-white">
                 Pulsing beat matcher, 5-stem AI &amp; frequency analyzer
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
                 Lock mixes with a glowing pulse Beat Grid, instant cue-length loop presets, a visual Auto BPM Sync phase bar, and 5-stem AI isolation. Flip to the Frequency Analyzer view to run automated venue room tuning EQ straight from your booth mic.
               </p>
-            </div>
+            </li>
 
-            <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">03. Sunday Original Sessions &amp; Copyright Scanner</p>
+            <li className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">
+                3. Sunday Original Sessions &amp; Copyright Scanner
+              </p>
               <h3 className="text-xl font-bold text-white">
                 Automated copyright clearance &amp; slot scheduling
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
                 Bands and solo artists submit original WAV tracks, lyrics, and ownership proof a week ahead through the Singer App. Scan submissions for copyright infringement to auto-approve or auto-deny, send instant emails from sales@showdrive.ca, and manage event slots with set-turnover buffers.
               </p>
-            </div>
+            </li>
 
-            <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">04. Auto-Sync Phone Video &amp; Internal Mini-DAW Video Studio</p>
+            <li className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">
+                4. Auto-Sync Phone Video &amp; Internal Mini-DAW Video Studio
+              </p>
               <h3 className="text-xl font-bold text-white">
                 Phone camera auto-syncs with ShowDrive board audio for instant masters
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
                 Singers record live stage video on their own phone inside the Singer App while ShowDrive captures clean board audio. When recording stops, the video uploads automatically into the Internal Mini-DAW &amp; Video Studio to align audio/video timing, apply live Video FX, get host approval, and publish zero-storage cloud download links directly to the singer&apos;s profile.
               </p>
-            </div>
+            </li>
 
-            <div className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">05. Multi-Input Jam Patchbay, Plug-Ins &amp; Recording Time Limits</p>
+            <li className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">
+                5. Multi-Input Jam Patchbay, Plug-Ins &amp; Recording Time Limits
+              </p>
               <h3 className="text-xl font-bold text-white">
                 Add audio inputs, cameras, output buses &amp; real-time audio/video plug-ins
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
                 Record full live band jams and full sets right inside ShowDrive. Patch multiple microphones, USB interfaces, webcams, and hardware output buses (Main PA, Stage Monitors, Headphones Cue), stack per-channel or master Audio Plug-Ins (EQ, Compressor, Tape Drive, Reverb, Delay, Chorus) and Video Plug-Ins (Color Grade, Glow, Audio-Reactive Spectrum), and enforce automatic recording time limits by package tier.
               </p>
-            </div>
+            </li>
 
-            <div className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">06. Crowd Trivia, Multi-Screen TVs &amp; Fair Billing</p>
+            <li className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
+              <p className="text-xs font-mono tabular-nums text-neutral-400">
+                6. Crowd Trivia, Multi-Screen TVs &amp; Fair Billing
+              </p>
               <h3 className="text-xl font-bold text-white">
                 Fact-checked game shows &amp; verified Stripe support
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
                 Generate search-verified trivia on any topic alongside Music Bingo, Fortune Wheel, and 3-round vocal showcases. Route split HDMI/TV Stage Displays and resolve booth issues fast with the built-in AI Troubleshooter and one-click billing control.
               </p>
-            </div>
-          </div>
+            </li>
+          </ol>
         </section>
 
         {/* 3B. LIVE VENUE RECORDING STUDIO & CONTRACTOR ENGINEER MARKETPLACE */}

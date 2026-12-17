@@ -16,6 +16,13 @@ import {
   Users,
   ChevronRight,
   FolderOpen,
+  Gamepad2,
+  Trophy,
+  Gift,
+  Sparkles,
+  SlidersHorizontal,
+  Monitor,
+  Mic2,
 } from 'lucide-react';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
 import { SiteWideSearchBar, SiteWideQueuePayload } from './SiteWideSearchBar';
@@ -34,6 +41,10 @@ interface NavbarProps {
   onLogout: () => void;
   onOpenVenueManager?: () => void;
   onOpenSettings?: (tab?: 'profile' | 'navigation' | 'venues' | 'roster' | 'screens' | 'library' | 'database' | 'security' | 'data' | 'admin') => void;
+  onOpenVideoSettings?: () => void;
+  onOpenBoothAudioSettings?: () => void;
+  onOpenMonthlyPrizes?: () => void;
+  onOpenPromotionsModal?: () => void;
   onOpenAiExpert?: () => void;
   onOpenSubscriptionModal?: () => void;
   onOpenLicensingGuide?: () => void;
@@ -54,6 +65,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   onOpenVenueManager,
   onOpenSettings,
+  onOpenVideoSettings,
+  onOpenBoothAudioSettings,
+  onOpenMonthlyPrizes,
+  onOpenPromotionsModal,
+  onOpenAiExpert,
   onOpenSubscriptionModal,
   onNavigateToHostTab,
   onQueueSong,
@@ -243,18 +259,46 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             {onNavigateToHostTab && (
-              <button
-                type="button"
-                onClick={() => {
-                  closeMenu();
-                  onNavigateToHostTab('library');
-                }}
-                className="w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 text-neutral-300 hover:text-white hover:bg-neutral-900 border border-transparent cursor-pointer whitespace-nowrap"
-                title="Open Media Library (Local Drives, Google Drive, Playlists & Streaming)"
-              >
-                <FolderOpen className="w-4 h-4 shrink-0 text-amber-400" />
-                <span className="truncate">Media Library</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    onNavigateToHostTab('games');
+                  }}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 text-amber-200 hover:text-white hover:bg-amber-950/40 border border-amber-500/20 cursor-pointer whitespace-nowrap"
+                  title="Open Game Shows & Points Studio (Bingo, Trivia, Prize Wheel, Vocal Contest & Polls)"
+                >
+                  <Gamepad2 className="w-4 h-4 shrink-0 text-amber-400" />
+                  <span className="truncate">Game Shows &amp; Points</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    onNavigateToHostTab('library');
+                  }}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 text-neutral-300 hover:text-white hover:bg-neutral-900 border border-transparent cursor-pointer whitespace-nowrap"
+                  title="Open Media Library (Local Drives, Google Drive, Playlists & Streaming)"
+                >
+                  <FolderOpen className="w-4 h-4 shrink-0 text-cyan-400" />
+                  <span className="truncate">Media Library</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    onNavigateToHostTab('sunday_studio');
+                  }}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 text-neutral-300 hover:text-white hover:bg-neutral-900 border border-transparent cursor-pointer whitespace-nowrap"
+                  title="Open Recording Studio & Mini-DAW"
+                >
+                  <Mic2 className="w-4 h-4 shrink-0 text-rose-400" />
+                  <span className="truncate">Recording Studio</span>
+                </button>
+              </>
             )}
 
             <div className="flex items-center gap-1">
@@ -270,16 +314,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <Tv className={`w-4 h-4 shrink-0 ${currentView === 'stage' ? 'text-amber-300' : 'text-neutral-400'}`} />
                 <span className="truncate">Stage</span>
               </button>
-              {onOpenSettings && (
+              {(onOpenVideoSettings || onOpenSettings) && (
                 <button
                   type="button"
                   onClick={() => {
                     closeMenu();
-                    onOpenSettings('screens');
+                    if (onOpenVideoSettings) {
+                      onOpenVideoSettings();
+                    } else {
+                      onOpenSettings?.('screens');
+                    }
                   }}
                   className="p-2.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white transition-colors cursor-pointer shrink-0"
-                  title="Stage & External Monitor Display Settings"
-                  aria-label="Stage and External Monitor Display Settings"
+                  title="Multi-Output Stage & Pop-Out Monitor Routing"
+                  aria-label="Multi-Output Stage and Pop-Out Monitor Routing"
                 >
                   <ExternalLink className="w-4 h-4" />
                 </button>
@@ -313,10 +361,64 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </nav>
 
-          {/* Venue & Settings Controls */}
+          {/* Points, Prizes & Crowd Rewards */}
+          {(onOpenMonthlyPrizes || onOpenPromotionsModal || onOpenAiExpert) && (
+            <div className="pt-4 border-t border-neutral-800/80 space-y-1">
+              <div className="px-2.5 pb-1 text-xs font-medium text-neutral-500">
+                Points, Prizes &amp; Tools
+              </div>
+
+              {onOpenMonthlyPrizes && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    onOpenMonthlyPrizes();
+                  }}
+                  className="w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 text-neutral-200 hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Monthly Championship Points Leaderboard & Season Prizes"
+                >
+                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="truncate">Monthly Prizes &amp; Points</span>
+                </button>
+              )}
+
+              {onOpenPromotionsModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    onOpenPromotionsModal();
+                  }}
+                  className="w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 text-neutral-200 hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Venue Promotions, Drink Deals & Points Redemption Receipts"
+                >
+                  <Gift className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="truncate">Promotions &amp; Deals</span>
+                </button>
+              )}
+
+              {onOpenAiExpert && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    onOpenAiExpert();
+                  }}
+                  className="w-full px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-3 text-neutral-200 hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Open ShowDrive AI Stage Copilot"
+                >
+                  <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <span className="truncate">AI Stage Copilot</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Venue & Distinct Settings Controls */}
           <div className="pt-4 border-t border-neutral-800/80 space-y-1.5">
             <div className="px-2.5 pb-1 text-xs font-medium text-neutral-500">
-              Venue &amp; System
+              Venue &amp; Settings
             </div>
 
             {onOpenVenueManager && (
@@ -344,21 +446,57 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
+            {onOpenBoothAudioSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  onOpenBoothAudioSettings();
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                title="Configure Auto-Fade, Ambient Filler Music & Library Separation"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <SlidersHorizontal className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="text-xs font-medium text-white truncate">Booth Audio &amp; Auto-Fade</span>
+                </div>
+                <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+              </button>
+            )}
+
+            {onOpenVideoSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  onOpenVideoSettings();
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                title="Configure External TVs, Pop-Out Stage Window & Split-Monitor Video Outputs"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Monitor className="w-4 h-4 text-purple-400 shrink-0" />
+                  <span className="text-xs font-medium text-white truncate">Stage &amp; Video Outputs</span>
+                </div>
+                <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+              </button>
+            )}
+
             {onOpenSettings && (
               <button
                 type="button"
                 onClick={() => {
                   closeMenu();
-                  onOpenSettings('profile');
+                  onOpenSettings('admin');
                 }}
-                className="w-full px-3 py-2.5 rounded-lg bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-800 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                title="Open Settings, Venue, Screen, Library, Database, Security & Local Admin Console"
+                className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                title="Host Roster, Security, Database, Offline & Local Admin Console"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Settings className="w-4 h-4 text-cyan-400 shrink-0" />
-                  <span className="text-sm font-medium text-white truncate">Settings</span>
+                  <span className="text-xs font-medium text-white truncate">Account &amp; System Admin</span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-neutral-500 shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
               </button>
             )}
 

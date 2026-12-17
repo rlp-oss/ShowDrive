@@ -54,6 +54,7 @@ import { VideoFxOverlay } from './components/VideoFxOverlay';
 import { LandingPage } from './components/LandingPage';
 import { SocialHub } from './components/SocialHub';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
+import { MonthlyPrizeModal } from './components/MonthlyPrizeModal';
 import type { SettingsAdminTab } from './components/SettingsAdminModal';
 import type { ShowDriveWorkflowMode } from './components/DjDualDeckStudio';
 import { VideoSettingsModal } from './components/VideoSettingsModal';
@@ -69,7 +70,7 @@ import { RackPresetId, PRESET_RACKS } from './types/rack';
 import { LibrarySeparationSettings } from './types';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from './data/librarySeparationConfig';
 import { useStreamingPlayback } from './hooks/useStreamingPlayback';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, FolderOpen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal } from 'lucide-react';
 
 // Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
 const DjDualDeckStudio = lazy(() =>
@@ -92,6 +93,15 @@ const TransitionAuditionModal = lazy(() =>
 );
 const SundayRecordingDawStudio = lazy(() =>
   import('./components/SundayRecordingDawStudio').then((m) => ({ default: m.SundayRecordingDawStudio }))
+);
+const SongWishlistManager = lazy(() =>
+  import('./components/SongWishlistManager').then((m) => ({ default: m.SongWishlistManager }))
+);
+const SingerMigrationHub = lazy(() =>
+  import('./components/SingerMigrationHub').then((m) => ({ default: m.SingerMigrationHub }))
+);
+const StreamDeckPowerhouse = lazy(() =>
+  import('./components/StreamDeckPowerhouse').then((m) => ({ default: m.StreamDeckPowerhouse }))
 );
 const HostWebcamMonitor = lazy(() =>
   import('./components/HostWebcamMonitor').then((m) => ({ default: m.HostWebcamMonitor }))
@@ -138,6 +148,8 @@ import {
   HOST_SUBSCRIPTION_PLANS,
   isMasterAdminEmail,
   buildMasterAdminSubscription,
+  hasCommercialGameShowsAccess,
+  hasSundayRecordingAccess,
 } from './data/subscriptionPlans';
 
 function formatPlanTimeRemaining(ms: number): string {
@@ -513,16 +525,38 @@ export default function App() {
   const [workflowMode, setWorkflowMode] = useState<ShowDriveWorkflowMode>(() => {
     try {
       const saved = localStorage.getItem('showdrive_workflow_mode');
-      if (saved === 'dj' || saved === 'karaoke' || saved === 'both') return saved;
+      if (saved === 'dj' || saved === 'karaoke' || saved === 'both' || saved === 'recording') {
+        return saved;
+      }
     } catch {}
     return 'both';
   });
 
   const handleSetWorkflowMode = (mode: ShowDriveWorkflowMode) => {
+    if (mode === 'recording' && !hasSundayRecordingAccess(currentSubscription, currentUser?.email)) {
+      setIsSubscriptionModalOpen(true);
+      return;
+    }
     setWorkflowMode(mode);
     try {
       localStorage.setItem('showdrive_workflow_mode', mode);
     } catch {}
+  };
+
+  const handleOpenMonthlyPrizes = () => {
+    if (!hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)) {
+      setIsSubscriptionModalOpen(true);
+      return;
+    }
+    setIsMonthlyModalOpen(true);
+  };
+
+  const handleOpenPromotionsModal = () => {
+    if (!hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)) {
+      setIsSubscriptionModalOpen(true);
+      return;
+    }
+    setIsPromotionsModalOpen(true);
   };
 
   const [includeGameShows, setIncludeGameShows] = useState<boolean>(() => {
@@ -540,7 +574,9 @@ export default function App() {
     } catch {}
   };
 
-  const [activeUtilityModal, setActiveUtilityModal] = useState<null | 'webcam' | 'audience'>(null);
+  const [activeUtilityModal, setActiveUtilityModal] = useState<
+    null | 'webcam' | 'audience' | 'wishlist' | 'stream_deck' | 'migration'
+  >(null);
 
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
@@ -600,7 +636,7 @@ export default function App() {
   // Venue Manager & AI Expert Modal state
   const [isVenueModalOpen, setIsVenueModalOpen] = useState(false);
   const [isAiExpertModalOpen, setIsAiExpertModalOpen] = useState(false);
-  const [, setHostConsoleTab] = useState<string>('karaoke');
+  const [hostConsoleTab, setHostConsoleTab] = useState<string>('karaoke');
   const [dualDeckTabRequest, setDualDeckTabRequest] = useState<{
     tab: 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'sunday_studio' | 'games';
     expand?: boolean;
@@ -1706,8 +1742,14 @@ export default function App() {
     openAuthModal('host', 'login');
   };
 
-  const handleGuestEnter = (nickname: string) => {
+  const handleGuestEnter = (nickname: string, _role?: 'player' | 'guest', roomCode?: string) => {
     handleSetGuestUsername(nickname);
+    if (roomCode && roomCode.trim()) {
+      const normalized = roomCode.trim().toUpperCase();
+      try {
+        localStorage.setItem('showdrive_guest_room_code', normalized);
+      } catch {}
+    }
     setCurrentView('guest');
   };
 
@@ -1871,6 +1913,7 @@ export default function App() {
 
     const now = Date.now();
     if (['media', 'library', 'vault', 'folders', 'databases', 'playlists'].includes(normalized)) {
+      if (workflowMode === 'recording') handleSetWorkflowMode('both');
       setDualDeckTabRequest({
         tab: 'library',
         expand: options?.expand ?? true,
@@ -1888,20 +1931,32 @@ export default function App() {
       return;
     }
     if (normalized === 'streaming') {
+      if (workflowMode === 'recording') handleSetWorkflowMode('both');
       setDualDeckTabRequest({ tab: 'library', expand: options?.expand ?? true, nonce: now });
       setLibraryTabRequest({ tab: 'streaming', nonce: now });
       return;
     }
     if (normalized === 'sunday_studio') {
+      if (!hasSundayRecordingAccess(currentSubscription, currentUser?.email)) {
+        setIsSubscriptionModalOpen(true);
+        return;
+      }
+      handleSetWorkflowMode('recording');
       setDualDeckTabRequest({ tab: 'sunday_studio', expand: options?.expand ?? true, nonce: now });
       return;
     }
     if (['games', 'trivia', 'wheel', 'music_bingo', 'competition', 'polls'].includes(normalized)) {
+      if (!hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)) {
+        setIsSubscriptionModalOpen(true);
+        return;
+      }
+      if (workflowMode === 'recording') handleSetWorkflowMode('both');
       if (!includeGameShows) handleToggleIncludeGameShows(true);
-      setDualDeckTabRequest({ tab: 'games', expand: options?.expand, nonce: now });
+      setDualDeckTabRequest({ tab: 'games', expand: options?.expand ?? true, nonce: now });
       return;
     }
     if (normalized === 'dj' || normalized === 'dj_mixer') {
+      if (workflowMode === 'recording') handleSetWorkflowMode('dj');
       setDualDeckTabRequest({ tab: 'queue', expand: options?.expand, nonce: now });
       return;
     }
@@ -1913,6 +1968,23 @@ export default function App() {
       setActiveUtilityModal('audience');
       return;
     }
+    if (normalized === 'wishlist') {
+      setActiveUtilityModal('wishlist');
+      return;
+    }
+    if (normalized === 'stream_deck') {
+      setActiveUtilityModal('stream_deck');
+      return;
+    }
+    if (normalized === 'migration') {
+      setActiveUtilityModal('migration');
+      return;
+    }
+    if (normalized === 'monthly_prizes') {
+      handleOpenMonthlyPrizes();
+      return;
+    }
+    if (workflowMode === 'recording') handleSetWorkflowMode('karaoke');
     setDualDeckTabRequest({ tab: 'rotation', expand: options?.expand, nonce: now });
   };
 
@@ -2459,6 +2531,10 @@ export default function App() {
         onLogout={handleLogout}
         onOpenVenueManager={() => setIsVenueModalOpen(true)}
         onOpenSettings={(tab) => setSettingsModalTab(tab || 'profile')}
+        onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
+        onOpenBoothAudioSettings={() => setIsAmbientModalOpen(true)}
+        onOpenMonthlyPrizes={handleOpenMonthlyPrizes}
+        onOpenPromotionsModal={handleOpenPromotionsModal}
         onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
         onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
         onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
@@ -2538,11 +2614,11 @@ export default function App() {
                     </span>
                   </div>
 
-                  {/* WORKFLOW FUNCTION BUTTONS (DJ | KARAOKE | BOTH) + INCLUDE GAME SHOWS CHECKBOX */}
+                  {/* WORKFLOW FUNCTION BUTTONS (DJ | KARAOKE | BOTH | RECORDING STUDIO) + MODE-SCOPED CONTROLS */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div
                       role="group"
-                      aria-label="Dual-Deck Workflow Mode"
+                      aria-label="Booth Workflow Mode"
                       className="inline-flex flex-wrap items-center p-0.5 rounded-xl bg-neutral-950 border border-neutral-800 gap-1"
                     >
                       <button
@@ -2553,7 +2629,7 @@ export default function App() {
                             ? 'sd-brand-cyan-solid'
                             : 'text-neutral-400 hover:text-white'
                         }`}
-                        title="Both Deck A & Deck B operate as full DJ music decks with auto-advance"
+                        title="Both Deck A & Deck B operate as full DJ music decks with Beat Grid, 5-stem AI, and auto-advance"
                       >
                         <Disc3 className="w-3.5 h-3.5" />
                         <span>DJ</span>
@@ -2566,7 +2642,7 @@ export default function App() {
                             ? 'sd-brand-gold-solid'
                             : 'text-neutral-400 hover:text-white'
                         }`}
-                        title="Deck A = Active Singer Stage · Deck B = Pre-Cued Next Singer for zero dead air"
+                        title="Focused Karaoke Stage: Singer Rotation, Stage Deck A & Pre-Cued Next Singer Deck B"
                       >
                         <Mic2 className="w-3.5 h-3.5" />
                         <span>Karaoke</span>
@@ -2579,31 +2655,90 @@ export default function App() {
                             ? 'sd-brand-active'
                             : 'text-neutral-400 hover:text-white'
                         }`}
-                        title="Deck A = Karaoke Stage · Deck B = Auto-DJ House Music (auto-fades seamlessly after each singer)"
+                        title="Use Deck A & Deck B freely for Karaoke, DJ music, or videos in the same show"
                       >
                         <Zap className="w-3.5 h-3.5" />
-                        <span>Both (DJ + Karaoke)</span>
+                        <span>Both</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!hasSundayRecordingAccess(currentSubscription, currentUser?.email)) {
+                            setIsSubscriptionModalOpen(true);
+                            return;
+                          }
+                          handleSetWorkflowMode('recording');
+                        }}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                          workflowMode === 'recording'
+                            ? 'bg-rose-600 text-white'
+                            : 'text-neutral-400 hover:text-white'
+                        }`}
+                        title={
+                          hasSundayRecordingAccess(currentSubscription, currentUser?.email)
+                            ? 'Sunday Recording Suite & Mini-DAW: multi-input patchbay, phone video sync, Sunday Sessions, and engineer payouts'
+                            : 'Included with Pro DJ / Karaoke Host (KJ & DJ) and Commercial Business plans — click to upgrade'
+                        }
+                      >
+                        {!hasSundayRecordingAccess(currentSubscription, currentUser?.email) ? (
+                          <Lock className="w-3 h-3 text-amber-400" />
+                        ) : (
+                          <Radio className="w-3.5 h-3.5" />
+                        )}
+                        <span>Sunday Recording</span>
                       </button>
                     </div>
 
-                    {/* INCLUDE GAME SHOWS CHECKBOX */}
-                    <label
-                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap shrink-0 transition ${
-                        includeGameShows
-                          ? 'bg-amber-950/45 border-amber-400/50 text-amber-200'
-                          : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
-                      }`}
-                      title="Include Trivia, Music Bingo, Prize Wheel, Polls & Competitions inside the Dual-Deck bottom dock"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={includeGameShows}
-                        onChange={(e) => handleToggleIncludeGameShows(e.target.checked)}
-                        className="w-3.5 h-3.5 accent-amber-400 rounded cursor-pointer"
-                      />
-                      <Gamepad2 className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Include Game Shows</span>
-                    </label>
+                    {/* DIRECT 1-CLICK GAME SHOWS (COMMERCIAL PLAN), POINTS & PROMOTIONS CONTROLS */}
+                    {workflowMode !== 'recording' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleNavigateHostTab('games', { expand: true })}
+                          className={`px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition ${
+                            hostConsoleTab === 'games' && hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)
+                              ? 'sd-brand-gold-solid border-amber-300/60'
+                              : 'bg-amber-950/45 border-amber-400/50 text-amber-200 hover:bg-amber-900/50 hover:text-white'
+                          }`}
+                          title={
+                            hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)
+                              ? 'Open Game Shows & Points Studio (Bingo, Trivia, Prize Wheel, Vocal Contest, Polls & Leaderboard)'
+                              : 'Interactive Game Shows & Points are exclusive to the Commercial Business subscription — click to upgrade'
+                          }
+                        >
+                          {!hasCommercialGameShowsAccess(currentSubscription, currentUser?.email) ? (
+                            <Lock className="w-3 h-3 text-amber-400" />
+                          ) : (
+                            <Gamepad2 className="w-3.5 h-3.5 text-amber-300" />
+                          )}
+                          <span>Game Shows</span>
+                        </button>
+
+                        {hasCommercialGameShowsAccess(currentSubscription, currentUser?.email) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setIsMonthlyModalOpen(true)}
+                              className="px-2.5 py-1 rounded-xl border bg-neutral-950 border-amber-500/35 text-amber-200 hover:bg-amber-950/40 hover:text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition"
+                              title="Open Monthly Championship Points Leaderboard & Season Prizes"
+                            >
+                              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                              <span className="hidden lg:inline">Points &amp; Prizes</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setIsPromotionsModalOpen(true)}
+                              className="px-2.5 py-1 rounded-xl border bg-neutral-950 border-emerald-500/35 text-emerald-200 hover:bg-emerald-950/40 hover:text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition"
+                              title="Open Venue Promotions, Drink Deals & Points Redemption Receipts"
+                            >
+                              <Gift className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="hidden 2xl:inline">Promos</span>
+                            </button>
+                          </>
+                        )}
+                      </>
+                    )}
 
                     <UniversalGainStageBar />
 
@@ -2628,7 +2763,7 @@ export default function App() {
                           : transportStatus.mode === 'http_fallback'
                             ? 'HTTP Sync'
                             : transportStatus.isConnected
-                              ? 'Offline Ready'
+                              ? 'Network'
                               : transportStatus.simulateOffline
                                 ? 'Dry-Run Offline'
                                 : 'Offline Mode'}
@@ -2638,36 +2773,245 @@ export default function App() {
                       </span>
                     </button>
 
+                    {workflowMode !== 'recording' && (
+                      <button
+                        type="button"
+                        onClick={() => handleNavigateHostTab('library', { expand: true })}
+                        className="sd-brand-cyan px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                        title="Open Media Library (Local Drives, Google Drive, Playlists & Streaming)"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Media Library</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => handleNavigateHostTab('library', { expand: true })}
-                      className="sd-brand-cyan px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                      title="Open Media Library (Local Drives, Google Drive, Playlists & Streaming)"
+                      onClick={() => setIsAmbientModalOpen(true)}
+                      className="sd-brand-btn px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Booth Audio, Auto-Fade Timing, Ambient Filler Music & Library Separation Settings"
                     >
-                      <FolderOpen className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Media Library</span>
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
+                      <span className="hidden xl:inline">Booth Audio</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsVideoSettingsOpen(true)}
+                      className="sd-brand-btn px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Stage Pop-Out Screen & Multi-Monitor Video Output Settings"
+                    >
+                      <Tv2 className="w-3.5 h-3.5 text-purple-300" />
+                      <span className="hidden xl:inline">Stage Outputs</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setIsPreGigChecklistOpen(true)}
                       className="sd-brand-btn px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                      title="60-Second Pre-Gig Booth Checklist & Live Keyboard Shortcuts (?)"
+                      title="Host Booth Setup Checklist, Desktop App Install & Live Shortcuts (?)"
                     >
-                      <ClipboardCheck className="w-3.5 h-3.5 text-amber-300" />
-                      <span className="hidden xl:inline">Gig Prep</span>
+                      <ClipboardCheck className="w-3.5 h-3.5 text-cyan-300" />
+                      <span className="hidden 2xl:inline">Booth Setup</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSettingsModalTab('admin')}
                       className="sd-brand-btn px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                      title="Open Settings & Local Admin Console"
+                      title="Open Account, Host Roster, Security, Database & Local Admin Console"
                     >
                       <Settings className="w-3.5 h-3.5 text-cyan-300" />
-                      <span>Settings</span>
+                      <span>Admin</span>
                     </button>
                   </div>
+                </div>
+
+                {/* SEPARATE TOP QUICK-ACCESS SUITES & TABS BAR (Games, Points, Sunday Recording Suite, Library, Streaming, Tools) */}
+                <div
+                  role="navigation"
+                  aria-label="ShowDrive Suites and Tools"
+                  className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-neutral-950/95 border border-neutral-800/90 overflow-x-auto"
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 px-1.5 whitespace-nowrap shrink-0">
+                    Suites:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (workflowMode === 'recording') handleSetWorkflowMode('both');
+                      handleNavigateHostTab(workflowMode === 'dj' ? 'dj' : 'karaoke', { expand: false });
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border ${
+                      workflowMode !== 'recording' && hostConsoleTab !== 'games' && hostConsoleTab !== 'library' && hostConsoleTab !== 'streaming'
+                        ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
+                        : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700'
+                    }`}
+                  >
+                    <Disc3 className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Decks &amp; Rotation</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateHostTab('games', { expand: true })}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border ${
+                      hostConsoleTab === 'games' && workflowMode !== 'recording' && hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                        : 'bg-amber-950/35 border-amber-500/35 text-amber-200 hover:bg-amber-900/40 hover:text-white'
+                    }`}
+                    title={
+                      hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)
+                        ? 'Singer Bingo Jackpot, Crowd Trivia, Fortune Prize Wheel, Vocal Contest & Live Polls'
+                        : 'Commercial Subscription required — click to upgrade'
+                    }
+                  >
+                    {!hasCommercialGameShowsAccess(currentSubscription, currentUser?.email) ? (
+                      <Lock className="w-3 h-3 text-amber-400" />
+                    ) : (
+                      <Gamepad2 className="w-3.5 h-3.5 text-amber-400" />
+                    )}
+                    <span>Game Shows &amp; Points</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateHostTab('sunday_studio', { expand: true })}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border ${
+                      workflowMode === 'recording'
+                        ? 'bg-rose-600/30 border-rose-500 text-rose-100'
+                        : 'bg-rose-950/30 border-rose-500/35 text-rose-200 hover:bg-rose-900/40 hover:text-white'
+                    }`}
+                    title={
+                      hasSundayRecordingAccess(currentSubscription, currentUser?.email)
+                        ? 'Sunday Recording Suite, Mini-DAW, Live Band Capture & Multi-Angle Video Sync'
+                        : 'Included with Pro DJ / Karaoke Host (KJs & DJs) and Commercial Business plans — click to upgrade'
+                    }
+                  >
+                    {!hasSundayRecordingAccess(currentSubscription, currentUser?.email) ? (
+                      <Lock className="w-3 h-3 text-amber-400" />
+                    ) : (
+                      <Radio className="w-3.5 h-3.5 text-rose-400" />
+                    )}
+                    <span>Sunday Recording Suite</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateHostTab('library', { expand: true })}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border ${
+                      hostConsoleTab === 'library' && workflowMode !== 'recording'
+                        ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
+                        : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700'
+                    }`}
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Media Library</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateHostTab('streaming', { expand: true })}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border ${
+                      hostConsoleTab === 'streaming' && workflowMode !== 'recording'
+                        ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
+                        : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5 text-cyan-300" />
+                    <span>Streaming Hub</span>
+                  </button>
+
+                  <div className="h-4 w-px bg-neutral-800 mx-0.5 shrink-0" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)) {
+                        setIsSubscriptionModalOpen(true);
+                        return;
+                      }
+                      setIsMonthlyModalOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-amber-500/30 text-amber-200 hover:bg-amber-950/40 hover:text-white"
+                    title={
+                      hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)
+                        ? 'Monthly Championship Points Leaderboard & Season Prizes'
+                        : 'Commercial Subscription required — click to upgrade'
+                    }
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Monthly Prizes</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)) {
+                        setIsSubscriptionModalOpen(true);
+                        return;
+                      }
+                      setIsPromotionsModalOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-emerald-500/30 text-emerald-200 hover:bg-emerald-950/40 hover:text-white"
+                    title={
+                      hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)
+                        ? 'Venue Promotions, Drink Deals & Points Redemption'
+                        : 'Commercial Subscription required — click to upgrade'
+                    }
+                  >
+                    <Gift className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Promos &amp; Deals</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveUtilityModal('audience')}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
+                    title="Live Audience & Singer Points Roster"
+                  >
+                    <Users className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Crowd ({roomState.leaderboard.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveUtilityModal('stream_deck')}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
+                    title="Multimedia Macro Pad & SFX Soundboard"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-purple-300" />
+                    <span>Macro Pad</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveUtilityModal('webcam')}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
+                    title="Host Cam & OBS Virtual Stage Camera"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Host Cam</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveUtilityModal('wishlist')}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
+                    title="Singer Song Wishlist Requests"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Wishlist ({roomState.songWishlist.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveUtilityModal('migration')}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
+                    title="Singer CSV Migration & Singer History Profiles"
+                  >
+                    <Mic2 className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>Singer Migration</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsAiExpertModalOpen(true)}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-cyan-500/30 text-cyan-200 hover:bg-cyan-950/40 hover:text-white"
+                    title="AI System Expert & Stage Copilot"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>AI Copilot</span>
+                  </button>
                 </div>
 
                 {/* SINGLE AUTHORITATIVE UNIFIED DUAL-DECK HOST WORKSPACE (Eliminates all duplicate audio decks & conflicts) */}
@@ -2686,9 +3030,17 @@ export default function App() {
                         onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
                         onTriggerEmergencyFadeToDj={() => triggerEmergencyFadeToDj(djFadeDurationMs)}
                         onRequestLibraryTrackLoad={setPendingLibraryLoad}
-                        workflowMode={workflowMode}
+                        workflowMode={
+                          workflowMode === 'recording' &&
+                          !hasSundayRecordingAccess(currentSubscription, currentUser?.email)
+                            ? 'both'
+                            : workflowMode
+                        }
                         onChangeWorkflowMode={handleSetWorkflowMode}
-                        includeGameShows={includeGameShows}
+                        includeGameShows={
+                          includeGameShows &&
+                          hasCommercialGameShowsAccess(currentSubscription, currentUser?.email)
+                        }
                         onToggleIncludeGameShows={handleToggleIncludeGameShows}
                         onUpdateSongStatus={handleUpdateSongStatus}
                         onSubmitSong={handleSubmitSong}
@@ -2736,14 +3088,16 @@ export default function App() {
                           </Suspense>
                         }
                         sundayStudioSlot={
-                          <WorkspaceErrorBoundary moduleName="Sunday Original Sessions & Mini-DAW">
-                            <Suspense fallback={<WorkspaceLoader label="Sunday Recording Studio" />}>
-                              <SundayRecordingDawStudio />
-                            </Suspense>
-                          </WorkspaceErrorBoundary>
+                          hasSundayRecordingAccess(currentSubscription, currentUser?.email) ? (
+                            <WorkspaceErrorBoundary moduleName="Sunday Original Sessions & Mini-DAW">
+                              <Suspense fallback={<WorkspaceLoader label="Sunday Recording Studio" />}>
+                                <SundayRecordingDawStudio />
+                              </Suspense>
+                            </WorkspaceErrorBoundary>
+                          ) : null
                         }
                         gameShowsSlot={
-                          includeGameShows ? (
+                          includeGameShows && hasCommercialGameShowsAccess(currentSubscription, currentUser?.email) ? (
                             <WorkspaceErrorBoundary moduleName="Game Shows Studio">
                               <Suspense fallback={<WorkspaceLoader label="Game Shows Studio" />}>
                                 <GameModeStudio
@@ -2763,8 +3117,8 @@ export default function App() {
                                   onSetAnnouncement={handleSetAnnouncement}
                                   onClearAnnouncement={handleClearAnnouncement}
                                   onOpenVenueManager={() => setIsVenueModalOpen(true)}
-                                  onOpenMonthlyPrizes={() => setIsMonthlyModalOpen(true)}
-                                  onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+                                  onOpenMonthlyPrizes={handleOpenMonthlyPrizes}
+                                  onOpenPromotionsModal={handleOpenPromotionsModal}
                                   onStartTriviaQuestion={handleStartTriviaQuestion}
                                   onRevealTriviaAnswer={handleRevealTriviaAnswer}
                                   onNextTriviaRound={handleNextTriviaRound}
@@ -2796,16 +3150,31 @@ export default function App() {
                   </WorkspaceErrorBoundary>
                 </div>
 
-                {/* QUICK UTILITY OVERLAY: HOST CAM & OBS / CONNECTED AUDIENCE ROSTER */}
+                {/* QUICK UTILITY OVERLAY: HOST CAM / AUDIENCE / WISHLIST / MACRO PAD / SINGER MIGRATION */}
                 {activeUtilityModal && (
                   <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl bg-neutral-950 border border-neutral-800 shadow-2xl overflow-hidden">
+                    <div className="w-full max-w-5xl max-h-[88vh] flex flex-col rounded-2xl bg-neutral-950 border border-neutral-800 shadow-2xl overflow-hidden">
                       <div className="px-4 py-3 border-b border-neutral-800 flex items-center justify-between gap-2 bg-neutral-900/90">
                         <div className="flex items-center gap-2 text-sm font-black text-white">
                           {activeUtilityModal === 'webcam' ? (
                             <>
                               <Camera className="w-4 h-4 text-cyan-400" />
                               <span>Host Camera &amp; OBS Broadcast Studio</span>
+                            </>
+                          ) : activeUtilityModal === 'wishlist' ? (
+                            <>
+                              <Sparkles className="w-4 h-4 text-amber-300" />
+                              <span>Singer Song Wishlist Hub</span>
+                            </>
+                          ) : activeUtilityModal === 'stream_deck' ? (
+                            <>
+                              <SlidersHorizontal className="w-4 h-4 text-purple-300" />
+                              <span>Multimedia Macro Pad &amp; Stream Deck</span>
+                            </>
+                          ) : activeUtilityModal === 'migration' ? (
+                            <>
+                              <Mic2 className="w-4 h-4 text-emerald-300" />
+                              <span>Singer CSV Migration &amp; History Profiles</span>
                             </>
                           ) : (
                             <>
@@ -2830,6 +3199,66 @@ export default function App() {
                               webcamConfig={roomState.hostWebcamConfig}
                               onUpdateConfig={handleUpdateHostWebcamConfig}
                               isHost={true}
+                            />
+                          </Suspense>
+                        ) : activeUtilityModal === 'wishlist' ? (
+                          <Suspense fallback={<WorkspaceLoader label="Singer Wishlist Hub" />}>
+                            <SongWishlistManager
+                              wishlist={roomState.songWishlist}
+                              isHost={true}
+                              currentPlayerId={currentUser?.id || guestPlayerId}
+                              onUpvote={handleWishlistUpvote}
+                              onTriggerAiSearch={handleTriggerAiWishlistSearch}
+                              onAcquireTrack={handleAcquireWishlistTrack}
+                            />
+                          </Suspense>
+                        ) : activeUtilityModal === 'stream_deck' ? (
+                          <Suspense fallback={<WorkspaceLoader label="Macro Pad Studio" />}>
+                            <StreamDeckPowerhouse
+                              roomState={roomState}
+                              currentUser={currentUser}
+                              onTriggerSound={handleTriggerSound}
+                              onTriggerCustomFx={handleTriggerCustomFx}
+                              onSetMicTalkover={handleSetMicTalkover}
+                              onPlayPauseKaraoke={() => {}}
+                              onSkipSong={() => {}}
+                              onCallNextSinger={() => {}}
+                              onStartWheel={() => {
+                                setActiveUtilityModal(null);
+                                handleNavigateHostTab('games', { expand: true });
+                              }}
+                              onSpinWheel={() => handleSpinWheel('host')}
+                              onStartTrivia={() => handleStartTriviaQuestion()}
+                              onStartBingo={() => {
+                                handleSetMode('music_bingo');
+                                setActiveUtilityModal(null);
+                                handleNavigateHostTab('games', { expand: true });
+                              }}
+                              onSetAnnouncement={handleSetAnnouncement}
+                              onTriggerVirtualHostCue={(cue) => handleTriggerVirtualHostCue(cue as any)}
+                              onOpenMidiModal={() => {
+                                setActiveUtilityModal(null);
+                                setIsMidiModalOpen(true);
+                              }}
+                              onOpenMigration={() => setActiveUtilityModal('migration')}
+                              onOpenVenueManager={() => {
+                                setActiveUtilityModal(null);
+                                setIsVenueModalOpen(true);
+                              }}
+                              onToggleWebcam={() =>
+                                handleUpdateHostWebcamConfig({
+                                  ...roomState.hostWebcamConfig,
+                                  enabled: !roomState.hostWebcamConfig?.enabled,
+                                })
+                              }
+                              onOpenWebcamTab={() => setActiveUtilityModal('webcam')}
+                            />
+                          </Suspense>
+                        ) : activeUtilityModal === 'migration' ? (
+                          <Suspense fallback={<WorkspaceLoader label="Singer Migration Hub" />}>
+                            <SingerMigrationHub
+                              existingProfiles={roomState.singerProfiles}
+                              onSaveProfiles={handleSaveSingerProfiles}
                             />
                           </Suspense>
                         ) : (
@@ -3210,12 +3639,14 @@ export default function App() {
             activeVenue={roomState.activeVenue}
             currentView={currentView}
             masterStreamMode={masterStreamMode}
+            workflowMode={workflowMode}
             activeHostPreset={activeHostPreset}
             isHostSidebarVisible={isHostSidebarVisible}
             autoFadeOnDjSwitch={autoFadeOnDjSwitch}
             djFadeDurationMs={djFadeDurationMs}
             onChangeView={setCurrentView}
             onChangeMasterMode={handleSetMasterStreamMode}
+            onChangeWorkflowMode={handleSetWorkflowMode}
             onSelectHostPreset={handleSelectHostPreset}
             onToggleHostSidebar={handleToggleHostSidebar}
             onToggleAutoFade={handleToggleAutoFadeOnDjSwitch}
@@ -3228,7 +3659,8 @@ export default function App() {
             onLogout={handleLogout}
             onOpenAuthModal={() => openAuthModal(currentView === 'host' ? 'host' : 'player', 'login')}
             onOpenVenueManager={() => setIsVenueModalOpen(true)}
-            onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+            onOpenMonthlyPrizes={handleOpenMonthlyPrizes}
+            onOpenPromotionsModal={handleOpenPromotionsModal}
             onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
             onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
             onOpenComplianceModal={(tab) => setComplianceModalTab(tab)}
@@ -3333,6 +3765,19 @@ export default function App() {
         onAddToCue={handleSubmitSong}
         onLoadToDeck={handleLoadToDeck}
       />
+
+      {/* Monthly Championship Points Leaderboard & Season Prizes Modal */}
+      {isMonthlyModalOpen && (
+        <MonthlyPrizeModal
+          isOpen={isMonthlyModalOpen}
+          onClose={() => setIsMonthlyModalOpen(false)}
+          monthlyState={roomState.monthlyChampionship}
+          isHost={currentView === 'host' || currentUser?.role === 'host'}
+          currentUserId={currentUser?.id || guestPlayerId}
+          onUpdatePrizes={handleUpdateMonthlyPrizes}
+          onResetSeason={handleResetMonthlySeason}
+        />
+      )}
 
       {/* Multi-Output Video Settings & Split-Monitor Routing Modal */}
       <VideoSettingsModal

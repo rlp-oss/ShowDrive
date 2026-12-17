@@ -7,4 +7,6 @@ coverage/
 .env*
 !.env.example
 .users_db.json
+.singer_profiles_db.json
+.venues_db.json
 .auth_runtime_secret

@@ -1,6 +1,7 @@
 import { Pool, PoolConfig } from 'pg';
 import type {
   MediaDatabase,
+  MediaLibraryCategory,
   MediaTrack,
   Playlist,
   TrackFormat,
@@ -28,6 +29,7 @@ export interface TrackQueryOptions {
   databaseId?: string | null;
   folderPrefix?: string | null;
   format?: string | null;
+  category?: string | null;
   query?: string;
   archived?: 'true' | 'false' | 'all';
   limit: number;
@@ -51,6 +53,12 @@ export interface TrackQueryResult {
       mp4: number;
       mp3: number;
       wav: number;
+    };
+    categoryCounts?: {
+      all: number;
+      karaoke: number;
+      music: number;
+      video: number;
     };
   };
 }
@@ -114,10 +122,13 @@ async function createSchema(activePool: Pool): Promise<void> {
       name TEXT NOT NULL,
       folder_url TEXT NOT NULL,
       source TEXT NOT NULL,
+      category TEXT,
       track_count INTEGER NOT NULL DEFAULT 0,
       last_synced BIGINT NOT NULL,
       format_counts JSONB NOT NULL DEFAULT '{"mp3":0,"cdg+mp3":0,"zip":0,"mp4":0,"wav":0}'::jsonb
     );
+
+    ALTER TABLE cp_media_databases ADD COLUMN IF NOT EXISTS category TEXT;
 
     CREATE TABLE IF NOT EXISTS cp_media_tracks (
       id TEXT PRIMARY KEY,
@@ -126,6 +137,7 @@ async function createSchema(activePool: Pool): Promise<void> {
       title TEXT NOT NULL,
       artist TEXT NOT NULL,
       format TEXT NOT NULL,
+      category TEXT,
       folder_url TEXT NOT NULL,
       file_path TEXT NOT NULL,
       song_key TEXT,
@@ -142,8 +154,11 @@ async function createSchema(activePool: Pool): Promise<void> {
       UNIQUE (database_id, path_key)
     );
 
+    ALTER TABLE cp_media_tracks ADD COLUMN IF NOT EXISTS category TEXT;
+
     CREATE INDEX IF NOT EXISTS idx_cp_tracks_db_archived ON cp_media_tracks (database_id, is_archived);
     CREATE INDEX IF NOT EXISTS idx_cp_tracks_format ON cp_media_tracks (format);
+    CREATE INDEX IF NOT EXISTS idx_cp_tracks_category ON cp_media_tracks (category);
     CREATE INDEX IF NOT EXISTS idx_cp_tracks_added_at ON cp_media_tracks (added_at DESC);
 
     CREATE TABLE IF NOT EXISTS cp_playlists (
@@ -307,12 +322,63 @@ export async function upsertUserToPg(user: StoredUserRow): Promise<void> {
 // ============================================================================
 // MEDIA DATABASES & 250k+ TRACKS (SQL-BACKED, LOW RAM)
 // ============================================================================
+function normalizeMediaCategory(val?: string | null): MediaLibraryCategory | undefined {
+  if (val === 'karaoke' || val === 'music' || val === 'video') return val;
+  return undefined;
+}
+
+function inferPgCategory(
+  explicitCat: string | null | undefined,
+  dbCat: string | null | undefined,
+  dbName: string | null | undefined,
+  folderUrl: string | null | undefined,
+  filePath: string | null | undefined,
+  format: string | null | undefined,
+  genre: string | null | undefined
+): MediaLibraryCategory {
+  const direct = normalizeMediaCategory(explicitCat) || normalizeMediaCategory(dbCat);
+  if (direct) return direct;
+
+  const meta = `${dbName || ''} ${folderUrl || ''} ${filePath || ''}`.toLowerCase();
+  if (/\(strictly music library\)|strictly music|\bdj music\b|\bmusic library\b/.test(meta)) return 'music';
+  if (/\(music videos library\)|music videos?|\bvideo library\b/.test(meta)) return 'video';
+  if (/\(karaoke library\)|\bkaraoke\b|\bcdg\b|\bkarafun\b/.test(meta)) return 'karaoke';
+
+  const fmt = (format || '').toLowerCase();
+  if (fmt === 'cdg+mp3' || fmt === 'zip' || /karaoke/i.test(genre || '')) return 'karaoke';
+  if (fmt === 'mp4' || fmt === 'avi' || fmt === 'wmv') return 'video';
+  return 'music';
+}
+
+const PG_EFFECTIVE_CATEGORY_EXPR = `COALESCE(
+  NULLIF(t.category, ''),
+  NULLIF(d.category, ''),
+  CASE
+    WHEN LOWER(COALESCE(d.name, '') || ' ' || COALESCE(t.folder_url, '') || ' ' || COALESCE(t.file_path, '')) ~ '\\(strictly music library\\)|strictly music|\\bdj music\\b|\\bmusic library\\b' THEN 'music'
+    WHEN LOWER(COALESCE(d.name, '') || ' ' || COALESCE(t.folder_url, '') || ' ' || COALESCE(t.file_path, '')) ~ '\\(music videos library\\)|music videos?|\\bvideo library\\b' THEN 'video'
+    WHEN LOWER(COALESCE(d.name, '') || ' ' || COALESCE(t.folder_url, '') || ' ' || COALESCE(t.file_path, '')) ~ '\\(karaoke library\\)|\\bkaraoke\\b|\\bcdg\\b|\\bkarafun\\b' THEN 'karaoke'
+    WHEN t.format IN ('cdg+mp3', 'zip') OR LOWER(COALESCE(t.genre, '')) LIKE '%karaoke%' THEN 'karaoke'
+    WHEN t.format IN ('mp4', 'avi', 'wmv') THEN 'video'
+    ELSE 'music'
+  END
+)`;
+
 function mapTrackRow(r: any): MediaTrack {
+  const resolvedCategory = inferPgCategory(
+    r.category,
+    r.db_category,
+    r.db_name,
+    r.folder_url,
+    r.file_path,
+    r.format,
+    r.genre
+  );
   return {
     id: r.id,
     title: r.title,
     artist: r.artist,
     format: r.format as TrackFormat,
+    category: resolvedCategory,
     folderUrl: r.folder_url,
     filePath: r.file_path,
     key: r.song_key || undefined,
@@ -333,7 +399,7 @@ function mapTrackRow(r: any): MediaTrack {
 export async function loadDatabasesFromPg(): Promise<MediaDatabase[]> {
   if (!isPostgresEnabled() || !pool) return [];
   const res = await pool.query(
-    `SELECT id, name, folder_url, source, track_count, last_synced, format_counts
+    `SELECT id, name, folder_url, source, category, track_count, last_synced, format_counts
      FROM cp_media_databases
      ORDER BY last_synced DESC`
   );
@@ -342,6 +408,7 @@ export async function loadDatabasesFromPg(): Promise<MediaDatabase[]> {
     name: r.name,
     folderUrl: r.folder_url,
     source: r.source as MediaSourceType,
+    category: normalizeMediaCategory(r.category),
     trackCount: Number(r.track_count),
     lastSynced: Number(r.last_synced),
     formatCounts: (r.format_counts || { mp3: 0, 'cdg+mp3': 0, zip: 0, mp4: 0, wav: 0 }) as MediaDatabase['formatCounts'],
@@ -351,12 +418,13 @@ export async function loadDatabasesFromPg(): Promise<MediaDatabase[]> {
 export async function upsertDatabaseToPg(db: MediaDatabase): Promise<void> {
   if (!isPostgresEnabled() || !pool) return;
   await pool.query(
-    `INSERT INTO cp_media_databases (id, name, folder_url, source, track_count, last_synced, format_counts)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+    `INSERT INTO cp_media_databases (id, name, folder_url, source, category, track_count, last_synced, format_counts)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
      ON CONFLICT (id) DO UPDATE SET
        name = EXCLUDED.name,
        folder_url = EXCLUDED.folder_url,
        source = EXCLUDED.source,
+       category = COALESCE(EXCLUDED.category, cp_media_databases.category),
        track_count = EXCLUDED.track_count,
        last_synced = EXCLUDED.last_synced,
        format_counts = EXCLUDED.format_counts`,
@@ -365,6 +433,7 @@ export async function upsertDatabaseToPg(db: MediaDatabase): Promise<void> {
       db.name,
       db.folderUrl,
       db.source,
+      db.category ?? null,
       db.trackCount,
       db.lastSynced,
       JSON.stringify(db.formatCounts),
@@ -426,9 +495,9 @@ export async function bulkInsertTracksToPg(
 
     for (let i = 0; i < batch.length; i++) {
       const t = batch[i];
-      const base = i * 19;
+      const base = i * 20;
       placeholders.push(
-        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16}, $${base + 17}, $${base + 18}, $${base + 19})`
+        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16}, $${base + 17}, $${base + 18}, $${base + 19}, $${base + 20})`
       );
       values.push(
         t.id,
@@ -437,6 +506,7 @@ export async function bulkInsertTracksToPg(
         t.title,
         t.artist,
         t.format,
+        t.category ?? null,
         t.folderUrl,
         t.filePath,
         t.key ?? null,
@@ -455,7 +525,7 @@ export async function bulkInsertTracksToPg(
 
     const insertRes = await pool.query(
       `INSERT INTO cp_media_tracks (
-         id, database_id, path_key, title, artist, format, folder_url, file_path,
+         id, database_id, path_key, title, artist, format, category, folder_url, file_path,
          song_key, bpm, genre, era, duration_sec, source, disc_id, file_size_bytes,
          added_at, is_archived, archived_at
        )
@@ -494,7 +564,7 @@ export async function bulkInsertTracksToPg(
     `UPDATE cp_media_databases
      SET track_count = $1, format_counts = $2::jsonb, last_synced = $3
      WHERE id = $4
-     RETURNING id, name, folder_url, source, track_count, last_synced, format_counts`,
+     RETURNING id, name, folder_url, source, category, track_count, last_synced, format_counts`,
     [row?.total ?? 0, JSON.stringify(formatCounts), now, databaseId]
   );
 
@@ -505,6 +575,7 @@ export async function bulkInsertTracksToPg(
         name: d.name,
         folderUrl: d.folder_url,
         source: d.source as MediaSourceType,
+        category: normalizeMediaCategory(d.category),
         trackCount: Number(d.track_count),
         lastSynced: Number(d.last_synced),
         formatCounts: d.format_counts,
@@ -531,6 +602,7 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
         activeCount: 0,
         archivedCount: 0,
         formatCounts: { all: 0, zip: 0, 'cdg+mp3': 0, mp4: 0, mp3: 0, wav: 0 },
+        categoryCounts: { all: 0, karaoke: 0, music: 0, video: 0 },
       },
     };
   }
@@ -538,6 +610,7 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
   const dbFilter = opts.databaseId && opts.databaseId !== 'all' ? opts.databaseId : null;
   const archivedMode = opts.archived || 'false';
   const fmtFilter = opts.format && opts.format !== 'all' ? opts.format : null;
+  const catFilter = normalizeMediaCategory(opts.category) || null;
   const searchQuery = opts.query ? opts.query.trim() : '';
 
   // 1. Summary counts scoped to selected database (and active/archived tab)
@@ -545,28 +618,32 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
   let dbClause = '';
   if (dbFilter) {
     summaryParams.push(dbFilter);
-    dbClause = `WHERE database_id = $1`;
+    dbClause = `WHERE t.database_id = $1`;
   }
 
   const tabCondition =
     archivedMode === 'all'
       ? 'TRUE'
       : archivedMode === 'true'
-      ? 'is_archived = TRUE'
-      : 'is_archived = FALSE';
+      ? 't.is_archived = TRUE'
+      : 't.is_archived = FALSE';
 
   const summaryRes = await pool.query(
     `SELECT
        (SELECT COUNT(*)::int FROM cp_media_tracks) AS total_count,
-       COUNT(*) FILTER (WHERE is_archived = FALSE)::int AS active_count,
-       COUNT(*) FILTER (WHERE is_archived = TRUE)::int AS archived_count,
+       COUNT(*) FILTER (WHERE t.is_archived = FALSE)::int AS active_count,
+       COUNT(*) FILTER (WHERE t.is_archived = TRUE)::int AS archived_count,
        COUNT(*) FILTER (WHERE ${tabCondition})::int AS tab_all,
-       COUNT(*) FILTER (WHERE ${tabCondition} AND format = 'zip')::int AS tab_zip,
-       COUNT(*) FILTER (WHERE ${tabCondition} AND format = 'cdg+mp3')::int AS tab_cdg,
-       COUNT(*) FILTER (WHERE ${tabCondition} AND format = 'mp4')::int AS tab_mp4,
-       COUNT(*) FILTER (WHERE ${tabCondition} AND format = 'mp3')::int AS tab_mp3,
-       COUNT(*) FILTER (WHERE ${tabCondition} AND format = 'wav')::int AS tab_wav
-     FROM cp_media_tracks
+       COUNT(*) FILTER (WHERE ${tabCondition} AND t.format = 'zip')::int AS tab_zip,
+       COUNT(*) FILTER (WHERE ${tabCondition} AND t.format = 'cdg+mp3')::int AS tab_cdg,
+       COUNT(*) FILTER (WHERE ${tabCondition} AND t.format = 'mp4')::int AS tab_mp4,
+       COUNT(*) FILTER (WHERE ${tabCondition} AND t.format = 'mp3')::int AS tab_mp3,
+       COUNT(*) FILTER (WHERE ${tabCondition} AND t.format = 'wav')::int AS tab_wav,
+       COUNT(*) FILTER (WHERE ${tabCondition} AND (${PG_EFFECTIVE_CATEGORY_EXPR}) = 'karaoke')::int AS cat_karaoke,
+       COUNT(*) FILTER (WHERE ${tabCondition} AND (${PG_EFFECTIVE_CATEGORY_EXPR}) = 'music')::int AS cat_music,
+       COUNT(*) FILTER (WHERE ${tabCondition} AND (${PG_EFFECTIVE_CATEGORY_EXPR}) = 'video')::int AS cat_video
+     FROM cp_media_tracks t
+     LEFT JOIN cp_media_databases d ON d.id = t.database_id
      ${dbClause}`,
     summaryParams
   );
@@ -579,56 +656,65 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
 
   if (dbFilter) {
     whereParams.push(dbFilter);
-    whereParts.push(`database_id = $${whereParams.length}`);
+    whereParts.push(`t.database_id = $${whereParams.length}`);
   }
   const normalizedFolderPrefix = opts.folderPrefix
     ? opts.folderPrefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
     : '';
   if (normalizedFolderPrefix) {
     if (normalizedFolderPrefix === '__root__') {
-      whereParts.push(`POSITION('/' IN TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/'))) = 0`);
+      whereParts.push(`POSITION('/' IN TRIM(LEADING '/' FROM REPLACE(t.file_path, E'\\\\', '/'))) = 0`);
     } else {
       const escapedPrefix = normalizedFolderPrefix.replace(/[%_\\]/g, '\\$&');
       whereParams.push(`${escapedPrefix}/%`);
       whereParts.push(
-        `TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/')) ILIKE $${whereParams.length} ESCAPE '\\'`
+        `TRIM(LEADING '/' FROM REPLACE(t.file_path, E'\\\\', '/')) ILIKE $${whereParams.length} ESCAPE '\\'`
       );
     }
   }
   if (archivedMode === 'true') {
-    whereParts.push(`is_archived = TRUE`);
+    whereParts.push(`t.is_archived = TRUE`);
   } else if (archivedMode !== 'all') {
-    whereParts.push(`is_archived = FALSE`);
+    whereParts.push(`t.is_archived = FALSE`);
+  }
+  if (catFilter) {
+    whereParams.push(catFilter);
+    whereParts.push(`(${PG_EFFECTIVE_CATEGORY_EXPR}) = $${whereParams.length}`);
   }
   if (fmtFilter) {
     if (fmtFilter === 'karaoke_all') {
-      whereParts.push(`format IN ('cdg+mp3', 'zip')`);
+      whereParts.push(`(t.format IN ('cdg+mp3', 'zip') OR (${PG_EFFECTIVE_CATEGORY_EXPR}) = 'karaoke')`);
     } else {
       whereParams.push(fmtFilter);
-      whereParts.push(`format = $${whereParams.length}`);
+      whereParts.push(`t.format = $${whereParams.length}`);
     }
   }
   if (searchQuery) {
     whereParams.push(`%${searchQuery}%`);
     const p = `$${whereParams.length}`;
     whereParts.push(
-      `(title ILIKE ${p} OR artist ILIKE ${p} OR genre ILIKE ${p} OR COALESCE(disc_id, '') ILIKE ${p} OR file_path ILIKE ${p} OR COALESCE(song_key, '') ILIKE ${p})`
+      `(t.title ILIKE ${p} OR t.artist ILIKE ${p} OR t.genre ILIKE ${p} OR COALESCE(t.disc_id, '') ILIKE ${p} OR t.file_path ILIKE ${p} OR COALESCE(t.song_key, '') ILIKE ${p})`
     );
   }
 
   const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
 
   const countRes = await pool.query(
-    `SELECT COUNT(*)::int AS total_matched FROM cp_media_tracks ${whereSql}`,
+    `SELECT COUNT(*)::int AS total_matched
+     FROM cp_media_tracks t
+     LEFT JOIN cp_media_databases d ON d.id = t.database_id
+     ${whereSql}`,
     whereParams
   );
   const totalMatched = countRes.rows[0]?.total_matched ?? 0;
 
   const pageParams = [...whereParams, opts.limit, opts.offset];
   const rowsRes = await pool.query(
-    `SELECT * FROM cp_media_tracks
+    `SELECT t.*, d.category AS db_category, d.name AS db_name
+     FROM cp_media_tracks t
+     LEFT JOIN cp_media_databases d ON d.id = t.database_id
      ${whereSql}
-     ORDER BY added_at DESC, id ASC
+     ORDER BY t.added_at DESC, t.id ASC
      LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}`,
     pageParams
   );
@@ -652,6 +738,12 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
         mp4: s.tab_mp4 ?? 0,
         mp3: s.tab_mp3 ?? 0,
         wav: s.tab_wav ?? 0,
+      },
+      categoryCounts: {
+        all: s.tab_all ?? 0,
+        karaoke: s.cat_karaoke ?? 0,
+        music: s.cat_music ?? 0,
+        video: s.cat_video ?? 0,
       },
     },
   };

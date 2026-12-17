@@ -11,8 +11,11 @@ import {
   Download,
   Scale,
   Disc3,
+  Monitor,
+  HardDrive,
 } from 'lucide-react';
 import { loadNormalizationPrefs, LOUDNESS_TARGETS } from '../utils/volumeNormalizationEngine';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PreGigChecklistModalProps {
   isOpen: boolean;
@@ -82,13 +85,16 @@ export const PreGigChecklistModal: React.FC<PreGigChecklistModalProps> = ({
   onSwitchToDjMode,
 }) => {
   const [checks, setChecks] = useState<ChecklistState>(() => loadChecklistState());
+  const [showInstallSteps, setShowInstallSteps] = useState(false);
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const normPrefs = loadNormalizationPrefs();
   const targetCfg = LOUDNESS_TARGETS[normPrefs.targetPreset] || LOUDNESS_TARGETS.standard_14;
 
   useEffect(() => {
     if (!isOpen) return;
-    setChecks(loadChecklistState());
-  }, [isOpen]);
+    const loaded = loadChecklistState();
+    setChecks(isInstalled ? { ...loaded, installedPwa: true } : loaded);
+  }, [isOpen, isInstalled]);
 
   if (!isOpen) return null;
 
@@ -118,9 +124,18 @@ export const PreGigChecklistModal: React.FC<PreGigChecklistModalProps> = ({
   }> = [
     {
       key: 'installedPwa',
-      title: 'Installed as Standalone App (Recommended)',
-      detail: 'Keeps local music folders persistent, unlocks reliable USB MIDI, and caches offline assets.',
+      title: 'Installed ShowDrive as Desktop App (Recommended)',
+      detail: 'Unlocks persistent local music folders, low-latency USB MIDI controllers, and distraction-free offline booth caching.',
       icon: <Download className="w-4 h-4 text-cyan-400" />,
+      actionLabel: isInstalled ? 'Installed' : isInstallable ? 'Install App' : showInstallSteps ? 'Hide Steps' : 'Install Steps',
+      onAction: () => {
+        if (isInstalled) return;
+        if (isInstallable) {
+          void install();
+        } else {
+          setShowInstallSteps((v) => !v);
+        }
+      },
     },
     {
       key: 'offlinePrepped',
@@ -199,7 +214,7 @@ export const PreGigChecklistModal: React.FC<PreGigChecklistModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">Pre-Gig Booth Checklist &amp; Shortcuts</h2>
+              <h2 className="text-sm font-bold text-white">Host Booth Setup Checklist &amp; Shortcuts</h2>
               <p className="text-[11px] text-neutral-400 font-mono tabular-nums">
                 {completedCount} of {totalCount} checks ready before doors open
               </p>
@@ -208,7 +223,7 @@ export const PreGigChecklistModal: React.FC<PreGigChecklistModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Pre-Gig Checklist"
+            aria-label="Close Booth Setup Checklist"
             className="w-8 h-8 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 flex items-center justify-center text-neutral-400 hover:text-white transition cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -216,7 +231,105 @@ export const PreGigChecklistModal: React.FC<PreGigChecklistModalProps> = ({
         </div>
 
         <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
-          {/* 60-Second Checklist */}
+          {/* Desktop Booth App Install Card (Moved from Landing Page into Post-Login Host Booth Setup) */}
+          <div className="p-4 rounded-xl bg-neutral-950 border border-cyan-500/35 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1 flex-1 min-w-[220px]">
+                <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+                  <Monitor className="w-4 h-4 shrink-0" />
+                  <span>Desktop Booth Setup: Install ShowDrive as an App</span>
+                </div>
+                <p className="text-[11px] text-neutral-400 leading-relaxed">
+                  Install ShowDrive directly to your booth laptop (Chrome or Edge) for persistent local drive mounts, plug-and-play USB MIDI decks, multi-channel USB audio interfaces, and zero browser tab throttling.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {isInstalled ? (
+                  <span className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Installed App Active</span>
+                  </span>
+                ) : isInstallable ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void install()}
+                      className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-[11px] font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Install App</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowInstallSteps((v) => !v)}
+                      className="px-2.5 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 text-[11px] font-semibold transition whitespace-nowrap cursor-pointer"
+                    >
+                      {showInstallSteps ? 'Hide Steps' : 'Manual Steps'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowInstallSteps((v) => !v)}
+                    className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-[11px] font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{showInstallSteps ? 'Hide Install Steps' : 'How to Install'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-neutral-300">
+              <span className="inline-flex items-center gap-1.5">
+                <HardDrive className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>Persistent 250k+ Local Media Vault</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Disc3 className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                <span>USB MIDI &amp; Audio Interfaces</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Tv2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Multi-Screen Stage TV Output</span>
+              </span>
+            </div>
+
+            {showInstallSteps && !isInstalled && (
+              <div className="pt-3 border-t border-neutral-800 grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-neutral-300">
+                {isIOS ? (
+                  <div className="md:col-span-2 p-3 rounded-lg bg-neutral-900 border border-neutral-800 space-y-1">
+                    <p className="font-bold text-white">Install on iPhone / iPad (Safari)</p>
+                    <ol className="list-decimal list-inside space-y-0.5 text-neutral-400">
+                      <li>Tap the <strong className="text-neutral-200">Share</strong> button in Safari.</li>
+                      <li>Select <strong className="text-neutral-200">Add to Home Screen</strong>, then tap <strong className="text-neutral-200">Add</strong>.</li>
+                    </ol>
+                  </div>
+                ) : (
+                  <>
+                    <div className="p-3 rounded-lg bg-neutral-900 border border-neutral-800 space-y-1">
+                      <p className="font-bold text-white">Google Chrome (Windows, macOS, Chromebook)</p>
+                      <ol className="list-decimal list-inside space-y-0.5 text-neutral-400">
+                        <li>Open <strong className="text-cyan-300">showdrive.ca</strong> directly in Chrome.</li>
+                        <li>Click the <strong className="text-neutral-200">Install App</strong> icon in the address bar (or <strong className="text-neutral-200">⋮ Menu → Cast, save, and share → Install ShowDrive</strong>).</li>
+                        <li>Click <strong className="text-neutral-200">Install</strong> for a dedicated booth window.</li>
+                      </ol>
+                    </div>
+                    <div className="p-3 rounded-lg bg-neutral-900 border border-neutral-800 space-y-1">
+                      <p className="font-bold text-white">Microsoft Edge / macOS Safari</p>
+                      <ol className="list-decimal list-inside space-y-0.5 text-neutral-400">
+                        <li>In Edge, click <strong className="text-neutral-200">App available</strong> in the address bar (or <strong className="text-neutral-200">⋯ Menu → Apps → Install ShowDrive</strong>).</li>
+                        <li>In macOS Safari, choose <strong className="text-neutral-200">File → Add to Dock…</strong>.</li>
+                        <li>Pin ShowDrive to your Taskbar or Dock for 1-click gig startup.</li>
+                      </ol>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 60-Second Booth Checklist */}
           <div className="space-y-2">
             {checklistItems.map((item) => {
               const checked = checks[item.key];

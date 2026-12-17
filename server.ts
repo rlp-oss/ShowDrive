@@ -4401,9 +4401,43 @@ async function removeDatabasesByIds(
   };
 }
 
+function normalizeServerMediaCategory(val: unknown): 'karaoke' | 'music' | 'video' | undefined {
+  if (val === 'karaoke' || val === 'music' || val === 'video') return val;
+  return undefined;
+}
+
+function inferDatabaseCategory(name?: string, folderUrl?: string): 'karaoke' | 'music' | 'video' | undefined {
+  const meta = `${name || ''} ${folderUrl || ''}`.toLowerCase();
+  if (/\(strictly music library\)|strictly music|\bdj music\b|\bmusic library\b/.test(meta)) return 'music';
+  if (/\(music videos library\)|music videos?|\bvideo library\b/.test(meta)) return 'video';
+  if (/\(karaoke library\)|\bkaraoke\b|\bcdg\b|\bkarafun\b/.test(meta)) return 'karaoke';
+  return undefined;
+}
+
+function resolveServerTrackCategory(
+  t: Partial<MediaTrack>,
+  db?: MediaDatabase | null
+): 'karaoke' | 'music' | 'video' {
+  const direct = normalizeServerMediaCategory(t.category) || normalizeServerMediaCategory(db?.category);
+  if (direct) return direct;
+
+  const fromDb = inferDatabaseCategory(db?.name, db?.folderUrl || t.folderUrl);
+  if (fromDb) return fromDb;
+
+  const pathMeta = `${t.filePath || ''}`.toLowerCase();
+  if (/strictly music|\bdj music\b/.test(pathMeta)) return 'music';
+  if (/music videos?/.test(pathMeta)) return 'video';
+  if (/\bkaraoke\b|\bcdg\b/.test(pathMeta)) return 'karaoke';
+
+  const fmt = (t.format || '').toLowerCase();
+  if (fmt === 'cdg+mp3' || fmt === 'zip' || /karaoke/i.test(t.genre || '')) return 'karaoke';
+  if (fmt === 'mp4' || fmt === 'avi' || fmt === 'wmv') return 'video';
+  return 'music';
+}
+
 app.post('/api/media/databases', async (req: Request, res: Response) => {
   if (!enforceLibraryWriteAccess(req, res, 'library')) return;
-  const { name, folderUrl, source = 'local' } = req.body;
+  const { name, folderUrl, source = 'local', category } = req.body;
   if (!name || !folderUrl) {
     res.status(400).json({ error: 'Database name and folder URL are required' });
     return;
@@ -4413,6 +4447,8 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
   const trimmedUrl = String(folderUrl).trim();
   const detectedDriveId = extractServerDriveFolderId(trimmedUrl);
   const effectiveSource: MediaSourceType = detectedDriveId ? 'gdrive' : (source as MediaSourceType);
+  const effectiveCategory =
+    normalizeServerMediaCategory(category) || inferDatabaseCategory(trimmedName, trimmedUrl);
   const incomingKey = getDatabaseDedupeKey(trimmedUrl);
 
   // Deduplicate if this exact folder URL or Google Drive folder ID is already registered
@@ -4421,6 +4457,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
     existingDb.name = trimmedName || existingDb.name;
     existingDb.folderUrl = trimmedUrl;
     existingDb.source = effectiveSource;
+    if (effectiveCategory) existingDb.category = effectiveCategory;
     existingDb.lastSynced = Date.now();
     if (isPostgresEnabled()) {
       try {
@@ -4439,6 +4476,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
     name: trimmedName,
     folderUrl: trimmedUrl,
     source: effectiveSource,
+    category: effectiveCategory,
     trackCount: 0,
     lastSynced: Date.now(),
     formatCounts: { mp3: 0, 'cdg+mp3': 0, zip: 0, mp4: 0, wav: 0 },
@@ -4465,7 +4503,7 @@ app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
     return;
   }
 
-  const { name, folderUrl, source } = req.body || {};
+  const { name, folderUrl, source, category } = req.body || {};
   if (typeof name === 'string' && name.trim()) {
     db.name = name.trim().slice(0, 140);
   }
@@ -4477,6 +4515,10 @@ app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
   }
   if (typeof source === 'string' && ['local', 'gdrive', 'youtube', 'spotify', 'karafun'].includes(source)) {
     db.source = source as MediaSourceType;
+  }
+  const normalizedPatchCat = normalizeServerMediaCategory(category);
+  if (normalizedPatchCat) {
+    db.category = normalizedPatchCat;
   }
 
   if (isPostgresEnabled()) {
@@ -4744,7 +4786,7 @@ app.post('/api/media/tracks/resolve', async (req: Request, res: Response) => {
 });
 
 app.get('/api/media/tracks', async (req: Request, res: Response) => {
-  const { databaseId, folderPrefix, format, query, archived } = req.query;
+  const { databaseId, folderPrefix, format, category, query, archived } = req.query;
   const rawLimit = Number(req.query.limit);
   const rawOffset = Number(req.query.offset);
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.floor(rawLimit)) : 100;
@@ -4757,6 +4799,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
       ? folderPrefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
       : null;
   const fmtFilter = format && format !== 'all' ? String(format) : null;
+  const catFilter = normalizeServerMediaCategory(category) || null;
   const qRaw = query ? String(query).trim() : '';
 
   if (isPostgresEnabled()) {
@@ -4765,6 +4808,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
         databaseId: dbFilter,
         folderPrefix: folderPrefixFilter,
         format: fmtFilter,
+        category: catFilter,
         query: qRaw,
         archived: archivedMode,
         limit,
@@ -4779,6 +4823,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
     }
   }
 
+  const dbById = new Map<string, MediaDatabase>(mediaDatabases.map((d) => [d.id, d]));
   const showArchivedOnly = archivedMode === 'true';
   const includeAllArchivedState = archivedMode === 'all';
   const q = qRaw.toLowerCase();
@@ -4793,6 +4838,12 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
     mp4: 0,
     mp3: 0,
     wav: 0,
+  };
+  const categoryCounts = {
+    all: 0,
+    karaoke: 0,
+    music: 0,
+    video: 0,
   };
 
   let totalMatched = 0;
@@ -4820,6 +4871,10 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
     const matchesArchiveTab = includeAllArchivedState ? true : showArchivedOnly ? Boolean(t.isArchived) : !t.isArchived;
     if (!matchesArchiveTab) continue;
 
+    const resolvedCat = resolveServerTrackCategory(t, dbById.get(t.databaseId));
+    categoryCounts.all += 1;
+    categoryCounts[resolvedCat] += 1;
+
     formatCounts.all += 1;
     if (t.format === 'zip') formatCounts.zip += 1;
     else if (t.format === 'cdg+mp3') formatCounts['cdg+mp3'] += 1;
@@ -4827,9 +4882,11 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
     else if (t.format === 'mp3') formatCounts.mp3 += 1;
     else if (t.format === 'wav') formatCounts.wav += 1;
 
+    if (catFilter && resolvedCat !== catFilter) continue;
+
     if (fmtFilter) {
       if (fmtFilter === 'karaoke_all') {
-        if (t.format !== 'cdg+mp3' && t.format !== 'zip') continue;
+        if (t.format !== 'cdg+mp3' && t.format !== 'zip' && resolvedCat !== 'karaoke') continue;
       } else if (t.format !== fmtFilter) {
         continue;
       }
@@ -4847,7 +4904,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
     }
 
     if (totalMatched >= offset && pageTracks.length < limit) {
-      pageTracks.push(t);
+      pageTracks.push(t.category === resolvedCat ? t : { ...t, category: resolvedCat });
     }
     totalMatched += 1;
   }
@@ -4863,6 +4920,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
       activeCount,
       archivedCount,
       formatCounts,
+      categoryCounts,
     },
   });
 });
@@ -4875,11 +4933,16 @@ function generateUniqueTrackId(): string {
 
 app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
   if (!enforceLibraryWriteAccess(req, res, 'library')) return;
-  const { databaseId, tracks } = req.body;
+  const { databaseId, tracks, category: batchCategory } = req.body;
   const db = mediaDatabases.find((d) => d.id === databaseId);
   if (!db) {
     res.status(404).json({ error: 'Database not found' });
     return;
+  }
+
+  const normalizedBatchCategory = normalizeServerMediaCategory(batchCategory);
+  if (normalizedBatchCategory && !db.category) {
+    db.category = normalizedBatchCategory;
   }
 
   const normalizedBatch: Array<MediaTrack & { pathKey: string }> = [];
@@ -4906,6 +4969,10 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
       const resolvedFilePath = t.filePath || `${t.artist || 'Track'} - ${t.title || 'Song'}.${detectedFormat}`;
       const pathKey = resolvedFilePath.toLowerCase();
       const dedupeKey = `${db.id}::${pathKey}`;
+      const resolvedCategory =
+        normalizeServerMediaCategory(t.category) ||
+        normalizedBatchCategory ||
+        resolveServerTrackCategory({ ...t, format: detectedFormat, filePath: resolvedFilePath }, db);
 
       if (isPostgresEnabled()) {
         if (batchSeenKeys.has(pathKey)) {
@@ -4918,6 +4985,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
           title: t.title || 'Untitled Track',
           artist: t.artist || 'Unknown Artist',
           format: detectedFormat,
+          category: resolvedCategory,
           folderUrl: db.folderUrl,
           filePath: resolvedFilePath,
           key: t.key || 'C Maj',
@@ -4944,6 +5012,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
           title: t.title || 'Untitled Track',
           artist: t.artist || 'Unknown Artist',
           format: detectedFormat,
+          category: resolvedCategory,
           folderUrl: db.folderUrl,
           filePath: resolvedFilePath,
           key: t.key || 'C Maj',

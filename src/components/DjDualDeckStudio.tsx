@@ -618,15 +618,20 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return () => window.clearTimeout(t);
   }, [fadeBanner]);
 
-  // Unified Workflow (DJ / Karaoke / Both) & Adaptive Bottom Dock state
+  // Unified Workflow (DJ / Karaoke / Both / Recording Studio) & Adaptive Bottom Dock state
   type DockTabId = 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'sunday_studio' | 'games';
   const [crateTab, setCrateTab] = useState<DockTabId>(() =>
-    workflowMode === 'dj' ? 'queue' : 'rotation'
+    workflowMode === 'recording' ? 'sunday_studio' : workflowMode === 'dj' ? 'queue' : 'rotation'
   );
   const [dockExpanded, setDockExpanded] = useState(false);
 
   useEffect(() => {
     if (!externalTabRequest) return;
+    if (externalTabRequest.tab === 'sunday_studio' && workflowMode !== 'recording') {
+      onChangeWorkflowMode?.('recording');
+    } else if (externalTabRequest.tab !== 'sunday_studio' && workflowMode === 'recording') {
+      onChangeWorkflowMode?.('both');
+    }
     setCrateTab(externalTabRequest.tab);
     if (typeof externalTabRequest.expand === 'boolean') {
       setDockExpanded(externalTabRequest.expand);
@@ -656,9 +661,17 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   deckBKaraokeSongRef.current = deckBKaraokeSong;
   const [loadingKaraokeSongId, setLoadingKaraokeSongId] = useState<string | null>(null);
 
-  // Keep bottom dock tab valid whenever workflow mode or Game Shows toggle changes
+  // Keep bottom dock tab strictly scoped to the active booth workflow mode
   useEffect(() => {
-    if (workflowMode === 'dj' && crateTab === 'rotation') {
+    if (workflowMode === 'recording') {
+      if (crateTab !== 'sunday_studio') {
+        setCrateTab('sunday_studio');
+      }
+      return;
+    }
+    if (crateTab === 'sunday_studio') {
+      setCrateTab(workflowMode === 'dj' ? 'queue' : 'rotation');
+    } else if (workflowMode === 'dj' && crateTab === 'rotation') {
       setCrateTab('queue');
     } else if (workflowMode === 'karaoke' && (crateTab === 'queue' || crateTab === 'stems_vault')) {
       setCrateTab('rotation');
@@ -5500,15 +5513,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className={`text-[11px] font-black uppercase tracking-wider shrink-0 ${accentText}`}>
-                  {workflowMode === 'both'
-                    ? isA
-                      ? 'Deck A · Karaoke'
-                      : 'Deck B · Music'
-                    : workflowMode === 'karaoke'
-                      ? isA
-                        ? 'Deck A · Stage'
-                        : 'Deck B · Next'
-                      : `Deck ${deck}`}
+                  Deck {deck}
                 </span>
                 {(isA ? deckAKaraokeSong : deckBKaraokeSong) && (
                   <span className="px-1.5 py-0 rounded border border-cyan-500/45 bg-cyan-950/60 text-cyan-200 text-[9px] font-black truncate max-w-[130px]">
@@ -5561,15 +5566,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               </div>
               <div className="flex items-baseline gap-1.5 min-w-0">
                 <h3 className="text-xs font-bold text-white truncate">
-                  {track
-                    ? track.title
-                    : workflowMode === 'both' && isA
-                      ? 'Karaoke Stage Ready — Load Singer Below'
-                      : workflowMode === 'karaoke'
-                        ? isA
-                          ? 'Active Singer Deck — Load from Rotation'
-                          : 'Next Singer Deck — Pre-Cue from Rotation'
-                        : 'Empty Deck — Load from Crate'}
+                  {track ? track.title : `Deck ${deck} Ready — Load Any Song, Karaoke, or Video`}
                 </h3>
                 {track?.artist && (
                   <span className="text-[10px] text-neutral-400 truncate hidden sm:inline">
@@ -5997,21 +5994,23 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         }}
       />
 
-      {/* TOP STUDIO CONTROL BAR */}
+      {/* TOP STUDIO CONTROL BAR (Mode-Scoped Controls Only) */}
       <div className="shrink-0 rounded-xl bg-neutral-900/90 border border-neutral-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-1.5">
-            <Disc3 className="w-4 h-4 text-cyan-400 shrink-0" />
+            <Disc3 className={`w-4 h-4 shrink-0 ${workflowMode === 'recording' ? 'text-rose-400' : 'text-cyan-400'}`} />
             <h2 className="text-xs font-black text-white tracking-tight whitespace-nowrap">
-              {workflowMode === 'dj'
-                ? 'Dual-Deck DJ Booth'
-                : workflowMode === 'karaoke'
-                  ? 'Dual-Deck Karaoke Stage'
-                  : 'Unified DJ + Karaoke Console'}
+              {workflowMode === 'recording'
+                ? 'Integrated Recording Studio & Mini-DAW'
+                : workflowMode === 'dj'
+                  ? 'Dual-Deck DJ Booth'
+                  : workflowMode === 'karaoke'
+                    ? 'Dual-Deck Karaoke Stage'
+                    : 'Unified DJ + Karaoke Console'}
             </h2>
           </div>
 
-          {cueBookmark && (
+          {cueBookmark && workflowMode !== 'recording' && (
             <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[10px]">
               <Bookmark className="w-3 h-3 text-amber-400 shrink-0" />
               <span className="text-neutral-400">Saved Cue (Deck {cueBookmark.deck}):</span>
@@ -6022,7 +6021,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Hybrid Karaoke <-> Auto-DJ Deck B Instant Crossfade Buttons */}
+          {/* Hybrid Karaoke <-> Auto-DJ Deck B Instant Crossfade Buttons (Only in Both mode) */}
           {workflowMode === 'both' && (
             <>
               <button
@@ -6048,6 +6047,19 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             </>
           )}
 
+          {/* Quick Return to Live Show Booth when in Recording Studio */}
+          {workflowMode === 'recording' && onChangeWorkflowMode && (
+            <button
+              type="button"
+              onClick={() => onChangeWorkflowMode('both')}
+              className="sd-brand-cyan px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              title="Exit Recording Studio and return to live DJ + Karaoke decks"
+            >
+              <ArrowRightLeft className="w-3 h-3" />
+              <span>Return to Live Booth</span>
+            </button>
+          )}
+
           {/* Launch Big Screen Stage TV */}
           {onLaunchBigScreen && (
             <button
@@ -6061,48 +6073,54 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             </button>
           )}
 
-          {/* VDJ Official Music Video Preview Toggle Button */}
-          <button
-            type="button"
-            onClick={handleToggleTopVdjButton}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
-              vdjOpen ? 'sd-brand-active' : 'sd-brand-btn'
-            }`}
-            title="Open VDJ Official Music Video Preview Screen (Official Releases Only)"
-          >
-            <Film className="w-3 h-3" />
-            <span>{vdjOpen ? 'VDJ Active' : 'VDJ Video'}</span>
-          </button>
+          {/* VDJ Official Music Video Preview Toggle Button (Hidden in Recording Studio) */}
+          {workflowMode !== 'recording' && (
+            <button
+              type="button"
+              onClick={handleToggleTopVdjButton}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                vdjOpen ? 'sd-brand-active' : 'sd-brand-btn'
+              }`}
+              title="Open VDJ Official Music Video Preview Screen (Official Releases Only)"
+            >
+              <Film className="w-3 h-3" />
+              <span>{vdjOpen ? 'VDJ Active' : 'VDJ Video'}</span>
+            </button>
+          )}
 
-          {/* Hardware MIDI Controller Button */}
-          <button
-            type="button"
-            onClick={() => setIsMidiModalOpen(true)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
-              midiDevices.length > 0 ? 'sd-brand-cyan' : 'sd-brand-btn'
-            }`}
-          >
-            <Sliders className="w-3 h-3 text-cyan-300" />
-            <span>
-              {midiDevices.length > 0 ? `MIDI: ${midiDevices[0].name.slice(0, 14)}` : 'MIDI'}
-            </span>
-          </button>
+          {/* Hardware MIDI Controller Button (DJ & Both modes only) */}
+          {(workflowMode === 'dj' || workflowMode === 'both') && (
+            <button
+              type="button"
+              onClick={() => setIsMidiModalOpen(true)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                midiDevices.length > 0 ? 'sd-brand-cyan' : 'sd-brand-btn'
+              }`}
+            >
+              <Sliders className="w-3 h-3 text-cyan-300" />
+              <span>
+                {midiDevices.length > 0 ? `MIDI: ${midiDevices[0].name.slice(0, 14)}` : 'MIDI'}
+              </span>
+            </button>
+          )}
 
-          {/* Mic Talkover */}
-          <button
-            type="button"
-            onClick={() => {
-              const next = !micTalkover;
-              setMicTalkover(next);
-              onSetMicTalkover(next);
-            }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
-              micTalkover ? 'sd-brand-gold-solid' : 'sd-brand-btn'
-            }`}
-          >
-            <Mic className="w-3 h-3" />
-            <span>{micTalkover ? 'Talkover -80%' : 'Talkover'}</span>
-          </button>
+          {/* Mic Talkover (Live Show modes only) */}
+          {workflowMode !== 'recording' && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !micTalkover;
+                setMicTalkover(next);
+                onSetMicTalkover(next);
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                micTalkover ? 'sd-brand-gold-solid' : 'sd-brand-btn'
+              }`}
+            >
+              <Mic className="w-3 h-3" />
+              <span>{micTalkover ? 'Talkover -80%' : 'Talkover'}</span>
+            </button>
+          )}
 
           {/* Host Cam & Audience Quick Utilities */}
           {onOpenHostCam && (
@@ -6116,7 +6134,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               <span className="hidden xl:inline">Cam</span>
             </button>
           )}
-          {onOpenAudience && (
+          {onOpenAudience && workflowMode !== 'recording' && (
             <button
               type="button"
               onClick={onOpenAudience}
@@ -6629,8 +6647,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
       )}
 
-      {/* COMPACT LIVE TRANSPORT BAR (shown only when Bottom Dock is Expanded for Game Shows / Library) */}
-      {dockExpanded && (
+      {/* COMPACT LIVE TRANSPORT BAR (shown only when Bottom Dock is Expanded in Live Show modes) */}
+      {dockExpanded && workflowMode !== 'recording' && (
         <div className="shrink-0 rounded-xl bg-neutral-900/95 border border-neutral-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-[10px] font-black uppercase text-cyan-400">Deck A</span>
@@ -6686,8 +6704,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
       )}
 
-      {/* MASTER VISUAL BEAT-MATCH PHASE BAR + AUTO-BPM SYNC + VIEW SWITCH + AUTO ROOM TUNING */}
-      {!dockExpanded && (
+      {/* MASTER VISUAL BEAT-MATCH PHASE BAR + AUTO-BPM SYNC + ROOM TUNING (DJ & Both modes only) */}
+      {!dockExpanded && (workflowMode === 'dj' || workflowMode === 'both') && (
         <BeatMatchPhaseBar
           deckAPlaying={deckAPlaying}
           deckBPlaying={deckBPlaying}
@@ -6707,8 +6725,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         />
       )}
 
-      {/* MAIN DUAL-DECK + CENTER 2-CHANNEL MIXER WORKSPACE (kept mounted via CSS hidden when dock expanded so audio never stops) */}
-      <div className={dockExpanded ? 'hidden' : 'shrink-0 grid grid-cols-1 xl:grid-cols-12 gap-2 items-stretch'}>
+      {/* MAIN DUAL-DECK + CENTER 2-CHANNEL MIXER WORKSPACE (kept mounted via CSS hidden when dock expanded or in Recording Studio so audio never breaks) */}
+      <div className={dockExpanded || workflowMode === 'recording' ? 'hidden' : 'shrink-0 grid grid-cols-1 xl:grid-cols-12 gap-2 items-stretch'}>
         {/* DECK A */}
         <div className="xl:col-span-5">{renderDeckPanel('A')}</div>
 
@@ -6960,18 +6978,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setAutoAdvanceQueue((v) => !v)}
-              className={`w-full py-1 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
-                autoAdvanceQueue
-                  ? 'sd-brand-cyan'
-                  : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Repeat className="w-3 h-3" />
-              <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
-            </button>
+            {/* Continuous DJ Auto-Advance (DJ & Both modes only) */}
+            {(workflowMode === 'dj' || workflowMode === 'both') && (
+              <button
+                type="button"
+                onClick={() => setAutoAdvanceQueue((v) => !v)}
+                className={`w-full py-1 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                  autoAdvanceQueue
+                    ? 'sd-brand-cyan'
+                    : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Repeat className="w-3 h-3" />
+                <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
+              </button>
+            )}
 
             {/* Hybrid Mode Auto-Fade Back to Music (Deck B) Checkbox */}
             {workflowMode === 'both' && (
@@ -6993,53 +7014,55 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               </label>
             )}
 
-            {/* Cross-Deck Live Stem Mashup Controls */}
-            <div className="pt-1 border-t border-neutral-800/80 space-y-1">
-              <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-neutral-400">
-                <span className="flex items-center gap-1">
-                  <Layers className="w-2.5 h-2.5 text-cyan-400" />
-                  Mashup
-                </span>
-                {(!isFullMixUnity(deckAStems) || !isFullMixUnity(deckBStems)) && (
+            {/* Cross-Deck Live Stem Mashup Controls (DJ & Both modes only) */}
+            {(workflowMode === 'dj' || workflowMode === 'both') && (
+              <div className="pt-1 border-t border-neutral-800/80 space-y-1">
+                <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-neutral-400">
+                  <span className="flex items-center gap-1">
+                    <Layers className="w-2.5 h-2.5 text-cyan-400" />
+                    Mashup
+                  </span>
+                  {(!isFullMixUnity(deckAStems) || !isFullMixUnity(deckBStems)) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeckAStems(createDefaultDeckStems());
+                        setDeckBStems(createDefaultDeckStems());
+                      }}
+                      className="text-[9px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-1">
                   <button
                     type="button"
                     onClick={() => {
-                      setDeckAStems(createDefaultDeckStems());
-                      setDeckBStems(createDefaultDeckStems());
+                      setDeckAStems(applyStemPreset('acapella'));
+                      setDeckBStems(applyStemPreset('drums_bass'));
+                      setCrossfader(0.5);
                     }}
-                    className="text-[9px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
+                    className="sd-brand-cyan py-1 px-1 rounded text-[9.5px] font-semibold cursor-pointer whitespace-nowrap"
+                    title="Isolate Vocals on Deck A + Drums & Bass on Deck B and center crossfader"
                   >
-                    Reset
+                    A Vox×B
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeckBStems(applyStemPreset('acapella'));
+                      setDeckAStems(applyStemPreset('drums_bass'));
+                      setCrossfader(0.5);
+                    }}
+                    className="sd-brand-gold py-1 px-1 rounded text-[9.5px] font-semibold cursor-pointer whitespace-nowrap"
+                    title="Isolate Vocals on Deck B + Drums & Bass on Deck A and center crossfader"
+                  >
+                    B Vox×A
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeckAStems(applyStemPreset('acapella'));
-                    setDeckBStems(applyStemPreset('drums_bass'));
-                    setCrossfader(0.5);
-                  }}
-                  className="sd-brand-cyan py-1 px-1 rounded text-[9.5px] font-semibold cursor-pointer whitespace-nowrap"
-                  title="Isolate Vocals on Deck A + Drums & Bass on Deck B and center crossfader"
-                >
-                  A Vox×B
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeckBStems(applyStemPreset('acapella'));
-                    setDeckAStems(applyStemPreset('drums_bass'));
-                    setCrossfader(0.5);
-                  }}
-                  className="sd-brand-gold py-1 px-1 rounded text-[9.5px] font-semibold cursor-pointer whitespace-nowrap"
-                  title="Isolate Vocals on Deck B + Drums & Bass on Deck A and center crossfader"
-                >
-                  B Vox×A
-                </button>
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -7047,150 +7070,140 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         <div className="xl:col-span-5">{renderDeckPanel('B')}</div>
       </div>
 
-      {/* ADAPTIVE BOTTOM DOCK: VIRTUALDJ-STYLE FLEX-FILL BROWSER (Scrolls Internally, Zero Outer Page Scroll) */}
+      {/* ADAPTIVE BOTTOM DOCK / RECORDING STUDIO WORKSPACE */}
       <div className="flex-1 min-h-[180px] flex flex-col overflow-hidden rounded-xl bg-neutral-900/90 border border-neutral-800 p-2.5 gap-1.5">
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 overflow-x-auto max-w-full">
-            {workflowMode !== 'dj' && (
-              <button
-                type="button"
-                onClick={() => setCrateTab('rotation')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'rotation' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <Mic2 className="w-3.5 h-3.5" />
-                <span>
-                  Singer Rotation (
-                  {roomState.songQueue.filter((s) => s.status === 'pending' || s.status === 'calling_singer').length})
-                </span>
-              </button>
-            )}
-            {workflowMode !== 'karaoke' && (
-              <button
-                type="button"
-                onClick={() => setCrateTab('queue')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'queue' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <ListMusic className="w-3.5 h-3.5" />
-                <span>DJ Crate ({playlist.length.toLocaleString()})</span>
-              </button>
-            )}
-            {workflowMode !== 'karaoke' && (
-              <button
-                type="button"
-                onClick={() => setCrateTab('stems_vault')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'stems_vault' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Saved Stems ({stemCatalogEntries.length})</span>
-              </button>
-            )}
-            {mediaLibrarySlot && (
-              <button
-                type="button"
-                onClick={() => setCrateTab('library')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'library' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <Database className="w-3.5 h-3.5" />
-                <span>Media Library</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setCrateTab('url_import')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'url_import' ? 'sd-brand-gold-solid' : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              <span>Import URL</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCrateTab('search')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                crateTab === 'search' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>YouTube Search</span>
-            </button>
-            {sundayStudioSlot && (
-              <button
-                type="button"
-                onClick={() => setCrateTab('sunday_studio')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'sunday_studio' ? 'sd-brand-cyan-solid' : 'text-cyan-300/80 hover:text-cyan-200'
-                }`}
-              >
-                <Disc3 className="w-3.5 h-3.5" />
-                <span>Sunday Studio DAW</span>
-              </button>
-            )}
-            {includeGameShows && gameShowsSlot && (
-              <button
-                type="button"
-                onClick={() => setCrateTab('games')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'games' ? 'sd-brand-gold-solid' : 'text-amber-300/80 hover:text-amber-200'
-                }`}
-              >
-                <Gamepad2 className="w-3.5 h-3.5" />
-                <span>Game Shows</span>
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="sd-brand-cyan-solid px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Upload className="w-3 h-3" />
-              <span>Add Files</span>
-            </button>
-            <button
-              type="button"
-              disabled={isRestoringFolder}
-              onClick={handleMountPersistentFolder}
-              className="sd-brand-btn px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-              title={
-                isPersistentFolderSupported()
-                  ? 'Mount a local music folder with persistent 1-click reconnect across page refreshes (Chrome/Edge)'
-                  : 'Load all audio files from a local folder'
-              }
-            >
-              {isRestoringFolder ? (
-                <Loader2 className="w-3 h-3 animate-spin text-cyan-300" />
-              ) : (
-                <FolderOpen className="w-3 h-3 text-amber-300" />
+        {workflowMode !== 'recording' && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 overflow-x-auto max-w-full">
+              {workflowMode !== 'dj' && (
+                <button
+                  type="button"
+                  onClick={() => setCrateTab('rotation')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    crateTab === 'rotation' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <Mic2 className="w-3.5 h-3.5" />
+                  <span>
+                    Singer Rotation (
+                    {roomState.songQueue.filter((s) => s.status === 'pending' || s.status === 'calling_singer').length})
+                  </span>
+                </button>
               )}
-              <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 12)}` : 'Mount Folder'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDockExpanded((v) => !v)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
-                dockExpanded ? 'sd-brand-gold' : 'sd-brand-btn'
-              }`}
-              title={dockExpanded ? 'Restore split Dual-Deck + Bottom Dock view' : 'Expand Bottom Dock full-height while keeping live deck transport bar above'}
-            >
-              {dockExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-              <span className="hidden sm:inline">{dockExpanded ? 'Split View' : 'Expand'}</span>
-            </button>
+              {workflowMode !== 'karaoke' && (
+                <button
+                  type="button"
+                  onClick={() => setCrateTab('queue')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    crateTab === 'queue' ? 'sd-brand-cyan-solid' : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <ListMusic className="w-3.5 h-3.5" />
+                  <span>DJ Crate ({playlist.length.toLocaleString()})</span>
+                </button>
+              )}
+              {includeGameShows && gameShowsSlot && (
+                <button
+                  type="button"
+                  onClick={() => setCrateTab('games')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    crateTab === 'games' ? 'sd-brand-gold-solid' : 'text-amber-300/90 hover:text-amber-200'
+                  }`}
+                >
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                  <span>Game Shows &amp; Points</span>
+                </button>
+              )}
+              {mediaLibrarySlot && (
+                <button
+                  type="button"
+                  onClick={() => setCrateTab('library')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    crateTab === 'library' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>Media Library</span>
+                </button>
+              )}
+              {workflowMode !== 'karaoke' && (
+                <button
+                  type="button"
+                  onClick={() => setCrateTab('stems_vault')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    crateTab === 'stems_vault' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Saved Stems ({stemCatalogEntries.length})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCrateTab('url_import')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'url_import' ? 'sd-brand-gold-solid' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Import URL</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCrateTab('search')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  crateTab === 'search' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>YouTube Search</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="sd-brand-cyan-solid px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Upload className="w-3 h-3" />
+                <span>Add Files</span>
+              </button>
+              <button
+                type="button"
+                disabled={isRestoringFolder}
+                onClick={handleMountPersistentFolder}
+                className="sd-brand-btn px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                title={
+                  isPersistentFolderSupported()
+                    ? 'Mount a local music folder with persistent 1-click reconnect across page refreshes (Chrome/Edge)'
+                    : 'Load all audio files from a local folder'
+                }
+              >
+                {isRestoringFolder ? (
+                  <Loader2 className="w-3 h-3 animate-spin text-cyan-300" />
+                ) : (
+                  <FolderOpen className="w-3 h-3 text-amber-300" />
+                )}
+                <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 12)}` : 'Mount Folder'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDockExpanded((v) => !v)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                  dockExpanded ? 'sd-brand-gold' : 'sd-brand-btn'
+                }`}
+                title={dockExpanded ? 'Restore split Dual-Deck + Bottom Dock view' : 'Expand Bottom Dock full-height while keeping live deck transport bar above'}
+              >
+                {dockExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                <span className="hidden sm:inline">{dockExpanded ? 'Split View' : 'Expand'}</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 1-Click Persistent Local Folder Reconnect Banner (appears after F5 refresh until reconnected) */}
-        {savedFolderInfo && !mountedFolderName && (
+        {workflowMode !== 'recording' && savedFolderInfo && !mountedFolderName && (
           <div className="px-3.5 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-cyan-200 min-w-0">
               <HardDrive className="w-4 h-4 text-cyan-400 shrink-0" />
@@ -7271,7 +7284,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         )}
 
         {/* TAB 1: URL / PLAYLIST IMPORTER */}
-        {crateTab === 'url_import' && (
+        {workflowMode !== 'recording' && crateTab === 'url_import' && (
           <form onSubmit={handleImportStreamingUrl} className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
             <div className="flex flex-col sm:flex-row gap-2">
               <input
@@ -7298,7 +7311,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         )}
 
         {/* TAB 2: YOUTUBE MUSIC SEARCH */}
-        {crateTab === 'search' && (
+        {workflowMode !== 'recording' && crateTab === 'search' && (
           <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
             <form onSubmit={handleMusicSearch} className="shrink-0 flex flex-col sm:flex-row gap-2">
               <input
@@ -7373,7 +7386,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         )}
 
         {/* TAB: SAVED STEMS VAULT (Searchable On-Device Catalog Linked to Original Tracks) */}
-        {crateTab === 'stems_vault' && (
+        {workflowMode !== 'recording' && crateTab === 'stems_vault' && (
           <div className="flex-1 min-h-0 overflow-y-auto pr-1">
             <StemVaultPanel
               entries={stemCatalogEntries}
@@ -7390,7 +7403,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         )}
 
         {/* TAB 3: DJ PLAYLIST QUEUE / CRATE LIST (Paginated & Instant-Searchable for 50,000+ Tracks) */}
-        {crateTab === 'queue' && (
+        {workflowMode !== 'recording' && crateTab === 'queue' && (
           <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
             {/* Search & Filter Toolbar */}
             {playlist.length > 0 && (
@@ -7676,8 +7689,8 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             )}
           </div>
         )}
-        {/* TAB: KARAOKE SINGER ROTATION */}
-        {crateTab === 'rotation' && workflowMode !== 'dj' && (
+        {/* TAB: KARAOKE SINGER ROTATION (Karaoke & Both modes only) */}
+        {crateTab === 'rotation' && (workflowMode === 'karaoke' || workflowMode === 'both') && (
           <DualDeckSingerRotationPanel
             roomState={roomState}
             workflowMode={workflowMode}
@@ -7711,23 +7724,35 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           />
         )}
 
-        {/* TAB: FULL MEDIA LIBRARY (Local Drives, Google Drive, Playlists) */}
+        {/* TAB: FULL MEDIA LIBRARY (Live Show modes only) */}
         {mediaLibrarySlot && (
-          <div className={crateTab === 'library' ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hidden'}>
+          <div
+            className={
+              workflowMode !== 'recording' && crateTab === 'library'
+                ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
+                : 'hidden'
+            }
+          >
             {mediaLibrarySlot}
           </div>
         )}
 
-        {/* TAB: SUNDAY ORIGINAL RECORDING SESSIONS & INTERNAL MINI-DAW */}
+        {/* INTEGRATED RECORDING STUDIO & MINI-DAW (Shown ONLY in Recording Studio mode — hidden during live DJ/Karaoke shows) */}
         {sundayStudioSlot && (
-          <div className={crateTab === 'sunday_studio' ? 'flex-1 min-h-0 overflow-hidden' : 'hidden'}>
+          <div className={workflowMode === 'recording' ? 'flex-1 min-h-0 overflow-hidden' : 'hidden'}>
             {sundayStudioSlot}
           </div>
         )}
 
-        {/* TAB: GAME SHOWS (Keep-alive via CSS hidden while Include Game Shows is checked so timers never reset) */}
+        {/* TAB: GAME SHOWS (Live Show modes only when Include Game Shows is checked) */}
         {includeGameShows && gameShowsSlot && (
-          <div className={crateTab === 'games' ? 'flex-1 min-h-0 overflow-y-auto pr-0.5' : 'hidden'}>
+          <div
+            className={
+              workflowMode !== 'recording' && crateTab === 'games'
+                ? 'flex-1 min-h-0 overflow-y-auto pr-0.5'
+                : 'hidden'
+            }
+          >
             {gameShowsSlot}
           </div>
         )}

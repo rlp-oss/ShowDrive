@@ -634,9 +634,11 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     activeCount: 0,
     archivedCount: 0,
     formatCounts: { all: 0, zip: 0, 'cdg+mp3': 0, mp4: 0, mp3: 0, wav: 0 },
+    categoryCounts: { all: 0, karaoke: 0, music: 0, video: 0 },
   });
 
   // Filters & Folder Tree
+  const [selectedCategory, setSelectedCategory] = useState<'all' | 'karaoke' | 'music' | 'video'>('all');
   const [selectedFormat, setSelectedFormat] = useState<string>('all');
   const [selectedDbId, setSelectedDbId] = useState<string>('all');
   const [selectedFolderPrefix, setSelectedFolderPrefix] = useState<string | null>(null);
@@ -978,7 +980,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     setTrackOffset(0);
     setSelectedTrackIds([]);
     lastClickedTrackIdxRef.current = null;
-  }, [selectedFormat, selectedDbId, selectedFolderPrefix, showArchived]);
+  }, [selectedCategory, selectedFormat, selectedDbId, selectedFolderPrefix, showArchived]);
 
   // Fetch paginated tracks from server (never pulls 250k tracks at once)
   const fetchTrackPage = async (offsetOverride?: number) => {
@@ -987,6 +989,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     params.set('limit', String(PAGE_SIZE));
     params.set('offset', String(activeOffset));
     params.set('archived', showArchived ? 'true' : 'false');
+    if (selectedCategory !== 'all') params.set('category', selectedCategory);
     if (selectedFormat !== 'all') params.set('format', selectedFormat);
     if (selectedDbId !== 'all') params.set('databaseId', selectedDbId);
     if (selectedFolderPrefix) params.set('folderPrefix', selectedFolderPrefix);
@@ -1001,6 +1004,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         activeCount: number;
         archivedCount: number;
         formatCounts: { all: number; zip: number; 'cdg+mp3': number; mp4: number; mp3: number; wav: number };
+        categoryCounts?: { all: number; karaoke: number; music: number; video: number };
       };
     }>(`/api/media/tracks?${params.toString()}`, undefined, { tracks: [] });
 
@@ -1016,7 +1020,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       setTotalVaultCount(trackRes.data.totalCount ?? uniqueTrackMap.size);
       setHasMoreTracks(Boolean(trackRes.data.hasMore));
       if (trackRes.data.summary) {
-        setTrackSummary(trackRes.data.summary);
+        setTrackSummary({
+          ...trackRes.data.summary,
+          categoryCounts: trackRes.data.summary.categoryCounts || {
+            all: trackRes.data.summary.formatCounts.all,
+            karaoke: 0,
+            music: 0,
+            video: 0,
+          },
+        });
       }
     }
   };
@@ -1058,6 +1070,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                   name: savedDb.name,
                   folderUrl: savedDb.folderUrl,
                   source: savedDb.source,
+                  category: savedDb.category,
                 }),
               });
               const activeDb = createRes.data?.database;
@@ -1071,6 +1084,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     title: t.title,
                     artist: t.artist,
                     format: t.format,
+                    category: t.category || savedDb.category,
                     filePath: t.filePath,
                     key: t.keySignature,
                     bpm: t.bpm,
@@ -1085,6 +1099,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                       databaseId: activeDb.id,
+                      category: savedDb.category,
                       tracks: batch,
                     }),
                   });
@@ -1100,6 +1115,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                       title: t.title,
                       artist: t.artist,
                       format: t.format,
+                      category: t.category || savedDb.category,
                       filePath: t.filePath,
                       key: t.keySignature,
                       bpm: t.bpm,
@@ -1165,7 +1181,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   useEffect(() => {
     fetchTrackPage().catch(() => {});
-  }, [trackOffset, selectedFormat, selectedDbId, selectedFolderPrefix, debouncedQuery, showArchived]);
+  }, [trackOffset, selectedCategory, selectedFormat, selectedDbId, selectedFolderPrefix, debouncedQuery, showArchived]);
 
   useEffect(() => {
     void fetchFolderTree();
@@ -1606,6 +1622,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
             name: resolvedSource === 'gdrive' ? cleanName : `${cleanName} (${catLabel} Library)`,
             folderUrl: resolvedFolderUrl,
             source: resolvedSource,
+            category,
           }),
         });
 
@@ -1622,7 +1639,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       }
 
       if (dbId) {
-        const totalToIngest = parsedTracks.length;
+        const categorizedTracks = parsedTracks.map((t) => ({ ...t, category }));
+        const totalToIngest = categorizedTracks.length;
         setScanMessage(`Indexing ${totalToIngest.toLocaleString()} tracks into ${catLabel} vault in safe chunks...`);
         // Batch in chunks of 2,000 tracks (~300KB JSON each) to avoid 413/OOM and minimize HTTP round-trips
         const BATCH_SIZE = 2000;
@@ -1633,7 +1651,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         for (let i = 0; i < totalToIngest; i += BATCH_SIZE) {
           if (cancelScanRef.current) break;
           const chunkIdx = Math.floor(i / BATCH_SIZE);
-          const chunk = parsedTracks.slice(i, i + BATCH_SIZE);
+          const chunk = categorizedTracks.slice(i, i + BATCH_SIZE);
           setScanMessage(
             `Indexing batch ${chunkIdx + 1} / ${totalChunks} (${Math.min(i + chunk.length, totalToIngest).toLocaleString()} / ${totalToIngest.toLocaleString()} tracks)...`
           );
@@ -1645,6 +1663,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 databaseId: dbId,
+                category,
                 tracks: chunk,
               }),
             }
@@ -1664,7 +1683,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           await idbSaveDatabase(lastUpdatedDb);
         }
         setScanMessage(`Saving ${totalToIngest.toLocaleString()} tracks to local browser vault...`);
-        await idbSaveTracksBatch(dbId, parsedTracks);
+        await idbSaveTracksBatch(dbId, categorizedTracks);
 
         setSyncStatus(
           wasCancelled
@@ -2818,22 +2837,56 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           {/* TAB 1: TRACKS ARCHIVE */}
           {activeTab === 'tracks' && (
             <div className={dockMode || embeddedInTab ? 'flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden' : 'space-y-3'}>
-              {/* Compact Filter Strip */}
+              {/* Compact Filter Strip: Category Filter + Format Filter */}
               <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Primary Category Filter (Karaoke / Strictly Music / Music Videos) */}
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 gap-0.5">
+                    {(
+                      [
+                        { id: 'all', label: `All (${trackSummary.categoryCounts.all.toLocaleString()})` },
+                        { id: 'karaoke', label: `Karaoke (${trackSummary.categoryCounts.karaoke.toLocaleString()})` },
+                        { id: 'music', label: `Strictly Music (${trackSummary.categoryCounts.music.toLocaleString()})` },
+                        { id: 'video', label: `Music Videos (${trackSummary.categoryCounts.video.toLocaleString()})` },
+                      ] as const
+                    ).map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(cat.id);
+                          setSelectedFormat('all');
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer font-mono tabular-nums ${
+                          selectedCategory === cat.id
+                            ? cat.id === 'karaoke'
+                              ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40'
+                              : cat.id === 'music'
+                                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
+                                : cat.id === 'video'
+                                  ? 'bg-purple-500/20 text-purple-200 border border-purple-500/40'
+                                  : 'bg-neutral-800 text-white border border-neutral-600'
+                            : 'text-neutral-400 hover:text-white border border-transparent'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Secondary Format Filter Chips */}
                   {[
-                    { id: 'all', label: `All (${trackSummary.formatCounts.all.toLocaleString()})` },
-                    { id: 'karaoke_all', label: 'Karaoke' },
+                    { id: 'all', label: 'Any Format' },
                     { id: 'zip', label: `ZIP (${trackSummary.formatCounts.zip.toLocaleString()})` },
                     { id: 'cdg+mp3', label: `CDG+MP3 (${trackSummary.formatCounts['cdg+mp3'].toLocaleString()})` },
-                    { id: 'mp4', label: `Video (${trackSummary.formatCounts.mp4.toLocaleString()})` },
-                    { id: 'mp3', label: `Audio (${(trackSummary.formatCounts.mp3 + trackSummary.formatCounts.wav).toLocaleString()})` },
+                    { id: 'mp4', label: `MP4 (${trackSummary.formatCounts.mp4.toLocaleString()})` },
+                    { id: 'mp3', label: `MP3/WAV (${(trackSummary.formatCounts.mp3 + trackSummary.formatCounts.wav).toLocaleString()})` },
                   ].map((chip) => (
                     <button
                       key={chip.id}
                       type="button"
                       onClick={() => setSelectedFormat(chip.id)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border whitespace-nowrap shrink-0 transition cursor-pointer font-mono tabular-nums ${
+                      className={`px-2 py-1 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition cursor-pointer font-mono tabular-nums ${
                         selectedFormat === chip.id
                           ? 'bg-neutral-800 text-white border-neutral-600'
                           : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white'

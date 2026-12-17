@@ -23,7 +23,7 @@ import {
 import { RoomState, SongRequest } from '../types';
 import { NewSingerRegistrationModal } from './NewSingerRegistrationModal';
 
-export type DualDeckWorkflowMode = 'dj' | 'karaoke' | 'both';
+export type DualDeckWorkflowMode = 'dj' | 'karaoke' | 'both' | 'recording';
 
 interface DualDeckSingerRotationPanelProps {
   roomState: RoomState;
@@ -259,9 +259,7 @@ export const DualDeckSingerRotationPanel: React.FC<DualDeckSingerRotationPanelPr
               Singer Rotation ({pendingQueue.length})
             </span>
             <span className="text-[10px] text-neutral-500 hidden sm:inline">
-              {workflowMode === 'karaoke'
-                ? 'Load active singer on Deck A · Pre-cue next singer on Deck B'
-                : 'Load singer on Deck A (Karaoke Stage) · Deck B runs Auto-DJ Music'}
+              Assign any singer or track to Deck A or Deck B — either deck plays whatever is loaded
             </span>
           </div>
 
@@ -373,30 +371,28 @@ export const DualDeckSingerRotationPanel: React.FC<DualDeckSingerRotationPanelPr
                       className={`px-2 py-1 rounded text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50 ${
                         isOnA ? 'sd-brand-cyan-solid' : 'sd-brand-cyan'
                       }`}
-                      title="Load & start singer on Deck A (Karaoke Stage + Big Screen TV)"
+                      title="Load & play on Deck A"
                     >
                       {isLoading ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
                       ) : (
                         <Volume2 className="w-3 h-3" />
                       )}
-                      <span>{isOnA ? 'Live A' : 'Load A'}</span>
+                      <span>{isOnA ? 'Deck A' : 'Load A'}</span>
                     </button>
 
-                    {workflowMode === 'karaoke' && (
-                      <button
-                        type="button"
-                        disabled={isLoading}
-                        onClick={() => onLoadSongToDeck('B', song, false)}
-                        className={`px-2 py-1 rounded text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50 ${
-                          isOnB ? 'sd-brand-gold-solid' : 'sd-brand-gold'
-                        }`}
-                        title="Pre-cue next singer on Deck B for instant zero-gap transition"
-                      >
-                        <Disc3 className="w-3 h-3" />
-                        <span>{isOnB ? 'Cued B' : 'Cue B'}</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => onLoadSongToDeck('B', song, true)}
+                      className={`px-2 py-1 rounded text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                        isOnB ? 'sd-brand-gold-solid' : 'sd-brand-gold'
+                      }`}
+                      title="Load & play on Deck B"
+                    >
+                      <Disc3 className="w-3 h-3" />
+                      <span>{isOnB ? 'Deck B' : 'Load B'}</span>
+                    </button>
 
                     {onRemoveSong && (
                       <button

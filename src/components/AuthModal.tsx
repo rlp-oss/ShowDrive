@@ -18,7 +18,7 @@ import {
   CheckCircle2,
   ArrowRight,
 } from 'lucide-react';
-import crowdPilotProLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
+import showDriveLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
 import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
@@ -82,7 +82,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [serverDbMode, setServerDbMode] = useState<'postgres' | 'local-memory' | null>(null);
   const [puzzleToken, setPuzzleToken] = useState<string | null>(null);
   const [signUpUnlocked, setSignUpUnlocked] = useState(false);
   const [puzzleModalMode, setPuzzleModalMode] = useState<
@@ -144,16 +143,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           })
           .finally(() => setQrPreviewLoading(false));
       }
-
-      fetch('/api/health')
-        .then((res) => (res.ok ? res.json() : null))
-        .then((health) => {
-          const mode = health?.database?.mode;
-          if (mode === 'postgres' || mode === 'local-memory') {
-            setServerDbMode(mode);
-          }
-        })
-        .catch(() => {});
     }
   }, [isOpen, initialRole, initialMode, initialHostQrToken, authIntent]);
 
@@ -351,7 +340,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setDomainErrorInfo(null);
     setGoogleLoading(true);
     try {
-      const googleRes = await signInWithGoogleAccount({ connectDrive: connectGoogleDrive });
+      const googleRes = await signInWithGoogleAccount({
+        connectDrive: role === 'host' ? connectGoogleDrive : false,
+      });
       const res = await fetch('/api/auth/google', {
         method: 'POST',
         credentials: 'same-origin',
@@ -416,7 +407,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Header */}
         <div className="flex items-center gap-3 mb-4">
           <img
-            src={crowdPilotProLogo}
+            src={showDriveLogo}
             alt="ShowDrive"
             referrerPolicy="no-referrer"
             className="w-10 h-10 rounded-xl border border-cyan-500/30 object-cover shrink-0 bg-black"
@@ -730,20 +721,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </span>
           </button>
 
-          <label className="flex items-start gap-2 p-2.5 rounded-xl bg-neutral-950/80 border border-neutral-800 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={connectGoogleDrive}
-              onChange={(e) => setConnectGoogleDrive(e.target.checked)}
-              className="mt-0.5 rounded border-neutral-700 bg-neutral-900 text-cyan-500 focus:ring-0 focus:ring-offset-0 cursor-pointer shrink-0"
-            />
-            <span className="text-[11px] leading-snug text-neutral-300 flex items-start gap-1.5">
-              <Cloud className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
-              <span>
-                Also connect <strong className="text-white">Google Drive (read-only)</strong> now so you can scan karaoke &amp; music folders without signing in again.
+          {isHost && (
+            <label className="flex items-start gap-2 p-2.5 rounded-xl bg-neutral-950/80 border border-neutral-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={connectGoogleDrive}
+                onChange={(e) => setConnectGoogleDrive(e.target.checked)}
+                className="mt-0.5 rounded border-neutral-700 bg-neutral-900 text-cyan-500 focus:ring-0 focus:ring-offset-0 cursor-pointer shrink-0"
+              />
+              <span className="text-[11px] leading-snug text-neutral-300 flex items-start gap-1.5">
+                <Cloud className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
+                <span>
+                  Also connect <strong className="text-white">Google Drive (read-only)</strong> now so you can scan karaoke &amp; music folders without signing in again.
+                </span>
               </span>
-            </span>
-          </label>
+            </label>
+          )}
         </div>
 
         <div className="relative flex items-center my-4">
@@ -751,17 +744,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <span className="px-3 text-[11px] text-neutral-500 uppercase tracking-wider">or with email</span>
           <div className="flex-grow border-t border-neutral-800" />
         </div>
-
-        {serverDbMode === 'local-memory' && (
-          <div className="mb-4 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200/90 text-[11px] leading-snug">
-            <strong className="text-amber-200">Local Disk Mode:</strong> Accounts are saved locally on this server. Configure PostgreSQL (<span className="font-mono">DATABASE_URL</span>) on Canner to persist accounts and libraries across container redeploys.
-          </div>
-        )}
-        {serverDbMode === 'postgres' && (
-          <div className="mb-4 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-200/90 text-[11px] leading-snug">
-            <strong className="text-emerald-200">PostgreSQL Connected:</strong> Accounts, venues, and libraries persist automatically via <span className="font-mono">DATABASE_URL</span>.
-          </div>
-        )}
 
         {/* Error Notification */}
         {error && (

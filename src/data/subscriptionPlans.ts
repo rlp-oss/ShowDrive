@@ -10,12 +10,11 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     priceNumeric: 14.99,
     period: 'for 24 hours',
     targetAudience: 'House parties, birthday bashes, weddings, backyard soundstages',
-    description: 'Instant 24-hour activation. Zero commitment, full access to the unified Dual-Deck DJ & karaoke booth, Beat Grid sync, soundboard, and crowd games.',
+    description: 'Instant 24-hour activation. Zero commitment, full access to the unified Dual-Deck DJ & karaoke booth, Beat Grid sync, and soundboard.',
     features: [
-      'Unified Dual-Deck Booth (DJ, Karaoke, or Both + Game Shows)',
+      'Unified Dual-Deck Booth (Load DJ Music, Karaoke, or Video on either deck)',
       'Glowing Beat Grid with Auto BPM Sync & Frequency Room Tuning',
       'Built-in YouTube Karaoke & Music Search + Playlist URL Import',
-      'Fact-Checked Topic Game Show Engine & Singer Fortune Wheel',
       'Live Karaoke Queue with QR phone signups & key-shift controls',
       '8 live DJ soundpads with synthesizer & mic talkover ducking',
       'Up to 150 simultaneous connected guests & singers',
@@ -34,9 +33,7 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     description: 'Full 7-day access across multiple consecutive nights. Ideal for seasonal retreats, holiday weeks, and pop-up events.',
     features: [
       'Built-in YouTube Karaoke & Music Search + Playlist URL Import',
-      'Fact-Checked Topic Game Show Engine across 7 continuous days',
-      'Multi-Venue saving & quick switching presets',
-      '3-Round Vocal Showcase, Music Bingo & Fortune Wheel',
+      'Multi-Venue saving & quick switching presets across 7 continuous days',
       'Custom MP4 video stinger & drop pop-up screen',
       'All features included in the Party Pass',
       'Up to 300 simultaneous connected guests & performers',
@@ -53,11 +50,10 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     period: 'per month',
     badge: 'Popular for Home Hosts',
     targetAudience: 'Home karaoke hosts, basement DJs, recurring house parties & private clubs',
-    description: 'Everything you need to host interactive karaoke nights, beat-matched DJ sets, live jam recordings, and trivia games for friends and family.',
+    description: 'Everything you need to host interactive karaoke nights and beat-matched DJ sets for friends and family.',
     features: [
-      'Unified Dual-Deck DJ & Karaoke Console + Full Crowd Game Suite',
+      'Unified Dual-Deck DJ & Karaoke Console (Any Deck Plays Any Track)',
       'Glowing Beat Grid, Auto BPM Sync, 5-Stem AI & Auto Room Tuning',
-      'Internal Mini-DAW & Multi-Input Jam Recording with Audio/Video FX',
       'Built-in YouTube Karaoke Search, Local Vault Scanner & 8 Sound Pads',
       'Big Venue Stage Display with QR Join Code & Real-Time Singer Queue',
       'Walk-Up Booth Kiosk Station for offline or local Wi-Fi song requests',
@@ -76,15 +72,15 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     badge: 'Most Popular',
     highlight: true,
     targetAudience: 'Professional working DJs, KJ entertainers, mobile entertainment pros',
-    description: 'Designed for working entertainment professionals managing weekly residencies, Sunday original recording sessions, live band jams, and independent contractor engineer payouts.',
+    description: 'Designed for working KJs and DJs managing weekly residencies, Sunday original recording sessions, live band jams, and independent contractor engineer payouts.',
     features: [
       'Unified Dual-Deck Booth, Glowing Beat Grid & Auto Room Tuning EQ',
+      'Sunday Recording Suite & Mini-DAW (Included for KJs & DJs)',
       'Contractor Engineer Payouts (Set Your Own Fee + Stripe Express Direct Deposit & T2125 CSV)',
       'Sunday Original Sessions + Copyright Scanner & sales@showdrive.ca Auto-Email',
-      'Multi-Input Jam Mini-DAW, Video Studio & Auto-Sync Phone Video Capture',
+      'Multi-Input Jam Recording, Video Studio & Auto-Sync Phone Video Capture',
       '5-Stem Live & AI Stem Isolator + Hardware USB MIDI Controller Mapping',
-      'Multi-Output Split-Screen Stage Displays (Dedicated Karaoke + Games TVs)',
-      '3-Round Vocal Championship, Music Bingo & 8-Pad Soundboard',
+      'Multi-Output Split-Screen Stage Displays & 8-Pad Soundboard',
     ],
     stripePriceId: 'price_pro_dj_monthly',
   },
@@ -98,12 +94,12 @@ export const HOST_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     period: 'per month',
     badge: 'Venues & Hospitality',
     targetAudience: 'Bars, breweries, nightclubs, live music rooms, family entertainment centers, restaurants',
-    description: 'Turnkey hospitality & venue recording solution. Monetize Sunday Original Sessions and full live band videos with escrow-protected Stripe Connect payouts while running daily shows.',
+    description: 'Turnkey commercial hospitality & entertainment license. Includes the exclusive Interactive Crowd Game Show Suite & Points System plus full Sunday Recording Suite.',
     features: [
-      'Full Commercial Dual-Deck Booth, Auto Room Tuning & Game Show Suite',
+      'Exclusive Commercial Game Show Suite & Points System (Singer Bingo, Trivia, Prize Wheel, Vocal Contest & Polls)',
+      'Monthly Championship Prizes, Points Deals & Venue Promotions Receipts',
+      'Sunday Recording Suite, Multi-Input Audio/Camera Patchbay & Live Band Capture',
       'Contractor Engineer Marketplace: Custom House Engineer Fees, Stripe Express Escrow & T2125 Exports',
-      'Paid Sunday Original Sessions & Full Live Band Show Recording Studio (Time Limits + Tiered Pricing)',
-      'Multi-Input Audio/Camera Patchbay, Hardware Output Buses & Cloud Link Delivery',
       'Multi-room & multi-screen Stage Displays with Live Happy Hour Specials Ticker',
       'Built-in YouTube Karaoke Search, Staff Logins & Permanent Patron Rosters',
       'Country-specific public performance licensing documentation & support',
@@ -154,6 +150,32 @@ export function buildMasterAdminSubscription(email?: string | null): import('../
     stripeEmail: email || MASTER_ADMIN_EMAIL,
     youtubeSearchEnabled: true,
   };
+}
+
+/**
+ * Interactive Crowd Game Shows & Points System are included exclusively in the Commercial Business subscription
+ * (and for Master Admin accounts).
+ */
+export function hasCommercialGameShowsAccess(
+  subscription?: import('../types').HostSubscriptionStatus | null,
+  userEmail?: string | null
+): boolean {
+  if (isMasterAdminEmail(userEmail)) return true;
+  if (!subscription || !subscription.active || subscription.isExpired) return false;
+  return subscription.tier === 'business_venue';
+}
+
+/**
+ * Sunday Recording Suite & Mini-DAW is available to Pro DJ & Karaoke Hosts (KJs & DJs)
+ * and Commercial Business subscriptions (plus Master Admin accounts).
+ */
+export function hasSundayRecordingAccess(
+  subscription?: import('../types').HostSubscriptionStatus | null,
+  userEmail?: string | null
+): boolean {
+  if (isMasterAdminEmail(userEmail)) return true;
+  if (!subscription || !subscription.active || subscription.isExpired) return false;
+  return subscription.tier === 'pro_dj' || subscription.tier === 'business_venue';
 }
 
 export const PLATFORM_COMPLIANCE = {
