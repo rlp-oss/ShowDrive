@@ -1347,6 +1347,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
             void idbSavePlaylists(next);
             return next;
           });
+          window.dispatchEvent(new CustomEvent('showdrive:playlists-changed'));
           showAutoMixNotice(isUpdating ? `Updated "${enrichedSaved.name}"` : `Saved "${enrichedSaved.name}"`);
         } else {
           showAutoMixNotice(res.data?.error || 'Could not save playlist');
@@ -1467,6 +1468,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           setAutoMixPlaylistId(null);
           setAutoMixDirty(true);
         }
+        window.dispatchEvent(new CustomEvent('showdrive:playlists-changed'));
         showAutoMixNotice('Deleted saved playlist');
       }
     },
@@ -2146,6 +2148,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       const data = await res.json();
       if (data.playlist) {
         setPlaylists((prev) => [data.playlist, ...prev]);
+        window.dispatchEvent(new CustomEvent('showdrive:playlists-changed'));
         setIsGeneratorOpen(false);
         setActiveTab('playlists');
         setSyncStatus(`Generated playlist "${data.playlist.name}"!`);

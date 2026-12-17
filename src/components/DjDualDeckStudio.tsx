@@ -1046,6 +1046,52 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return { gainA, gainB };
   }, []);
 
+  // Cancel any in-flight auto-crossfade or emergency fade interval so manual actions are never overridden
+  const cancelAutoFades = useCallback((resetMultipliers: boolean = true) => {
+    if (autoCrossfadeIntervalRef.current) {
+      window.clearInterval(autoCrossfadeIntervalRef.current);
+      autoCrossfadeIntervalRef.current = null;
+    }
+    if (resetMultipliers) {
+      if (activeFadeIntervalRef.current) {
+        window.clearInterval(activeFadeIntervalRef.current);
+        activeFadeIntervalRef.current = null;
+      }
+      fadeMultiplierARef.current = 1;
+      fadeMultiplierBRef.current = 1;
+      setIsAutoFading(false);
+    }
+  }, []);
+
+  // Ensure a deck starting playback is actually audible (un-cuts crossfader when opposite deck is idle,
+  // restores zeroed channel fader, and clears stale fade multipliers)
+  const ensureDeckAudibleOnPlay = useCallback(
+    (deck: 'A' | 'B', opts?: { preserveFadeMultiplier?: boolean }) => {
+      cancelAutoFades(!opts?.preserveFadeMultiplier);
+      const s = stateRef.current;
+      const otherPlaying = deck === 'A' ? s.deckBPlaying : s.deckAPlaying;
+
+      if (!otherPlaying) {
+        if (deck === 'A' && s.crossfader >= 0.85) {
+          stateRef.current.crossfader = 0;
+          setCrossfader(0);
+        } else if (deck === 'B' && s.crossfader <= 0.15) {
+          stateRef.current.crossfader = 1;
+          setCrossfader(1);
+        }
+      }
+
+      if (deck === 'A' && s.deckAVolume <= 0.01) {
+        stateRef.current.deckAVolume = 0.88;
+        setDeckAVolume(0.88);
+      } else if (deck === 'B' && s.deckBVolume <= 0.01) {
+        stateRef.current.deckBVolume = 0.88;
+        setDeckBVolume(0.88);
+      }
+    },
+    [cancelAutoFades]
+  );
+
   // Apply real gains + Universal Gain Staging to HTML5 Web Audio nodes & YouTube Players
   const applyLiveAudioGains = useCallback(() => {
     const { gainA, gainB } = computeEffectiveGains();
@@ -1056,16 +1102,31 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
     // Deck A Local / Web Audio
     if (webAudioARef.current) {
+      if (audioARef.current) {
+        audioARef.current.muted = false;
+        audioARef.current.volume = 1;
+      }
       const nodes = webAudioARef.current;
+      if (nodes.ctx.state === 'suspended' && s.deckAPlaying) {
+        nodes.ctx.resume().catch(() => {});
+      }
       const now = nodes.ctx.currentTime;
       const staticTrimDb = computeDeckStaticTrimDb(s.deckATrack, prefs, trims);
       const totalTrimDb = prefs.enabled
         ? Math.max(-12, Math.min(12, staticTrimDb + nodes.smoothedRmsGainDb))
         : 0;
-      nodes.inputTrimGain.gain.setTargetAtTime(prefs.enabled ? dbToLinearGain(totalTrimDb) : 1.0, now, 0.04);
+      const trimGainVal = prefs.enabled ? dbToLinearGain(totalTrimDb) : 1.0;
+      nodes.inputTrimGain.gain.cancelScheduledValues(now);
+      nodes.gainNode.gain.cancelScheduledValues(now);
+      if (nodes.ctx.state !== 'running') {
+        nodes.inputTrimGain.gain.setValueAtTime(trimGainVal, now);
+        nodes.gainNode.gain.setValueAtTime(gainA, now);
+      } else {
+        nodes.inputTrimGain.gain.setTargetAtTime(trimGainVal, now, 0.04);
+        nodes.gainNode.gain.setTargetAtTime(gainA, now, 0.02);
+      }
       nodes.limiter.threshold.setValueAtTime(limiterOn ? -2.0 : 0, now);
       nodes.limiter.ratio.setValueAtTime(limiterOn ? 12 : 1, now);
-      nodes.gainNode.gain.setTargetAtTime(gainA, now, 0.02);
     } else if (audioARef.current) {
       const keyA = getUniversalTrackNormalizationKey(s.deckATrack, null);
       const stagedA = computeUniversalStagedVolume({
@@ -1077,21 +1138,37 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         trackTrimDb: keyA ? trims[keyA] || 0 : 0,
         useWebAudioEngine: false,
       });
+      audioARef.current.muted = s.isMasterMuted || gainA <= 0.001;
       audioARef.current.volume = Math.max(0, Math.min(1, stagedA.effectiveOutputPercent / 100));
     }
 
     // Deck B Local / Web Audio
     if (webAudioBRef.current) {
+      if (audioBRef.current) {
+        audioBRef.current.muted = false;
+        audioBRef.current.volume = 1;
+      }
       const nodes = webAudioBRef.current;
+      if (nodes.ctx.state === 'suspended' && s.deckBPlaying) {
+        nodes.ctx.resume().catch(() => {});
+      }
       const now = nodes.ctx.currentTime;
       const staticTrimDb = computeDeckStaticTrimDb(s.deckBTrack, prefs, trims);
       const totalTrimDb = prefs.enabled
         ? Math.max(-12, Math.min(12, staticTrimDb + nodes.smoothedRmsGainDb))
         : 0;
-      nodes.inputTrimGain.gain.setTargetAtTime(prefs.enabled ? dbToLinearGain(totalTrimDb) : 1.0, now, 0.04);
+      const trimGainVal = prefs.enabled ? dbToLinearGain(totalTrimDb) : 1.0;
+      nodes.inputTrimGain.gain.cancelScheduledValues(now);
+      nodes.gainNode.gain.cancelScheduledValues(now);
+      if (nodes.ctx.state !== 'running') {
+        nodes.inputTrimGain.gain.setValueAtTime(trimGainVal, now);
+        nodes.gainNode.gain.setValueAtTime(gainB, now);
+      } else {
+        nodes.inputTrimGain.gain.setTargetAtTime(trimGainVal, now, 0.04);
+        nodes.gainNode.gain.setTargetAtTime(gainB, now, 0.02);
+      }
       nodes.limiter.threshold.setValueAtTime(limiterOn ? -2.0 : 0, now);
       nodes.limiter.ratio.setValueAtTime(limiterOn ? 12 : 1, now);
-      nodes.gainNode.gain.setTargetAtTime(gainB, now, 0.02);
     } else if (audioBRef.current) {
       const keyB = getUniversalTrackNormalizationKey(s.deckBTrack, null);
       const stagedB = computeUniversalStagedVolume({
@@ -1103,6 +1180,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         trackTrimDb: keyB ? trims[keyB] || 0 : 0,
         useWebAudioEngine: false,
       });
+      audioBRef.current.muted = s.isMasterMuted || gainB <= 0.001;
       audioBRef.current.volume = Math.max(0, Math.min(1, stagedB.effectiveOutputPercent / 100));
     }
 
@@ -1119,7 +1197,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           trackTrimDb: keyA ? trims[keyA] || 0 : 0,
           useWebAudioEngine: false,
         });
-        ytPlayerARef.current.setVolume(stagedYtA.effectiveOutputPercent);
+        if (s.isMasterMuted || stagedYtA.effectiveOutputPercent <= 0) {
+          ytPlayerARef.current.setVolume(0);
+          ytPlayerARef.current.mute?.();
+        } else {
+          ytPlayerARef.current.unMute?.();
+          ytPlayerARef.current.setVolume(stagedYtA.effectiveOutputPercent);
+        }
       } catch {}
     }
 
@@ -1136,7 +1220,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           trackTrimDb: keyB ? trims[keyB] || 0 : 0,
           useWebAudioEngine: false,
         });
-        ytPlayerBRef.current.setVolume(stagedYtB.effectiveOutputPercent);
+        if (s.isMasterMuted || stagedYtB.effectiveOutputPercent <= 0) {
+          ytPlayerBRef.current.setVolume(0);
+          ytPlayerBRef.current.mute?.();
+        } else {
+          ytPlayerBRef.current.unMute?.();
+          ytPlayerBRef.current.setVolume(stagedYtB.effectiveOutputPercent);
+        }
       } catch {}
     }
   }, [computeEffectiveGains, computeDeckStaticTrimDb]);
@@ -1166,8 +1256,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     if (!audioEl) return;
 
     if (nodesRef.current) {
+      audioEl.muted = false;
+      audioEl.volume = 1;
       if (nodesRef.current.ctx.state === 'suspended') {
-        nodesRef.current.ctx.resume().catch(() => {});
+        nodesRef.current.ctx.resume().then(() => applyLiveAudioGains()).catch(() => {});
       }
       return;
     }
@@ -1180,8 +1272,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       }
       const ctx = sharedAudioCtxRef.current;
       if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
+        ctx.resume().then(() => applyLiveAudioGains()).catch(() => {});
       }
+      audioEl.muted = false;
+      audioEl.volume = 1;
       const source = ctx.createMediaElementSource(audioEl);
 
       const inputTrimGain = ctx.createGain();
@@ -1447,6 +1541,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const hasLocalMediaSource = useCallback((track: DjDeckTrack | null): boolean => {
     if (!track || track.source !== 'local_file') return false;
     if (track.localObjectUrl) return true;
+    if (track.streamUrl && /^(https?:\/\/|\/api\/|blob:)/i.test(track.streamUrl)) return true;
     if (track.stemCatalogId) return true;
     const stemKey = buildTrackStemKey(track);
     if (getCachedAiStems(stemKey) || stemCatalogByKeyRef.current.has(stemKey)) return true;
@@ -1521,9 +1616,17 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
   // Load track onto Deck A or B (stops & tears down opposite media engine on that deck cleanly)
   const loadTrackToDeck = useCallback(
-    (deck: 'A' | 'B', track: DjDeckTrack, options?: { autoplay?: boolean; startSec?: number }) => {
+    (
+      deck: 'A' | 'B',
+      track: DjDeckTrack,
+      options?: { autoplay?: boolean; startSec?: number; preserveFadeMultiplier?: boolean }
+    ) => {
       const autoplay = Boolean(options?.autoplay);
       const startSec = Math.max(0, Math.round((options?.startSec ?? 0) * 100) / 100);
+
+      if (autoplay) {
+        ensureDeckAudibleOnPlay(deck, { preserveFadeMultiplier: options?.preserveFadeMultiplier });
+      }
 
       const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
       const pendingRef = deck === 'A' ? pendingStartARef : pendingStartBRef;
@@ -1833,6 +1936,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               }
             }
             applyLiveAudioGains();
+            if (autoplay) {
+              window.setTimeout(() => applyLiveAudioGains(), 250);
+            }
           } catch {}
         }
       }
@@ -1844,6 +1950,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       deckAPitch,
       deckBPitch,
       destroyDeckYouTubePlayer,
+      ensureDeckAudibleOnPlay,
       ensureWebAudioGraph,
       isTrackPlayableOnDeck,
       recordCueBookmark,
@@ -3002,7 +3109,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
   // Transport controls per deck
   const toggleDeckPlayPause = useCallback(
-    (deck: 'A' | 'B') => {
+    (deck: 'A' | 'B', opts?: { preserveFadeMultiplier?: boolean }) => {
       const s = stateRef.current;
       const track = deck === 'A' ? s.deckATrack : s.deckBTrack;
       const isPlaying = deck === 'A' ? s.deckAPlaying : s.deckBPlaying;
@@ -3010,6 +3117,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const pendingSeekRef = deck === 'A' ? pendingSeekARef : pendingSeekBRef;
 
       if (!track) return;
+
+      if (!isPlaying) {
+        ensureDeckAudibleOnPlay(deck, { preserveFadeMultiplier: opts?.preserveFadeMultiplier });
+      }
+
       if (track.source === 'local_file') {
         const audioEl = deck === 'A' ? audioARef.current : audioBRef.current;
         const nodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
@@ -3020,12 +3132,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           if (isPlaying) {
             cuePreviewActiveRef.current[deck] = false;
             nodes.aiStemPlayer.pause();
+            if (deck === 'A') stateRef.current.deckAPlaying = false;
+            else stateRef.current.deckBPlaying = false;
             setPlaying(false);
             recordCueBookmark(deck, track, nodes.aiStemPlayer.getCurrentTime());
           } else {
             if (nodes.ctx.state === 'suspended') {
-              nodes.ctx.resume().catch(() => {});
+              nodes.ctx.resume().then(() => applyLiveAudioGains()).catch(() => {});
             }
+            if (deck === 'A') stateRef.current.deckAPlaying = true;
+            else stateRef.current.deckBPlaying = true;
             applyLiveAudioGains();
             const desiredSec =
               pendingSeekRef.current ??
@@ -3052,18 +3168,31 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           ensureWebAudioGraph(deck);
           const liveNodes = deck === 'A' ? webAudioARef.current : webAudioBRef.current;
           if (liveNodes && liveNodes.ctx.state === 'suspended') {
-            liveNodes.ctx.resume().catch(() => {});
+            liveNodes.ctx.resume().then(() => applyLiveAudioGains()).catch(() => {});
           }
+          if (deck === 'A') stateRef.current.deckAPlaying = true;
+          else stateRef.current.deckBPlaying = true;
           applyLiveAudioGains();
           audioEl
             .play()
-            .then(() => setPlaying(true))
-            .catch(() => setPlaying(false));
+            .then(() => {
+              if (deck === 'A') stateRef.current.deckAPlaying = true;
+              else stateRef.current.deckBPlaying = true;
+              setPlaying(true);
+              applyLiveAudioGains();
+            })
+            .catch(() => {
+              if (deck === 'A') stateRef.current.deckAPlaying = false;
+              else stateRef.current.deckBPlaying = false;
+              setPlaying(false);
+            });
         };
 
         if (isPlaying) {
           cuePreviewActiveRef.current[deck] = false;
           audioEl.pause();
+          if (deck === 'A') stateRef.current.deckAPlaying = false;
+          else stateRef.current.deckBPlaying = false;
           setPlaying(false);
           recordCueBookmark(deck, track, audioEl.currentTime);
           return;
@@ -3108,17 +3237,29 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             cuePreviewActiveRef.current[deck] = false;
             const cur = yt.getCurrentTime();
             yt.pauseVideo();
+            if (deck === 'A') stateRef.current.deckAPlaying = false;
+            else stateRef.current.deckBPlaying = false;
             setPlaying(false);
             recordCueBookmark(deck, track, cur);
           } else {
+            if (deck === 'A') stateRef.current.deckAPlaying = true;
+            else stateRef.current.deckBPlaying = true;
             applyLiveAudioGains();
             yt.playVideo();
             setPlaying(true);
+            window.setTimeout(() => applyLiveAudioGains(), 250);
           }
         } catch {}
       }
     },
-    [applyLiveAudioGains, ensureWebAudioGraph, hasLocalMediaSource, recordCueBookmark, resolveLocalTrackBlobUrl]
+    [
+      applyLiveAudioGains,
+      ensureDeckAudibleOnPlay,
+      ensureWebAudioGraph,
+      hasLocalMediaSource,
+      recordCueBookmark,
+      resolveLocalTrackBlobUrl,
+    ]
   );
 
   const seekDeck = useCallback(
@@ -3497,8 +3638,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     autoCrossfadeIntervalRef.current = window.setInterval(() => {
       step += 1;
       const p = Math.min(1, step / totalSteps);
-      const next = startVal + (target - startVal) * p;
-      setCrossfader(Number(next.toFixed(3)));
+      const next = Number((startVal + (target - startVal) * p).toFixed(3));
+      stateRef.current.crossfader = next;
+      setCrossfader(next);
       if (p >= 1 && autoCrossfadeIntervalRef.current) {
         window.clearInterval(autoCrossfadeIntervalRef.current);
         autoCrossfadeIntervalRef.current = null;
@@ -3568,8 +3710,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       pauseDeckImmediate(otherDeck);
 
       // 2. Focus crossfader onto target deck & start fade multiplier at 0
+      const targetXf = targetDeck === 'A' ? 0 : 1;
       setIsAutoFading(true);
-      setCrossfader(targetDeck === 'A' ? 0 : 1);
+      stateRef.current.crossfader = targetXf;
+      setCrossfader(targetXf);
       if (targetDeck === 'A') {
         fadeMultiplierARef.current = 0;
         fadeMultiplierBRef.current = 1;
@@ -3584,10 +3728,14 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         seekDeck(targetDeck, resumeSec);
         const currentlyPlaying = targetDeck === 'A' ? stateRef.current.deckAPlaying : stateRef.current.deckBPlaying;
         if (!currentlyPlaying) {
-          toggleDeckPlayPause(targetDeck);
+          toggleDeckPlayPause(targetDeck, { preserveFadeMultiplier: true });
         }
       } else {
-        loadTrackToDeck(targetDeck, targetTrack, { autoplay: true, startSec: resumeSec });
+        loadTrackToDeck(targetDeck, targetTrack, {
+          autoplay: true,
+          startSec: resumeSec,
+          preserveFadeMultiplier: true,
+        });
       }
       applyLiveAudioGains();
 
@@ -4001,6 +4149,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       });
 
       if (shouldAutoplay) {
+        cancelAutoFades(true);
         const targetXf = targetDeck === 'A' ? 0 : 1;
         stateRef.current.crossfader = targetXf;
         setCrossfader(targetXf);
@@ -4032,6 +4181,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     window.addEventListener('showdrive:add-to-crate', handleAddToCrate);
 
     const handleLoadAutoMixPlaylist = (ev: Event) => {
+      (window as unknown as { __showdrivePendingAutoMix?: unknown }).__showdrivePendingAutoMix = undefined;
       const custom = ev as CustomEvent<{
         name?: string;
         tracks?: Array<{
@@ -4090,25 +4240,17 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       ensureWebAudioGraph('A');
       ensureWebAudioGraph('B');
 
-      // Explicitly mark Deck A as DJ/AutoMix (not Karaoke singer) so Hybrid Mode never halts Auto-Play
-      deckAKaraokeSongRef.current = null;
-      setDeckAKaraokeSong(null);
-
       // Sync stateRef immediately so auto-advance always sees the full playlist & flag
       stateRef.current.playlist = djTracks;
       stateRef.current.autoAdvanceQueue = true;
       setPlaylist(djTracks);
       setAutoAdvanceQueue(true);
-      if (shouldAutoplay) {
-        stateRef.current.crossfader = 0;
-        setCrossfader(0);
-      }
 
       const firstPlayableIdx = djTracks.findIndex((tr) => isTrackPlayableOnDeck(tr));
       const startIdx = firstPlayableIdx >= 0 ? firstPlayableIdx : 0;
       const firstTrack = djTracks[startIdx];
 
-      // Find the next playable track after startIdx to pre-cue on Deck B
+      // Find the next playable track after startIdx to pre-cue on the opposite deck
       let secondTrack: DjDeckTrack | null = null;
       for (let offset = 1; offset < djTracks.length; offset += 1) {
         const cand = djTracks[(startIdx + offset) % djTracks.length];
@@ -4116,6 +4258,39 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           secondTrack = cand;
           break;
         }
+      }
+
+      // If Hybrid Mode has an active Karaoke singer staged on Deck A, keep Deck A untouched for Karaoke
+      // and run continuous AutoMix on Deck B so the host can fade back to Karaoke at any time.
+      const keepKaraokeOnDeckA =
+        workflowModeRef.current === 'both' && Boolean(deckAKaraokeSongRef.current);
+
+      if (keepKaraokeOnDeckA) {
+        loadTrackToDeck('B', firstTrack, { autoplay: shouldAutoplay, startSec: 0 });
+        if (shouldAutoplay) {
+          if (stateRef.current.deckAPlaying) {
+            runAutoCrossfadeRef.current(1);
+          } else {
+            cancelAutoFades(true);
+            stateRef.current.crossfader = 1;
+            setCrossfader(1);
+          }
+        }
+        setFadeBanner({
+          type: 'success',
+          text: `AutoMix playing on Deck B: "${custom.detail?.name || 'AutoMix Playlist'}" (${djTracks.length} tracks · Karaoke staged on A)`,
+        });
+        return;
+      }
+
+      // Explicitly mark Deck A as DJ/AutoMix (not Karaoke singer) so Hybrid Mode never halts Auto-Play
+      deckAKaraokeSongRef.current = null;
+      setDeckAKaraokeSong(null);
+
+      if (shouldAutoplay) {
+        cancelAutoFades(true);
+        stateRef.current.crossfader = 0;
+        setCrossfader(0);
       }
 
       loadTrackToDeck('A', firstTrack, { autoplay: shouldAutoplay, startSec: 0 });
@@ -4129,12 +4304,21 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     };
 
     window.addEventListener('showdrive:load-automix-playlist', handleLoadAutoMixPlaylist);
+
+    // Consume any pending 1-click playlist launched right before Host Deck mounted
+    const win = window as unknown as { __showdrivePendingAutoMix?: unknown };
+    if (win.__showdrivePendingAutoMix) {
+      const pending = win.__showdrivePendingAutoMix;
+      win.__showdrivePendingAutoMix = undefined;
+      handleLoadAutoMixPlaylist(new CustomEvent('showdrive:load-automix-playlist', { detail: pending }));
+    }
+
     return () => {
       window.removeEventListener('showdrive:load-deck', handleDirectDeckLoad);
       window.removeEventListener('showdrive:add-to-crate', handleAddToCrate);
       window.removeEventListener('showdrive:load-automix-playlist', handleLoadAutoMixPlaylist);
     };
-  }, [ensureWebAudioGraph, isTrackPlayableOnDeck, loadTrackToDeck]);
+  }, [cancelAutoFades, ensureWebAudioGraph, isTrackPlayableOnDeck, loadTrackToDeck]);
 
   // =========================================================================
   // HARDWARE WEB MIDI CONTROLLER BINDING (ACTIVE WHEN DJ STUDIO IS VISIBLE)
@@ -5337,9 +5521,37 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   </span>
                 )}
                 {isMutedByCrossfader && (
-                  <span className="px-1 py-0 rounded border border-amber-500/50 bg-amber-950/60 text-amber-300 text-[9px] font-bold shrink-0">
-                    XF on {isA ? 'B' : 'A'}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cancelAutoFades(true);
+                      const nextXf = isA ? 0 : 1;
+                      stateRef.current.crossfader = nextXf;
+                      setCrossfader(nextXf);
+                    }}
+                    className="px-1.5 py-0 rounded border border-amber-500/60 bg-amber-950/80 hover:bg-amber-900/80 text-amber-200 text-[9px] font-bold shrink-0 cursor-pointer"
+                    title={`Crossfader is on Deck ${isA ? 'B' : 'A'} — click to move crossfader to Deck ${deck}`}
+                  >
+                    XF on {isA ? 'B' : 'A'} · Fix
+                  </button>
+                )}
+                {isPlaying && (isA ? deckAVolume <= 0.02 : deckBVolume <= 0.02) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isA) {
+                        stateRef.current.deckAVolume = 0.88;
+                        setDeckAVolume(0.88);
+                      } else {
+                        stateRef.current.deckBVolume = 0.88;
+                        setDeckBVolume(0.88);
+                      }
+                    }}
+                    className="px-1.5 py-0 rounded border border-rose-500/60 bg-rose-950/80 hover:bg-rose-900/80 text-rose-200 text-[9px] font-bold shrink-0 cursor-pointer"
+                    title={`Channel ${deck} volume is 0% — click to restore to 88%`}
+                  >
+                    CH {deck} 0% · Fix
+                  </button>
                 )}
                 {cueBookmark?.deck === deck && cueBookmark?.trackId === track?.id && (
                   <span className="text-[9px] font-mono text-amber-300 flex items-center gap-0.5 shrink-0">
@@ -6444,7 +6656,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               max={1}
               step={0.01}
               value={crossfader}
-              onChange={(e) => setCrossfader(Number(e.target.value))}
+              onChange={(e) => {
+                cancelAutoFades(false);
+                const val = Number(e.target.value);
+                stateRef.current.crossfader = val;
+                setCrossfader(val);
+              }}
               className="w-24 h-1.5 accent-white"
               aria-label="Compact Crossfader"
             />
@@ -6683,7 +6900,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               max={1}
               step={0.01}
               value={crossfader}
-              onChange={(e) => setCrossfader(Number(e.target.value))}
+              onChange={(e) => {
+                cancelAutoFades(false);
+                const val = Number(e.target.value);
+                stateRef.current.crossfader = val;
+                setCrossfader(val);
+              }}
               className="w-full h-1.5 accent-white"
               aria-label="DJ Crossfader"
             />
@@ -6697,7 +6919,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setCrossfader(0.5)}
+                onClick={() => {
+                  cancelAutoFades(false);
+                  stateRef.current.crossfader = 0.5;
+                  setCrossfader(0.5);
+                }}
                 className="sd-brand-btn py-0.5 rounded text-[9.5px] font-bold cursor-pointer"
               >
                 50/50

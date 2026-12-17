@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
 import { DjMusicTrack, loadAllDjTracks } from '../data/djMusicLibrary';
-import { DjDeckTrack, MediaTrack } from '../types';
+import { DjDeckTrack, MediaTrack, Playlist } from '../types';
 import { soundEngine } from '../utils/audio';
+import { idbGetAllPlaylists } from '../utils/localMediaVaultDb';
 import {
   Search,
   X,
@@ -17,6 +18,8 @@ import {
   Loader2,
   FolderOpen,
   ListPlus,
+  ListMusic,
+  ChevronDown,
   Lock,
 } from 'lucide-react';
 
@@ -97,6 +100,20 @@ function extractYouTubeId(url?: string): string | undefined {
   return m?.[1];
 }
 
+const SAVED_PLAYLIST_TRACKS_CACHE_KEY = 'showdrive_saved_playlist_tracks_v1';
+
+function readCachedPlaylistTracks(playlistId: string): MediaTrack[] {
+  if (typeof window === 'undefined' || !playlistId) return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
+    if (!raw) return [];
+    const map = JSON.parse(raw) as Record<string, MediaTrack[]>;
+    return Array.isArray(map?.[playlistId]) ? map[playlistId] : [];
+  } catch {
+    return [];
+  }
+}
+
 export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
   onNavigateToView,
   onNavigateToHostTab,
@@ -127,6 +144,13 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
   } | null>(null);
   const [ytHasSearched, setYtHasSearched] = useState(false);
 
+  // --- SAVED PLAYLISTS 1-CLICK AUTOPLAY DROPDOWN STATE ---
+  const [isPlaylistsOpen, setIsPlaylistsOpen] = useState(false);
+  const [savedPlaylists, setSavedPlaylists] = useState<Playlist[]>([]);
+  const [isLoadingPlaylists, setIsLoadingPlaylists] = useState(false);
+  const [launchingPlaylistId, setLaunchingPlaylistId] = useState<string | null>(null);
+  const [activeAutoMixPlaylist, setActiveAutoMixPlaylist] = useState<{ id: string; name: string } | null>(null);
+
   // Shared brief toast feedback
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
@@ -134,6 +158,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
   const libInputRef = useRef<HTMLInputElement | null>(null);
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const ytInputRef = useRef<HTMLInputElement | null>(null);
+  const playlistsContainerRef = useRef<HTMLDivElement | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -230,7 +255,51 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     };
   }, [isLibOpen, libQuery]);
 
-  // Global keyboard shortcut: Ctrl/Cmd+K or "/" focuses Library Search; Escape closes both dropdowns
+  // Load saved playlists from server API + IndexedDB offline mirror
+  const refreshSavedPlaylists = useCallback(async () => {
+    setIsLoadingPlaylists(true);
+    try {
+      const [serverList, idbList] = await Promise.all([
+        fetch('/api/playlists', { headers: getAuthHeaders() })
+          .then((r) => (r.ok ? r.json() : { playlists: [] }))
+          .then((d) => (Array.isArray(d?.playlists) ? (d.playlists as Playlist[]) : []))
+          .catch(() => [] as Playlist[]),
+        idbGetAllPlaylists().catch(() => [] as Playlist[]),
+      ]);
+
+      const mergedMap = new Map<string, Playlist>();
+      for (const pl of [...serverList, ...idbList]) {
+        if (!pl?.id) continue;
+        const existing = mergedMap.get(pl.id);
+        if (!existing) {
+          mergedMap.set(pl.id, pl);
+        } else if ((!existing.tracks || existing.tracks.length === 0) && pl.tracks && pl.tracks.length > 0) {
+          mergedMap.set(pl.id, { ...existing, tracks: pl.tracks });
+        }
+      }
+      setSavedPlaylists(Array.from(mergedMap.values()));
+    } finally {
+      setIsLoadingPlaylists(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSavedPlaylists();
+    const handlePlaylistsChanged = () => {
+      void refreshSavedPlaylists();
+    };
+    const handleKaraokeFadeOut = () => {
+      setActiveAutoMixPlaylist(null);
+    };
+    window.addEventListener('showdrive:playlists-changed', handlePlaylistsChanged);
+    window.addEventListener('crowdpilot:dj-fade-out-for-karaoke', handleKaraokeFadeOut);
+    return () => {
+      window.removeEventListener('showdrive:playlists-changed', handlePlaylistsChanged);
+      window.removeEventListener('crowdpilot:dj-fade-out-for-karaoke', handleKaraokeFadeOut);
+    };
+  }, [refreshSavedPlaylists]);
+
+  // Global keyboard shortcut: Ctrl/Cmd+K or "/" focuses Library Search; Escape closes all popovers
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -241,18 +310,20 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
       ) {
         e.preventDefault();
         setIsYtOpen(false);
+        setIsPlaylistsOpen(false);
         setIsLibOpen(true);
         window.setTimeout(() => libInputRef.current?.focus(), 40);
-      } else if (e.key === 'Escape' && (isLibOpen || isYtOpen)) {
+      } else if (e.key === 'Escape' && (isLibOpen || isYtOpen || isPlaylistsOpen)) {
         setIsLibOpen(false);
         setIsYtOpen(false);
+        setIsPlaylistsOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isLibOpen, isYtOpen]);
+  }, [isLibOpen, isYtOpen, isPlaylistsOpen]);
 
-  // Click outside to close Library or YouTube popovers
+  // Click outside to close Library, YouTube, or Saved Playlists popovers
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -262,12 +333,92 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
       if (isYtOpen && ytContainerRef.current && !ytContainerRef.current.contains(target)) {
         setIsYtOpen(false);
       }
+      if (isPlaylistsOpen && playlistsContainerRef.current && !playlistsContainerRef.current.contains(target)) {
+        setIsPlaylistsOpen(false);
+      }
     };
-    if (isLibOpen || isYtOpen) {
+    if (isLibOpen || isYtOpen || isPlaylistsOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isLibOpen, isYtOpen]);
+  }, [isLibOpen, isYtOpen, isPlaylistsOpen]);
+
+  // One-click autoplay any saved playlist straight onto the DJ decks until faded back to karaoke
+  const handlePlaySavedPlaylist = useCallback(
+    async (playlist: Playlist) => {
+      setLaunchingPlaylistId(playlist.id);
+      soundEngine.play('scratch');
+      try {
+        let resolved: MediaTrack[] = [];
+        if (Array.isArray(playlist.trackIds) && playlist.trackIds.length > 0) {
+          try {
+            const res = await fetch('/api/media/tracks/resolve', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+              body: JSON.stringify({ trackIds: playlist.trackIds }),
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data?.tracks) && data.tracks.length > 0) {
+                resolved = data.tracks;
+              }
+            }
+          } catch {
+            // Offline fallback handled below
+          }
+        }
+
+        const cachedSnapshot = readCachedPlaylistTracks(playlist.id);
+        const embeddedSnapshot = Array.isArray(playlist.tracks) ? playlist.tracks : [];
+        const fallbackPool = new Map<string, MediaTrack>();
+        [...embeddedSnapshot, ...cachedSnapshot].forEach((t) => {
+          if (t?.id && !fallbackPool.has(t.id)) fallbackPool.set(t.id, t);
+        });
+
+        if (resolved.length < (playlist.trackIds?.length || 0)) {
+          const resolvedById = new Map(resolved.map((t) => [t.id, t]));
+          const merged: MediaTrack[] = [];
+          const seen = new Set<string>();
+          for (const id of playlist.trackIds || []) {
+            const match = resolvedById.get(id) || fallbackPool.get(id);
+            if (match && !seen.has(match.id)) {
+              seen.add(match.id);
+              merged.push(match);
+            }
+          }
+          if (merged.length > resolved.length) {
+            resolved = merged;
+          }
+        }
+
+        if (resolved.length === 0) {
+          resolved = embeddedSnapshot.length > 0 ? embeddedSnapshot : cachedSnapshot;
+        }
+
+        if (resolved.length === 0) {
+          showToast(`"${playlist.name}" has no playable tracks saved yet.`);
+          return;
+        }
+
+        const detail = {
+          name: playlist.name,
+          tracks: resolved,
+          autoplay: true,
+        };
+
+        // Store pending fallback in case Host Deck needs to mount after switching view
+        (window as unknown as { __showdrivePendingAutoMix?: typeof detail }).__showdrivePendingAutoMix = detail;
+        if (onNavigateToView) onNavigateToView('host');
+        window.dispatchEvent(new CustomEvent('showdrive:load-automix-playlist', { detail }));
+        setActiveAutoMixPlaylist({ id: playlist.id, name: playlist.name });
+        setIsPlaylistsOpen(false);
+        showToast(`Auto-playing "${playlist.name}" (${resolved.length} tracks)`);
+      } finally {
+        setLaunchingPlaylistId(null);
+      }
+    },
+    [onNavigateToView, showToast]
+  );
 
   // Combine Real Media Vault results (first!) + Local Catalog matches
   const filteredResults = useMemo(() => {
@@ -583,6 +734,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
         <div
           onClick={() => {
             setIsYtOpen(false);
+            setIsPlaylistsOpen(false);
             setIsLibOpen(true);
             libInputRef.current?.focus();
           }}
@@ -600,11 +752,13 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
             onChange={(e) => {
               setLibQuery(e.target.value);
               setIsYtOpen(false);
+              setIsPlaylistsOpen(false);
               setIsLibOpen(true);
               setSelectedIndex(0);
             }}
             onFocus={() => {
               setIsYtOpen(false);
+              setIsPlaylistsOpen(false);
               setIsLibOpen(true);
             }}
             onKeyDown={handleLibKeyDown}
@@ -851,6 +1005,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
             onChange={(e) => setYtQuery(e.target.value)}
             onFocus={() => {
               setIsLibOpen(false);
+              setIsPlaylistsOpen(false);
               if (ytHasSearched || ytResults.length > 0 || ytError) {
                 setIsYtOpen(true);
               }
@@ -1059,6 +1214,168 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 3. ONE-CLICK SAVED PLAYLISTS AUTOPLAY DROPDOWN */}
+      <div ref={playlistsContainerRef} className="relative shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            const next = !isPlaylistsOpen;
+            setIsPlaylistsOpen(next);
+            if (next) {
+              setIsLibOpen(false);
+              setIsYtOpen(false);
+              void refreshSavedPlaylists();
+            }
+          }}
+          aria-expanded={isPlaylistsOpen}
+          aria-haspopup="menu"
+          title="One-click autoplay any saved playlist on the DJ decks until faded back to karaoke"
+          className={`flex items-center gap-1.5 bg-neutral-900/90 hover:bg-neutral-900 border rounded-xl px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
+            isPlaylistsOpen
+              ? 'border-amber-400 ring-2 ring-amber-400/20 text-white'
+              : activeAutoMixPlaylist
+                ? 'border-emerald-500/50 text-white hover:border-emerald-400'
+                : 'border-neutral-800 hover:border-neutral-700 text-neutral-200 hover:text-white'
+          }`}
+        >
+          {launchingPlaylistId ? (
+            <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
+          ) : (
+            <ListMusic className={`w-3.5 h-3.5 shrink-0 ${activeAutoMixPlaylist ? 'text-emerald-400' : 'text-amber-400'}`} />
+          )}
+          <span className="hidden md:inline max-w-[130px] truncate">
+            {activeAutoMixPlaylist ? activeAutoMixPlaylist.name : 'Playlists'}
+          </span>
+          {savedPlaylists.length > 0 && !activeAutoMixPlaylist && (
+            <span className="text-[10px] font-mono tabular-nums px-1.5 py-0 rounded bg-neutral-950 border border-neutral-800 text-amber-300">
+              {savedPlaylists.length}
+            </span>
+          )}
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-neutral-400 shrink-0 transition-transform ${isPlaylistsOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+
+        {isPlaylistsOpen && (
+          <div className="absolute right-0 mt-2 w-[310px] sm:w-[360px] max-w-[92vw] bg-neutral-950/98 backdrop-blur-xl border border-neutral-800 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
+            <div className="bg-neutral-900/90 border-b border-neutral-800 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
+                <ListMusic className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">Saved Playlists</span>
+                {isLoadingPlaylists && <Loader2 className="w-3 h-3 text-neutral-400 animate-spin shrink-0" />}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaylistsOpen(false);
+                  if (onNavigateToView) onNavigateToView('host');
+                  if (onNavigateToHostTab) onNavigateToHostTab('library');
+                }}
+                className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FolderOpen className="w-3 h-3" />
+                <span>Manage</span>
+              </button>
+            </div>
+
+            <div className="max-h-[360px] overflow-y-auto divide-y divide-neutral-900 p-1.5">
+              {savedPlaylists.length === 0 ? (
+                <div className="py-8 px-4 text-center space-y-2.5">
+                  <ListMusic className="w-6 h-6 text-neutral-500 mx-auto" />
+                  <div>
+                    <p className="text-xs font-semibold text-neutral-200">No saved playlists yet</p>
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Build and save an AutoMix playlist in your Media Library, then click it here anytime to autoplay.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPlaylistsOpen(false);
+                      if (onNavigateToView) onNavigateToView('host');
+                      if (onNavigateToHostTab) onNavigateToHostTab('library');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold cursor-pointer transition"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>Open Media Library</span>
+                  </button>
+                </div>
+              ) : (
+                savedPlaylists.map((pl) => {
+                  const trackCount = pl.trackIds?.length || pl.tracks?.length || 0;
+                  const isLaunching = launchingPlaylistId === pl.id;
+                  const isActive = activeAutoMixPlaylist?.id === pl.id;
+                  return (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      disabled={Boolean(launchingPlaylistId)}
+                      onClick={() => void handlePlaySavedPlaylist(pl)}
+                      className={`w-full text-left p-2 rounded-xl transition flex items-center justify-between gap-2.5 cursor-pointer group disabled:opacity-60 ${
+                        isActive
+                          ? 'bg-emerald-950/50 border border-emerald-500/40'
+                          : 'hover:bg-neutral-900 border border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition ${
+                            isActive
+                              ? 'bg-emerald-600 border-emerald-400 text-white'
+                              : 'bg-neutral-900 border-neutral-800 text-amber-400 group-hover:bg-amber-500 group-hover:border-amber-400 group-hover:text-neutral-950'
+                          }`}
+                        >
+                          {isLaunching ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate">{pl.name}</div>
+                          <div className="text-[11px] text-neutral-400 flex items-center gap-1.5 truncate">
+                            <span className="tabular-nums">
+                              {trackCount} {trackCount === 1 ? 'track' : 'tracks'}
+                            </span>
+                            {pl.targetDurationMin ? (
+                              <>
+                                <span>·</span>
+                                <span className="tabular-nums">{pl.targetDurationMin}m</span>
+                              </>
+                            ) : null}
+                            {isActive && (
+                              <>
+                                <span>·</span>
+                                <span className="text-emerald-400 font-semibold">Auto-playing</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap shrink-0 transition ${
+                          isActive
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-neutral-900 text-neutral-400 border border-neutral-800 group-hover:bg-cyan-600 group-hover:border-cyan-500 group-hover:text-white'
+                        }`}
+                      >
+                        {isLaunching ? 'Loading...' : isActive ? 'Restart' : 'Autoplay'}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="bg-neutral-900 border-t border-neutral-800 px-3 py-1.5 text-[10px] text-neutral-500">
+              Click any playlist to start AutoMix continuously until faded to karaoke
             </div>
           </div>
         )}

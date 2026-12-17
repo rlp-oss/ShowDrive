@@ -151,8 +151,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Center: Dual Library + YouTube Search Bars */}
-          <div className="flex-1 max-w-4xl mx-auto min-w-0">
+          {/* Center: Library Search + YouTube Search + Saved Playlists Dropdown */}
+          <div className="flex-1 max-w-6xl mx-auto min-w-0">
             <SiteWideSearchBar
               onNavigateToView={(view) => onChangeView(view)}
               onNavigateToHostTab={onNavigateToHostTab}
@@ -164,7 +164,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Right: Optical Balance Spacer on wider screens */}
-          <div className="hidden lg:block w-[48px] shrink-0" aria-hidden="true" />
+          <div className="hidden xl:block w-[28px] shrink-0" aria-hidden="true" />
         </div>
       </header>
 
