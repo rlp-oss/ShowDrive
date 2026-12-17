@@ -188,6 +188,7 @@ const SHOWDRIVE_DOCUMENTS_SUBFOLDERS = [
   'Saved Stems',
   'DAW Masters',
   'Sunday Recordings',
+  'OBS Recordings',
 ] as const;
 
 function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstallerOptions): string {
@@ -200,16 +201,17 @@ function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstalle
     '#!/bin/bash',
     'set -u',
     'echo "===================================================="',
-    'echo "  ShowDrive Local Booth Installer (macOS)"',
+    'echo "  ShowDrive Local Booth Bridge Installer (macOS)"',
     'echo "===================================================="',
     'echo ""',
+    'SHOWDRIVE_DIR="$HOME/Documents/ShowDrive"',
+    'mkdir -p "$SHOWDRIVE_DIR"',
   ];
 
   if (options.createDocumentsFolder) {
     macLines.push(
-      'SHOWDRIVE_DIR="$HOME/Documents/ShowDrive"',
-      'echo "[1/3] Creating ShowDrive workspace in $SHOWDRIVE_DIR..."',
-      'mkdir -p "$SHOWDRIVE_DIR" \\',
+      'echo "[1/4] Creating ShowDrive workspace in $SHOWDRIVE_DIR..."',
+      'mkdir -p \\',
       ...SHOWDRIVE_DOCUMENTS_SUBFOLDERS.map((sub, idx) =>
         `  "$SHOWDRIVE_DIR/${sub}"${idx < SHOWDRIVE_DOCUMENTS_SUBFOLDERS.length - 1 ? ' \\' : ''}`
       ),
@@ -223,22 +225,24 @@ function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstalle
       '  - Saved Stems        : 5-stem vocal/instrumental reductions',
       '  - DAW Masters        : Re-imported External DAW mixes',
       '  - Sunday Recordings  : Session multitracks and singer deliverables',
+      '  - OBS Recordings     : Multi-cam OBS Studio captures',
       '',
-      'In ShowDrive, open Local Media Vault and select this Documents/ShowDrive folder.',
+      'To start the Local Bridge anytime, double-click Start-ShowDrive-Bridge.command in this folder.',
+      'No npm install or Git clone is required.',
       'EOF',
       'echo "  -> Created $SHOWDRIVE_DIR and booth subfolders."',
       'echo ""'
     );
   } else {
     macLines.push(
-      'echo "[1/3] Skipped Documents/ShowDrive folder creation (unchecked)."',
+      'echo "[1/4] Skipped media subfolders (unchecked) — keeping $SHOWDRIVE_DIR for Local Bridge."',
       'echo ""'
     );
   }
 
   if (options.installDawDrivers) {
     macLines.push(
-      'echo "[2/3] Installing External DAW Bridge drivers (BlackHole 2ch + IAC MIDI)..."',
+      'echo "[2/4] Installing External DAW Bridge drivers (BlackHole 2ch + IAC MIDI)..."',
       'if command -v brew >/dev/null 2>&1; then',
       '  echo "  -> Installing BlackHole 2ch virtual audio loopback via Homebrew..."',
       '  brew list blackhole-2ch >/dev/null 2>&1 || brew install blackhole-2ch',
@@ -248,31 +252,88 @@ function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstalle
       'fi',
       'echo "  -> Opening Audio MIDI Setup so you can enable IAC Driver -> Device is online (Bus 1)..."',
       'open -a "Audio MIDI Setup"',
-      'if [ -d "$HOME/Documents/ShowDrive" ]; then',
-      '  cat << \'EOF\' > "$HOME/Documents/ShowDrive/DAW-Bridge-Setup.txt"',
+      'cat << \'EOF\' > "$SHOWDRIVE_DIR/DAW-Bridge-Setup.txt"',
       'ShowDrive External DAW Bridge Quick Setup (macOS)',
       '=================================================',
       '1. Virtual MIDI: In Audio MIDI Setup -> Window -> Show MIDI Studio -> double-click IAC Driver -> check "Device is online".',
       '2. Virtual Audio: Select BlackHole 2ch as your DAW output or aggregate device, then pick BlackHole 2ch inside ShowDrive DAW Bridge.',
       'EOF',
-      'fi',
       'echo ""'
     );
   } else {
     macLines.push(
-      'echo "[2/3] Skipped External DAW Bridge drivers (not selected / not included in current plan)."',
+      'echo "[2/4] Skipped External DAW Bridge drivers (unchecked)."',
       'echo ""'
     );
   }
 
   macLines.push(
-    'echo "[3/3] Checking local ShowDrive booth runner..."',
-    'if [ -f "./package.json" ]; then',
-    '  echo "Detected ShowDrive workspace — starting local booth server on http://localhost:3000..."',
-    '  npm run dev',
+    'echo "[3/4] Installing zero-dependency ShowDrive Local Bridge daemon..."',
+    'cat << \'EOF\' > "$SHOWDRIVE_DIR/bridge-server.mjs"',
+    'import http from "node:http";',
+    'import fs from "node:fs";',
+    'import path from "node:path";',
+    'import os from "node:os";',
+    '',
+    'const PORT = 47290;',
+    'const HOST = "127.0.0.1";',
+    'const WORKSPACE = path.join(os.homedir(), "Documents", "ShowDrive");',
+    '',
+    'const server = http.createServer((req, res) => {',
+    '  res.setHeader("Access-Control-Allow-Origin", "*");',
+    '  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");',
+    '  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");',
+    '  res.setHeader("Access-Control-Allow-Private-Network", "true");',
+    '  if (req.method === "OPTIONS") {',
+    '    res.writeHead(204);',
+    '    res.end();',
+    '    return;',
+    '  }',
+    '  if (req.url === "/health" || req.url === "/") {',
+    '    let folders = [];',
+    '    try {',
+    '      folders = fs.readdirSync(WORKSPACE, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);',
+    '    } catch {}',
+    '    res.writeHead(200, { "Content-Type": "application/json" });',
+    '    res.end(JSON.stringify({ ok: true, service: "showdrive-local-bridge", version: "1.2.0", platform: process.platform, workspaceDir: WORKSPACE, folders }));',
+    '    return;',
+    '  }',
+    '  res.writeHead(404, { "Content-Type": "application/json" });',
+    '  res.end(JSON.stringify({ ok: false, error: "Not found" }));',
+    '});',
+    '',
+    'server.on("error", (err) => {',
+    '  if (err && err.code === "EADDRINUSE") {',
+    '    console.log("[ShowDrive Bridge] Already running on http://127.0.0.1:" + PORT);',
+    '    process.exit(0);',
+    '  }',
+    '  console.error("[ShowDrive Bridge] Error:", err);',
+    '  process.exit(1);',
+    '});',
+    '',
+    'server.listen(PORT, HOST, () => {',
+    '  console.log("====================================================");',
+    '  console.log("  ShowDrive Local Bridge ACTIVE on http://" + HOST + ":" + PORT);',
+    '  console.log("  Workspace: " + WORKSPACE);',
+    '  console.log("  Keep this window open while using ShowDrive in your browser.");',
+    '  console.log("====================================================");',
+    '});',
+    'EOF',
+    'cat << \'EOF\' > "$SHOWDRIVE_DIR/Start-ShowDrive-Bridge.command"',
+    '#!/bin/bash',
+    'cd "$HOME/Documents/ShowDrive"',
+    'node "$HOME/Documents/ShowDrive/bridge-server.mjs"',
+    'EOF',
+    'chmod +x "$SHOWDRIVE_DIR/Start-ShowDrive-Bridge.command"',
+    'echo "  -> Installed $SHOWDRIVE_DIR/bridge-server.mjs and Start-ShowDrive-Bridge.command"',
+    'echo ""',
+    'echo "[4/4] Starting ShowDrive Local Bridge on http://127.0.0.1:47290..."',
+    'if command -v node >/dev/null 2>&1; then',
+    '  node "$SHOWDRIVE_DIR/bridge-server.mjs"',
     'else',
-    '  echo "Setup complete! To run the local booth bridge, ensure Node.js 20+ is installed,"',
-    '  echo "then place this script in your ShowDrive folder and double-click to launch."',
+    '  echo "Node.js 20+ was not found. Opening https://nodejs.org/ to install Node.js LTS..."',
+    '  open "https://nodejs.org/"',
+    '  echo "After installing Node.js, double-click $SHOWDRIVE_DIR/Start-ShowDrive-Bridge.command"',
     '  read -p "Press Enter to close..."',
     'fi'
   );
@@ -280,18 +341,18 @@ function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstalle
   const winLines: string[] = [
     '@echo off',
     'setlocal EnableDelayedExpansion',
-    'title ShowDrive Local Booth Installer (Windows)',
+    'title ShowDrive Local Booth Bridge Installer (Windows)',
     'echo ====================================================',
-    'echo   ShowDrive Local Booth Installer (Windows)',
+    'echo   ShowDrive Local Booth Bridge Installer (Windows)',
     'echo ====================================================',
     'echo.',
+    'set "SHOWDRIVE_DIR=%USERPROFILE%\\Documents\\ShowDrive"',
+    'if not exist "%SHOWDRIVE_DIR%" mkdir "%SHOWDRIVE_DIR%"',
   ];
 
   if (options.createDocumentsFolder) {
     winLines.push(
-      'set "SHOWDRIVE_DIR=%USERPROFILE%\\Documents\\ShowDrive"',
-      'echo [1/3] Creating ShowDrive workspace in "%SHOWDRIVE_DIR%"...',
-      'if not exist "%SHOWDRIVE_DIR%" mkdir "%SHOWDRIVE_DIR%"',
+      'echo [1/4] Creating ShowDrive workspace in "%SHOWDRIVE_DIR%"...',
       ...SHOWDRIVE_DOCUMENTS_SUBFOLDERS.map(
         (sub) => `if not exist "%SHOWDRIVE_DIR%\\${sub}" mkdir "%SHOWDRIVE_DIR%\\${sub}"`
       ),
@@ -305,22 +366,24 @@ function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstalle
       '  echo   - Saved Stems        : 5-stem vocal/instrumental reductions',
       '  echo   - DAW Masters        : Re-imported External DAW mixes',
       '  echo   - Sunday Recordings  : Session multitracks and singer deliverables',
+      '  echo   - OBS Recordings     : Multi-cam OBS Studio captures',
       '  echo.',
-      '  echo In ShowDrive, open Local Media Vault and select your Documents\\ShowDrive folder.',
+      '  echo To start the Local Bridge anytime, double-click Start-ShowDrive-Bridge.bat in this folder.',
+      '  echo No npm install or Git clone is required.',
       ') > "%SHOWDRIVE_DIR%\\README.txt"',
       'echo   -^> Created "%SHOWDRIVE_DIR%" and booth subfolders.',
       'echo.'
     );
   } else {
     winLines.push(
-      'echo [1/3] Skipped Documents\\ShowDrive folder creation (unchecked).',
+      'echo [1/4] Skipped media subfolders (unchecked) — keeping "%SHOWDRIVE_DIR%" for Local Bridge.',
       'echo.'
     );
   }
 
   if (options.installDawDrivers) {
     winLines.push(
-      'echo [2/3] Installing External DAW Bridge drivers (VB-Cable + loopMIDI)...',
+      'echo [2/4] Installing External DAW Bridge drivers (VB-Cable + loopMIDI)...',
       'where winget >nul 2>nul',
       'if %errorlevel%==0 (',
       '  echo   -^> Installing VB-Audio Virtual Cable via winget...',
@@ -340,34 +403,140 @@ function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstalle
       '  start "" "https://vb-audio.com/Cable/"',
       '  start "" "https://www.tobias-erichsen.de/software/loopmidi.html"',
       ')',
-      'if exist "%USERPROFILE%\\Documents\\ShowDrive" (',
-      '  (',
-      '    echo ShowDrive External DAW Bridge Quick Setup (Windows)',
-      '    echo ===================================================',
-      '    echo 1. Open loopMIDI and create a virtual port named "ShowDrive Transport".',
-      '    echo 2. Reboot once if prompted by VB-Cable so "CABLE Input / CABLE Output" appears in Windows Audio.',
-      '    echo 3. Select those MIDI and Audio loopback devices in ShowDrive DAW Bridge and your DAW.',
-      '  ) > "%USERPROFILE%\\Documents\\ShowDrive\\DAW-Bridge-Setup.txt"',
-      ')',
+      '(',
+      '  echo ShowDrive External DAW Bridge Quick Setup (Windows)',
+      '  echo ===================================================',
+      '  echo 1. Open loopMIDI and create a virtual port named "ShowDrive Transport".',
+      '  echo 2. Reboot once if prompted by VB-Cable so "CABLE Input / CABLE Output" appears in Windows Audio.',
+      '  echo 3. Select those MIDI and Audio loopback devices in ShowDrive DAW Bridge and your DAW.',
+      ') > "%SHOWDRIVE_DIR%\\DAW-Bridge-Setup.txt"',
       'echo.'
     );
   } else {
     winLines.push(
-      'echo [2/3] Skipped External DAW Bridge drivers (not selected / not included in current plan).',
+      'echo [2/4] Skipped External DAW Bridge drivers (unchecked).',
       'echo.'
     );
   }
 
-  winLines.push(
-    'echo [3/3] Checking local ShowDrive booth runner...',
-    'if exist "package.json" (',
-    '  echo Starting local ShowDrive booth server on http://localhost:3000...',
-    '  npm run dev',
+  const bridgeServerJs = [
+    'import http from "node:http";',
+    'import fs from "node:fs";',
+    'import path from "node:path";',
+    'import os from "node:os";',
+    '',
+    'const PORT = 47290;',
+    'const HOST = "127.0.0.1";',
+    'const WORKSPACE = path.join(os.homedir(), "Documents", "ShowDrive");',
+    '',
+    'const server = http.createServer((req, res) => {',
+    '  res.setHeader("Access-Control-Allow-Origin", "*");',
+    '  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");',
+    '  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");',
+    '  res.setHeader("Access-Control-Allow-Private-Network", "true");',
+    '  if (req.method === "OPTIONS") {',
+    '    res.writeHead(204);',
+    '    res.end();',
+    '    return;',
+    '  }',
+    '  if (req.url === "/health" || req.url === "/") {',
+    '    let folders = [];',
+    '    try {',
+    '      folders = fs.readdirSync(WORKSPACE, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);',
+    '    } catch {}',
+    '    res.writeHead(200, { "Content-Type": "application/json" });',
+    '    res.end(JSON.stringify({ ok: true, service: "showdrive-local-bridge", version: "1.2.0", platform: process.platform, workspaceDir: WORKSPACE, folders }));',
+    '    return;',
+    '  }',
+    '  res.writeHead(404, { "Content-Type": "application/json" });',
+    '  res.end(JSON.stringify({ ok: false, error: "Not found" }));',
+    '});',
+    '',
+    'server.on("error", (err) => {',
+    '  if (err && err.code === "EADDRINUSE") {',
+    '    console.log("[ShowDrive Bridge] Already running on http://127.0.0.1:" + PORT);',
+    '    process.exit(0);',
+    '  }',
+    '  console.error("[ShowDrive Bridge] Error:", err);',
+    '  process.exit(1);',
+    '});',
+    '',
+    'server.listen(PORT, HOST, () => {',
+    '  console.log("====================================================");',
+    '  console.log("  ShowDrive Local Bridge ACTIVE on http://" + HOST + ":" + PORT);',
+    '  console.log("  Workspace: " + WORKSPACE);',
+    '  console.log("  Return to ShowDrive in your browser and click Check Connection.");',
+    '  console.log("  Keep this window open while using DAW Bridge or Local Media.");',
+    '  console.log("====================================================");',
+    '});',
+  ].join('\n');
+
+  const winFallbackPs1 = [
+    '$port = 47290',
+    '$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)',
+    '$listener.Start()',
+    'Write-Host "===================================================="',
+    'Write-Host "  ShowDrive Local Bridge ACTIVE on http://127.0.0.1:$port"',
+    'Write-Host "  Return to ShowDrive in your browser and click Check Connection."',
+    'Write-Host "  Keep this window open while using ShowDrive."',
+    'Write-Host "===================================================="',
+    'while ($true) {',
+    '  $client = $listener.AcceptTcpClient()',
+    '  try {',
+    '    $stream = $client.GetStream()',
+    '    $reader = [System.IO.StreamReader]::new($stream)',
+    '    $reqLine = $reader.ReadLine()',
+    '    while ($true) {',
+    '      $h = $reader.ReadLine()',
+    '      if ([string]::IsNullOrEmpty($h)) { break }',
+    '    }',
+    '    $body = \'{"ok":true,"service":"showdrive-local-bridge","version":"1.2.0","platform":"win32"}\'',
+    '    if ($reqLine -like "OPTIONS *") {',
+    '      $resp = "HTTP/1.1 204 No Content`r`nAccess-Control-Allow-Origin: *`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type, Authorization`r`nAccess-Control-Allow-Private-Network: true`r`nConnection: close`r`n`r`n"',
+    '    } else {',
+    '      $len = [System.Text.Encoding]::UTF8.GetByteCount($body)',
+    '      $resp = "HTTP/1.1 200 OK`r`nContent-Type: application/json`r`nContent-Length: $len`r`nAccess-Control-Allow-Origin: *`r`nAccess-Control-Allow-Private-Network: true`r`nConnection: close`r`n`r`n$body"',
+    '    }',
+    '    $bytes = [System.Text.Encoding]::UTF8.GetBytes($resp)',
+    '    $stream.Write($bytes, 0, $bytes.Length)',
+    '    $stream.Flush()',
+    '  } catch {} finally { $client.Close() }',
+    '}',
+  ].join('\r\n');
+
+  const winStartBridgeBat = [
+    '@echo off',
+    'title ShowDrive Local Bridge (127.0.0.1:47290)',
+    'where node >nul 2>nul',
+    'if %errorlevel%==0 (',
+    '  node "%USERPROFILE%\\Documents\\ShowDrive\\bridge-server.mjs"',
     ') else (',
-    '  echo Setup complete! Ensure Node.js 20+ is installed, then place this installer in your',
-    '  echo ShowDrive folder and double-click to start the local booth server.',
-    '  pause',
-    ')'
+    '  powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\\Documents\\ShowDrive\\bridge-fallback.ps1"',
+    ')',
+    'pause',
+  ].join('\r\n');
+
+  const bridgeJsB64 = btoa(bridgeServerJs);
+  const ps1B64 = btoa(winFallbackPs1);
+  const startBatB64 = btoa(winStartBridgeBat);
+
+  // Decode self-contained bridge files cleanly via built-in PowerShell (zero npm install / zero package.json!)
+  winLines.push(
+    'echo [3/4] Installing zero-dependency ShowDrive Local Bridge daemon (no npm install required)...',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "[IO.File]::WriteAllBytes('%SHOWDRIVE_DIR%\\bridge-server.mjs', [Convert]::FromBase64String('${bridgeJsB64}'))"`,
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "[IO.File]::WriteAllBytes('%SHOWDRIVE_DIR%\\bridge-fallback.ps1', [Convert]::FromBase64String('${ps1B64}'))"`,
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "[IO.File]::WriteAllBytes('%SHOWDRIVE_DIR%\\Start-ShowDrive-Bridge.bat', [Convert]::FromBase64String('${startBatB64}'))"`,
+    'echo   -^> Installed "%SHOWDRIVE_DIR%\\bridge-server.mjs" and "Start-ShowDrive-Bridge.bat".',
+    'echo.',
+    'echo [4/4] Starting ShowDrive Local Bridge on http://127.0.0.1:47290...',
+    'where node >nul 2>nul',
+    'if %errorlevel%==0 (',
+    '  node "%SHOWDRIVE_DIR%\\bridge-server.mjs"',
+    ') else (',
+    '  echo   -^> Node.js not found — starting built-in Windows PowerShell bridge...',
+    '  powershell -NoProfile -ExecutionPolicy Bypass -File "%SHOWDRIVE_DIR%\\bridge-fallback.ps1"',
+    ')',
+    'pause'
   );
 
   const content = isMac ? macLines.join('\n') : winLines.join('\r\n');
@@ -432,7 +601,10 @@ export const LocalBridgeSetupModal: React.FC<LocalBridgeSetupModalProps> = ({
 
   if (!isOpen) return null;
 
-  const localRunCommand = 'npm install && npm run dev';
+  const localRunCommand =
+    activeOs === 'win'
+      ? 'node "%USERPROFILE%\\Documents\\ShowDrive\\bridge-server.mjs"'
+      : 'node "$HOME/Documents/ShowDrive/bridge-server.mjs"';
 
   const handleDownloadInstaller = () => {
     const filename = downloadBridgeLauncherScript(activeOs, {
@@ -732,7 +904,12 @@ export const LocalBridgeSetupModal: React.FC<LocalBridgeSetupModalProps> = ({
               <div className="p-3 flex items-start gap-3">
                 <Terminal className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1 text-xs space-y-1.5">
-                  <div className="font-semibold text-white">Local Booth Runner Command</div>
+                  <div className="font-semibold text-white">
+                    Start Local Bridge Anytime (Zero <code className="font-mono text-emerald-300">npm install</code> Required)
+                  </div>
+                  <p className="text-[11px] text-neutral-400">
+                    The installer above writes a self-contained bridge directly into <code className="text-neutral-300 font-mono">Documents/ShowDrive</code> and starts <code className="text-cyan-300 font-mono">127.0.0.1:47290</code> automatically—no Git clone or <code className="text-neutral-300 font-mono">package.json</code> needed.
+                  </p>
                   <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 font-mono text-[11px] text-neutral-200">
                     <span className="truncate">{localRunCommand}</span>
                     <button
