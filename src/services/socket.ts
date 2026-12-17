@@ -166,6 +166,10 @@ class SocketClient {
           } else if (data.type === 'OFFLINE_LOCAL_SOUND' && data.payload) {
             soundEngine.playSfx(data.payload.sound);
             this.soundListeners.forEach((fn) => fn(data.payload.sound));
+          } else if (data.type === 'STAGE_REQUEST_SYNC') {
+            if (this.lastKnownRoomState) {
+              broadcastOfflineRoomState(this.lastKnownRoomState);
+            }
           }
         };
       }
@@ -551,6 +555,13 @@ class SocketClient {
         this.ws.readyState === WebSocket.OPEN
       ) {
         this.ws.send(JSON.stringify(envelope));
+        // For Stage TV video state updates, also push immediately over BroadcastChannel so same-browser pop-outs sync with 0ms latency
+        if (cleanedMsg.type === 'UPDATE_VDJ_STAGE' && this.lastKnownRoomState) {
+          const nextLocalState = applyOfflineRoomMutation(this.lastKnownRoomState, cleanedMsg);
+          this.lastKnownRoomState = nextLocalState;
+          this.stateListeners.forEach((fn) => fn(nextLocalState));
+          broadcastOfflineRoomState(nextLocalState);
+        }
         return { queuedOffline: false, clientMutationId };
       }
 
@@ -731,6 +742,13 @@ class SocketClient {
     return () => {
       this.transportListeners.delete(listener);
     };
+  }
+
+  public requestStageSync() {
+    this.ensureGlobalHooks();
+    try {
+      this.localSyncChannel?.postMessage({ type: 'STAGE_REQUEST_SYNC', sentAt: Date.now() });
+    } catch {}
   }
 
   public onState(listener: StateListener) {

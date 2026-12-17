@@ -124,6 +124,13 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     return subscribeToNormalizationPrefs(setNormPrefs);
   }, []);
 
+  // Immediately ask the main Host window for the latest roomState + live video state when this Stage Display mounts
+  useEffect(() => {
+    socketClient.requestStageSync();
+    const retry = window.setTimeout(() => socketClient.requestStageSync(), 800);
+    return () => window.clearTimeout(retry);
+  }, []);
+
   // Live hot-swap output assignment when Video Settings Modal updates this outputId
   useEffect(() => {
     if (!outputId) return;
@@ -238,6 +245,8 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   );
   const isStageVideoDirectFile = Boolean(isStageVideoActive && !unifiedStageVideo?.youtubeId && unifiedStageVideo?.streamUrl);
   const [stageVdjMuted, setStageVdjMuted] = useState(outputAudioMuted !== false); // Muted by default on TV to prevent echo with DJ booth PA
+  const [stageVideoAutoplayBlocked, setStageVideoAutoplayBlocked] = useState(false);
+  const [stageVideoError, setStageVideoError] = useState<string | null>(null);
   const stageVdjMountRef = useRef<HTMLDivElement | null>(null);
   const stageVdjPlayerRef = useRef<any>(null);
   const stageVdjReadyRef = useRef(false);
@@ -245,6 +254,72 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   const stageDirectVideoRef = useRef<HTMLVideoElement | null>(null);
   const stageVdjMutedRef = useRef(stageVdjMuted);
   stageVdjMutedRef.current = stageVdjMuted;
+  const latestStageVideoRef = useRef(unifiedStageVideo);
+  latestStageVideoRef.current = unifiedStageVideo;
+
+  const computeTargetStageSec = (vid: typeof unifiedStageVideo): number => {
+    if (!vid) return 0;
+    const elapsed = vid.isPlaying
+      ? Math.max(0, (Date.now() - (vid.updatedAt || Date.now())) / 1000)
+      : 0;
+    return Math.max(0, Math.floor((vid.positionSec || 0) + elapsed));
+  };
+
+  const applyLatestToYouTubePlayer = (player: any) => {
+    const latest = latestStageVideoRef.current;
+    if (!player || !latest?.youtubeId) return;
+    const targetSec = computeTargetStageSec(latest);
+    try {
+      if (stageVdjMutedRef.current) {
+        player.mute();
+      } else {
+        player.unMute();
+        player.setVolume(
+          computeUniversalRoomScalar(normPrefsRef.current, 'youtube').outputPercent
+        );
+      }
+
+      if (stageVdjLoadedIdRef.current !== latest.youtubeId) {
+        stageVdjLoadedIdRef.current = latest.youtubeId;
+        if (latest.isPlaying) {
+          player.loadVideoById({ videoId: latest.youtubeId, startSeconds: targetSec });
+        } else {
+          player.cueVideoById({ videoId: latest.youtubeId, startSeconds: targetSec });
+        }
+      } else {
+        const cur = player.getCurrentTime?.() ?? 0;
+        if (Math.abs(cur - targetSec) > 2.8) {
+          player.seekTo(targetSec, true);
+        }
+        if (latest.isPlaying) {
+          player.playVideo();
+        } else {
+          player.pauseVideo();
+        }
+      }
+    } catch {}
+  };
+
+  const handleManualResumeStageVideo = () => {
+    setStageVideoAutoplayBlocked(false);
+    setStageVideoError(null);
+    if (isStageVideoDirectFile && stageDirectVideoRef.current) {
+      const vid = stageDirectVideoRef.current;
+      vid.muted = stageVdjMutedRef.current;
+      vid.play().catch(() => {
+        vid.muted = true;
+        setStageVdjMuted(true);
+        vid.play().catch(() => {});
+      });
+      return;
+    }
+    if (stageVdjPlayerRef.current && stageVdjReadyRef.current) {
+      try {
+        if (stageVdjMutedRef.current) stageVdjPlayerRef.current.mute();
+        stageVdjPlayerRef.current.playVideo();
+      } catch {}
+    }
+  };
 
   useEffect(() => {
     const ytId = isStageVideoActive && unifiedStageVideo?.active ? unifiedStageVideo.youtubeId : null;
@@ -257,83 +332,125 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
       }
       stageVdjReadyRef.current = false;
       stageVdjLoadedIdRef.current = null;
+      setStageVideoAutoplayBlocked(false);
+      setStageVideoError(null);
       return;
     }
 
+    setStageVideoError(null);
     let cancelled = false;
-    const isPlayingNow = Boolean(unifiedStageVideo?.isPlaying);
-    const elapsedSinceUpdate = isPlayingNow
-      ? Math.max(0, (Date.now() - (unifiedStageVideo?.updatedAt || Date.now())) / 1000)
-      : 0;
-    const targetSec = Math.max(0, Math.floor((unifiedStageVideo?.positionSec || 0) + elapsedSinceUpdate));
 
     ensureStageYouTubeApi().then(() => {
       if (cancelled || !stageVdjMountRef.current || !(window as any).YT?.Player) return;
 
       if (stageVdjPlayerRef.current && stageVdjReadyRef.current) {
-        try {
-          if (stageVdjLoadedIdRef.current !== ytId) {
-            stageVdjLoadedIdRef.current = ytId;
-            stageVdjPlayerRef.current.loadVideoById({ videoId: ytId, startSeconds: targetSec });
-          } else {
-            const cur = stageVdjPlayerRef.current.getCurrentTime?.() ?? 0;
-            if (Math.abs(cur - targetSec) > 2.5) {
-              stageVdjPlayerRef.current.seekTo(targetSec, true);
-            }
-          }
-          if (stageVdjMutedRef.current) stageVdjPlayerRef.current.mute();
-          else {
-            stageVdjPlayerRef.current.unMute();
-            stageVdjPlayerRef.current.setVolume(
-              computeUniversalRoomScalar(normPrefsRef.current, 'youtube').outputPercent
-            );
-          }
-          if (isPlayingNow) stageVdjPlayerRef.current.playVideo();
-          else stageVdjPlayerRef.current.pauseVideo();
-        } catch {}
+        applyLatestToYouTubePlayer(stageVdjPlayerRef.current);
         return;
       }
 
-      if (!stageVdjPlayerRef.current) {
-        const el = document.createElement('div');
-        el.style.width = '100%';
-        el.style.height = '100%';
-        stageVdjMountRef.current.innerHTML = '';
-        stageVdjMountRef.current.appendChild(el);
-        stageVdjLoadedIdRef.current = ytId;
-
-        stageVdjPlayerRef.current = new (window as any).YT.Player(el, {
-          width: '100%',
-          height: '100%',
-          videoId: ytId,
-          playerVars: {
-            autoplay: isPlayingNow ? 1 : 0,
-            controls: 0,
-            modestbranding: 1,
-            rel: 0,
-            playsinline: 1,
-            enablejsapi: 1,
-            origin: window.location.origin,
-          },
-          events: {
-            onReady: (ev: any) => {
-              stageVdjReadyRef.current = true;
-              try {
-                if (stageVdjMutedRef.current) ev.target.mute();
-                else {
-                  ev.target.unMute();
-                  ev.target.setVolume(
-                    computeUniversalRoomScalar(normPrefsRef.current, 'youtube').outputPercent
-                  );
-                }
-                if (targetSec > 1) ev.target.seekTo(targetSec, true);
-                if (isPlayingNow) ev.target.playVideo();
-                else ev.target.pauseVideo();
-              } catch {}
-            },
-          },
-        });
+      // If player is currently initializing (not ready yet), onReady will read latestStageVideoRef automatically
+      if (stageVdjPlayerRef.current) {
+        return;
       }
+
+      const el = document.createElement('div');
+      el.style.width = '100%';
+      el.style.height = '100%';
+      stageVdjMountRef.current.innerHTML = '';
+      stageVdjMountRef.current.appendChild(el);
+      stageVdjLoadedIdRef.current = ytId;
+
+      const initialLatest = latestStageVideoRef.current;
+      const initialPlaying = Boolean(initialLatest?.isPlaying);
+      const initialStartSec = computeTargetStageSec(initialLatest);
+
+      stageVdjPlayerRef.current = new (window as any).YT.Player(el, {
+        width: '100%',
+        height: '100%',
+        videoId: ytId,
+        playerVars: {
+          autoplay: initialPlaying ? 1 : 0,
+          mute: stageVdjMutedRef.current ? 1 : 0,
+          start: initialStartSec > 0 ? initialStartSec : undefined,
+          controls: 0,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          enablejsapi: 1,
+          origin: window.location.origin,
+        },
+        events: {
+          onReady: (ev: any) => {
+            stageVdjReadyRef.current = true;
+            // Always apply the freshest state (fixes race where play/track updates arrived while iframe was booting)
+            const latest = latestStageVideoRef.current;
+            if (!latest?.youtubeId) return;
+            try {
+              const targetSec = computeTargetStageSec(latest);
+              if (stageVdjMutedRef.current) {
+                ev.target.mute();
+              } else {
+                ev.target.unMute();
+                ev.target.setVolume(
+                  computeUniversalRoomScalar(normPrefsRef.current, 'youtube').outputPercent
+                );
+              }
+              if (stageVdjLoadedIdRef.current !== latest.youtubeId) {
+                stageVdjLoadedIdRef.current = latest.youtubeId;
+                if (latest.isPlaying) {
+                  ev.target.loadVideoById({ videoId: latest.youtubeId, startSeconds: targetSec });
+                } else {
+                  ev.target.cueVideoById({ videoId: latest.youtubeId, startSeconds: targetSec });
+                }
+              } else {
+                if (targetSec > 1) ev.target.seekTo(targetSec, true);
+                if (latest.isPlaying) {
+                  ev.target.playVideo();
+                } else {
+                  ev.target.pauseVideo();
+                }
+              }
+              // Safety check: if browser still blocked unmuted autoplay after 1.2s, retry muted so video plays visually!
+              if (latest.isPlaying) {
+                window.setTimeout(() => {
+                  try {
+                    const st = ev.target?.getPlayerState?.();
+                    if (latestStageVideoRef.current?.isPlaying && st !== 1 && st !== 3) {
+                      ev.target.mute();
+                      setStageVdjMuted(true);
+                      ev.target.playVideo();
+                      window.setTimeout(() => {
+                        try {
+                          const st2 = ev.target?.getPlayerState?.();
+                          if (latestStageVideoRef.current?.isPlaying && st2 !== 1 && st2 !== 3) {
+                            setStageVideoAutoplayBlocked(true);
+                          }
+                        } catch {}
+                      }, 900);
+                    }
+                  } catch {}
+                }, 1200);
+              }
+            } catch {}
+          },
+          onStateChange: (ev: any) => {
+            const YTState = (window as any).YT?.PlayerState;
+            if (!YTState) return;
+            if (ev.data === YTState.PLAYING) {
+              setStageVideoAutoplayBlocked(false);
+              setStageVideoError(null);
+            }
+          },
+          onError: (ev: any) => {
+            const code = ev?.data;
+            if (code === 101 || code === 150) {
+              setStageVideoError('This YouTube video blocks embedded playback. Pick another karaoke/video version from Search.');
+            } else {
+              setStageVideoError('Video failed to load on Stage TV.');
+            }
+          },
+        },
+      });
     });
 
     return () => {
@@ -352,25 +469,39 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   useEffect(() => {
     const vid = stageDirectVideoRef.current;
     if (!vid || !isStageVideoDirectFile || !unifiedStageVideo?.streamUrl) return;
+    setStageVideoError(null);
     if (vid.src !== unifiedStageVideo.streamUrl) {
       vid.src = unifiedStageVideo.streamUrl;
+      vid.load();
     }
     vid.muted = stageVdjMuted;
     vid.volume = Math.max(
       0,
       Math.min(1, computeUniversalRoomScalar(normPrefsRef.current, 'stage_video').linear)
     );
-    const elapsedSinceUpdate = unifiedStageVideo.isPlaying
-      ? Math.max(0, (Date.now() - (unifiedStageVideo.updatedAt || Date.now())) / 1000)
-      : 0;
-    const targetSec = Math.max(0, Math.floor((unifiedStageVideo.positionSec || 0) + elapsedSinceUpdate));
-    if (Math.abs((vid.currentTime || 0) - targetSec) > 2.5) {
-      try {
-        vid.currentTime = targetSec;
-      } catch {}
-    }
+    const targetSec = computeTargetStageSec(unifiedStageVideo);
+    const applySeek = () => {
+      if (vid.readyState >= 1 && Math.abs((vid.currentTime || 0) - targetSec) > 2.5) {
+        try {
+          vid.currentTime = targetSec;
+        } catch {}
+      }
+    };
+    applySeek();
+
     if (unifiedStageVideo.isPlaying) {
-      vid.play().catch(() => {});
+      vid
+        .play()
+        .then(() => setStageVideoAutoplayBlocked(false))
+        .catch(() => {
+          // If browser blocked unmuted autoplay on pop-out window, retry muted so the stage video always plays!
+          vid.muted = true;
+          setStageVdjMuted(true);
+          vid
+            .play()
+            .then(() => setStageVideoAutoplayBlocked(false))
+            .catch(() => setStageVideoAutoplayBlocked(true));
+        });
     } else {
       vid.pause();
     }
@@ -1186,11 +1317,37 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                 <video
                   ref={stageDirectVideoRef}
                   className="w-full h-full object-contain bg-black"
+                  autoPlay
                   playsInline
                   muted={stageVdjMuted}
                 />
               ) : (
                 <div ref={stageVdjMountRef} className="w-full h-full" />
+              )}
+
+              {/* Autoplay Blocked Click-to-Resume Overlay (only shown if browser blocks pop-out autoplay) */}
+              {stageVideoAutoplayBlocked && !stageVideoError && (
+                <div className="absolute inset-0 z-30 bg-black/70 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-6 text-center">
+                  <button
+                    type="button"
+                    onClick={handleManualResumeStageVideo}
+                    className="px-6 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-neutral-950 font-black text-base shadow-2xl flex items-center gap-2 cursor-pointer transition"
+                  >
+                    <MonitorPlay className="w-5 h-5" />
+                    <span>Click to Start Stage Video</span>
+                  </button>
+                  <p className="text-xs text-neutral-300 max-w-sm">
+                    Your browser paused autoplay on this pop-out window. Click once to unlock continuous video playback.
+                  </p>
+                </div>
+              )}
+
+              {/* Embed/Load Error Notice */}
+              {stageVideoError && (
+                <div className="absolute inset-0 z-30 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 p-6 text-center">
+                  <Video className="w-8 h-8 text-rose-400" />
+                  <p className="text-sm font-bold text-white max-w-md">{stageVideoError}</p>
+                </div>
               )}
 
               {/* Top-Right TV Audio Mute/Unmute Toggle */}

@@ -1025,25 +1025,36 @@ export function applyOfflineRoomMutation(state: RoomState, msg: WsMessage): Room
     case 'CLEAR_POLL':
       return { ...state, activePoll: null };
 
-    case 'UPDATE_VDJ_STAGE':
+    case 'UPDATE_VDJ_STAGE': {
+      const nextYt =
+        msg.payload.youtubeId !== undefined
+          ? msg.payload.youtubeId
+          : state.vdjStageState?.youtubeId ?? null;
+      const nextStream =
+        msg.payload.streamUrl !== undefined
+          ? msg.payload.streamUrl
+          : state.vdjStageState?.streamUrl ?? null;
+      const nextActive =
+        msg.payload.active !== undefined
+          ? msg.payload.active
+          : state.vdjStageState?.active ?? false;
       return {
         ...state,
         vdjStageState: {
-          active: false,
           mode: 'vdj',
           title: '',
           artist: '',
           isPlaying: false,
           positionSec: 0,
-          updatedAt: now,
           ...(state.vdjStageState || {}),
           ...msg.payload,
-          youtubeId:
-            msg.payload.youtubeId !== undefined
-              ? msg.payload.youtubeId
-              : state.vdjStageState?.youtubeId ?? null,
+          youtubeId: nextYt,
+          streamUrl: nextStream,
+          active: Boolean(nextActive && (nextYt || nextStream)),
+          updatedAt: now,
         },
       };
+    }
 
     default:
       return state;

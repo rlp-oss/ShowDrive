@@ -634,6 +634,11 @@ export default function App() {
   const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [checkoutBanner, setCheckoutBanner] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+  useEffect(() => {
+    if (!checkoutBanner) return;
+    const t = window.setTimeout(() => setCheckoutBanner(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [checkoutBanner]);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [isLicensingModalOpen, setIsLicensingModalOpen] = useState(false);
   const [isPromotionsModalOpen, setIsPromotionsModalOpen] = useState(false);

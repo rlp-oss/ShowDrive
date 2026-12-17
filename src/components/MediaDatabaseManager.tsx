@@ -948,8 +948,14 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     setAutoMixStatus(msg);
     setTimeout(() => {
       setAutoMixStatus((curr) => (curr === msg ? null : curr));
-    }, 3500);
+    }, 3000);
   }, []);
+
+  useEffect(() => {
+    if (!syncStatus || isScanning) return;
+    const t = window.setTimeout(() => setSyncStatus(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [syncStatus, isScanning]);
 
   const fetchFolderTree = useCallback(async () => {
     setFolderTreeLoading(true);

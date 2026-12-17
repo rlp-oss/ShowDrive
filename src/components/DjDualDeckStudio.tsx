@@ -611,6 +611,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [fadeBanner, setFadeBanner] = useState<{ type: 'info' | 'success' | 'warn'; text: string } | null>(null);
   const [isAutoFading, setIsAutoFading] = useState(false);
 
+  // Auto-dismiss transient studio notifications after 3 seconds
+  useEffect(() => {
+    if (!fadeBanner) return;
+    const t = window.setTimeout(() => setFadeBanner(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [fadeBanner]);
+
   // Unified Workflow (DJ / Karaoke / Both) & Adaptive Bottom Dock state
   type DockTabId = 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'sunday_studio' | 'games';
   const [crateTab, setCrateTab] = useState<DockTabId>(() =>
@@ -704,6 +711,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [urlInput, setUrlInput] = useState('');
   const [isImportingUrl, setIsImportingUrl] = useState(false);
   const [importFeedback, setImportFeedback] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!importFeedback) return;
+    const t = window.setTimeout(() => setImportFeedback(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [importFeedback]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<StreamingPlaylistItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -786,6 +799,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     message: string;
     idleDeck?: 'A' | 'B';
   } | null>(null);
+
+  useEffect(() => {
+    if (!vdjSafeguardNotice) return;
+    const t = window.setTimeout(() => setVdjSafeguardNotice(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [vdjSafeguardNotice]);
 
   const activeVdjOffsetKey =
     vdjActiveVideo?.youtubeId ||
@@ -2704,6 +2723,161 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return Math.max(0, Number.isFinite(fallback) ? fallback : 0);
   }, []);
 
+  // =========================================================================
+  // LIVE DECK -> POP-OUT STAGE TV VIDEO BROADCASTER (YouTube + Local MP4/WebM + Karaoke)
+  // =========================================================================
+  const lastDeckStageKeyRef = useRef<string | null>(null);
+  const syncActiveDeckToStageTvRef = useRef<(opts?: { forceDeck?: 'A' | 'B'; positionSec?: number; forcePush?: boolean }) => void>(() => {});
+
+  const syncActiveDeckToStageTv = useCallback(
+    (opts?: { forceDeck?: 'A' | 'B'; positionSec?: number; forcePush?: boolean }) => {
+      if (!onUpdateVdjStage) return;
+      // Do not overwrite when the dedicated VDJ Official Music Video Preview is explicitly broadcasting
+      if (vdjBroadcastRef.current && vdjActiveVideoRef.current?.youtubeId) return;
+
+      const s = stateRef.current;
+      const getVideoSource = (d: 'A' | 'B') => {
+        const tr = d === 'A' ? s.deckATrack : s.deckBTrack;
+        if (!tr) return null;
+        if (tr.source === 'youtube' && tr.youtubeId) {
+          return {
+            deck: d,
+            track: tr,
+            youtubeId: tr.youtubeId,
+            streamUrl: null as string | null,
+            isPlaying: d === 'A' ? s.deckAPlaying : s.deckBPlaying,
+            karaokeSong: d === 'A' ? deckAKaraokeSongRef.current : deckBKaraokeSongRef.current,
+          };
+        }
+        const isLocalVideo =
+          tr.source === 'local_file' &&
+          (Boolean(tr.isVideo) ||
+            /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(tr.localFileName || tr.streamUrl || ''));
+        if (isLocalVideo) {
+          const directUrl =
+            tr.localObjectUrl ||
+            (tr.streamUrl && /^(https?:\/\/|\/api\/|blob:)/i.test(tr.streamUrl) ? tr.streamUrl : null);
+          if (directUrl) {
+            return {
+              deck: d,
+              track: tr,
+              youtubeId: null as string | null,
+              streamUrl: directUrl,
+              isPlaying: d === 'A' ? s.deckAPlaying : s.deckBPlaying,
+              karaokeSong: d === 'A' ? deckAKaraokeSongRef.current : deckBKaraokeSongRef.current,
+            };
+          }
+        }
+        return null;
+      };
+
+      const infoA = getVideoSource('A');
+      const infoB = getVideoSource('B');
+      const dominantDeck: 'A' | 'B' = s.crossfader <= 0.5 ? 'A' : 'B';
+
+      let chosen: ReturnType<typeof getVideoSource> = null;
+      if (opts?.forceDeck === 'A' && infoA) {
+        chosen = infoA;
+      } else if (opts?.forceDeck === 'B' && infoB) {
+        chosen = infoB;
+      } else if (infoA?.isPlaying && infoB?.isPlaying) {
+        chosen = dominantDeck === 'A' ? infoA : infoB;
+      } else if (infoA?.isPlaying) {
+        chosen = infoA;
+      } else if (infoB?.isPlaying) {
+        chosen = infoB;
+      } else if (dominantDeck === 'A' && infoA && (infoA.karaokeSong || lastDeckStageKeyRef.current?.startsWith(`A:${infoA.track.id}`))) {
+        chosen = infoA;
+      } else if (dominantDeck === 'B' && infoB && (infoB.karaokeSong || lastDeckStageKeyRef.current?.startsWith(`B:${infoB.track.id}`))) {
+        chosen = infoB;
+      } else if (infoA?.karaokeSong) {
+        chosen = infoA;
+      } else if (infoB?.karaokeSong) {
+        chosen = infoB;
+      }
+
+      if (!chosen) {
+        if (lastDeckStageKeyRef.current !== null) {
+          lastDeckStageKeyRef.current = null;
+          onUpdateVdjStage({
+            active: false,
+            isPlaying: false,
+            youtubeId: null,
+            streamUrl: null,
+            updatedAt: Date.now(),
+          });
+        }
+        return;
+      }
+
+      const isKaraoke =
+        Boolean(chosen.karaokeSong) ||
+        workflowModeRef.current === 'karaoke' ||
+        /karaoke/i.test(chosen.track.genre || chosen.track.title || '');
+      const livePos =
+        opts?.positionSec !== undefined
+          ? Math.max(0, Math.floor(opts.positionSec))
+          : Math.max(0, Math.floor(getLiveDeckTime(chosen.deck)));
+
+      const stateKey = `${chosen.deck}:${chosen.track.id}:${chosen.youtubeId || chosen.streamUrl}:${chosen.isPlaying ? '1' : '0'}:${isKaraoke ? 'k' : 'v'}`;
+      if (!opts?.forcePush && opts?.positionSec === undefined && lastDeckStageKeyRef.current === stateKey) {
+        return;
+      }
+      lastDeckStageKeyRef.current = stateKey;
+
+      onUpdateVdjStage({
+        active: true,
+        mode: isKaraoke ? 'karaoke' : 'vdj',
+        youtubeId: chosen.youtubeId,
+        streamUrl: chosen.streamUrl,
+        title: chosen.karaokeSong?.songTitle || chosen.track.title,
+        artist: chosen.karaokeSong?.artist || chosen.track.artist || '',
+        singerName: chosen.karaokeSong?.singerName || '',
+        keyShift: chosen.karaokeSong?.keyShift || 0,
+        channelLabel: chosen.track.genre || '',
+        isPlaying: chosen.isPlaying,
+        positionSec: livePos,
+        updatedAt: Date.now(),
+      });
+    },
+    [getLiveDeckTime, onUpdateVdjStage]
+  );
+  syncActiveDeckToStageTvRef.current = syncActiveDeckToStageTv;
+
+  const dominantDeckSide: 'A' | 'B' = crossfader <= 0.5 ? 'A' : 'B';
+
+  // Reactively sync Deck A/B video changes, play/pause, karaoke singer state, and crossfader side to Pop-Out Stage TV
+  useEffect(() => {
+    syncActiveDeckToStageTv();
+  }, [
+    deckATrack?.id,
+    deckATrack?.youtubeId,
+    deckATrack?.localObjectUrl,
+    deckATrack?.streamUrl,
+    deckATrack?.isVideo,
+    deckBTrack?.id,
+    deckBTrack?.youtubeId,
+    deckBTrack?.localObjectUrl,
+    deckBTrack?.streamUrl,
+    deckBTrack?.isVideo,
+    deckAPlaying,
+    deckBPlaying,
+    deckAKaraokeSong?.id,
+    deckBKaraokeSong?.id,
+    dominantDeckSide,
+    workflowMode,
+    syncActiveDeckToStageTv,
+  ]);
+
+  // 4-second live timestamp heartbeat while a deck video is playing so newly opened pop-outs lock immediately to the current second
+  useEffect(() => {
+    if (!deckAPlaying && !deckBPlaying) return;
+    const heartbeat = window.setInterval(() => {
+      syncActiveDeckToStageTvRef.current({ forcePush: true });
+    }, 4000);
+    return () => window.clearInterval(heartbeat);
+  }, [deckAPlaying, deckBPlaying]);
+
   // Auto-detect real BPM, downbeat phase & waveform overview peaks whenever a local track loads
   useEffect(() => {
     const analyzeDeck = (
@@ -2997,6 +3171,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         }
       }
       recordCueBookmark(deck, track, target);
+      syncActiveDeckToStageTvRef.current({ forceDeck: deck, positionSec: target, forcePush: true });
     },
     [recordCueBookmark]
   );
@@ -3761,11 +3936,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             }, dur + 150);
           }
 
-          if (onUpdateVdjStage && resolvedYoutubeId) {
+          if (onUpdateVdjStage && (resolvedYoutubeId || track.localObjectUrl || track.streamUrl)) {
             onUpdateVdjStage({
               active: true,
               mode: 'karaoke',
-              youtubeId: resolvedYoutubeId,
+              youtubeId: resolvedYoutubeId || null,
+              streamUrl: resolvedYoutubeId ? null : track.localObjectUrl || track.streamUrl || null,
               title: song.songTitle,
               artist: song.artist || '',
               singerName: song.singerName,
@@ -6211,31 +6387,32 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         </div>
       )}
 
-      {/* EMERGENCY FADE STATUS BANNER */}
+      {/* AUTO-DISMISSING FLOATING STATUS TOAST (3s, zero layout shift) */}
       {fadeBanner && (
         <div
-          className={`px-4 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+          className={`fixed bottom-4 right-4 z-50 max-w-md px-3.5 py-2 rounded-xl border text-xs shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 ${
             fadeBanner.type === 'success'
-              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+              ? 'bg-neutral-950/95 border-emerald-500/50 text-emerald-200'
               : fadeBanner.type === 'warn'
-                ? 'bg-amber-950/60 border-amber-500/40 text-amber-200'
-                : 'bg-cyan-950/50 border-cyan-500/40 text-cyan-200'
+                ? 'bg-neutral-950/95 border-amber-500/50 text-amber-200'
+                : 'bg-neutral-950/95 border-cyan-500/50 text-cyan-200'
           }`}
         >
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-2 min-w-0">
             {fadeBanner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>{fadeBanner.text}</span>
+            <span className="truncate">{fadeBanner.text}</span>
           </span>
           <button
             type="button"
             onClick={() => setFadeBanner(null)}
-            className="text-neutral-300 hover:text-white underline cursor-pointer shrink-0"
+            className="text-neutral-400 hover:text-white cursor-pointer shrink-0"
+            aria-label="Dismiss notification"
           >
-            Dismiss
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
