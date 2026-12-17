@@ -1,6 +1,6 @@
 # ShowDrive
 
-**All-in-One Dual-Deck DJ Booth, Live Karaoke Venue Console, Crowd Game Shows & Integrated Recording Studio**
+**All-in-One Dual-Deck DJ Booth, Live Karaoke Venue Console, External DAW Bridge, Crowd Game Shows & Revenue-Generating Recording Studio**
 
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -8,13 +8,16 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Managed_or_Local-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
-**ShowDrive** ([showdrive.ca](https://showdrive.ca)) is a full-stack live entertainment operating system for DJs, karaoke hosts (KJs), audio engineers, and hospitality venues. One unified booth powers beat-matched dual-deck DJ mixing with 5-stem AI isolation and room acoustic tuning, zero-download mobile karaoke queues, interactive crowd game shows, an integrated multi-angle recording studio & mini-DAW, and Stripe Connect Express contractor engineer payouts.
+**ShowDrive** ([showdrive.ca](https://showdrive.ca)) is a full-stack live entertainment operating system built for working DJs, karaoke hosts (KJs), audio engineers, and hospitality venues. One unified booth powers beat-matched dual-deck DJ mixing with 5-stem AI isolation and room acoustic tuning, zero-download mobile karaoke queues, interactive crowd game shows, an integrated multi-angle recording studio & mini-DAW, a native **External DAW Bridge** for your existing studio software, and **Stripe Connect Express** contractor payouts that turn weekly gigs and quiet nights into a scalable second income stream.
 
 ---
 
 ## Table of Contents
 
+- [Extra Earning Potential for DJs, KJs & Audio Engineers](#extra-earning-potential-for-djs-kjs--audio-engineers)
+- [External DAW Bridge (Connect Your Own DAW)](#external-daw-bridge-connect-your-own-daw)
 - [Core Features](#core-features)
+- [Booth UX & Multi-Screen Workflow](#booth-ux--multi-screen-workflow)
 - [Tech Stack & Architecture](#tech-stack--architecture)
 - [Project Structure](#project-structure)
 - [Getting Started (Local Development)](#getting-started-local-development)
@@ -26,37 +29,67 @@
 
 ---
 
+## Extra Earning Potential for DJs, KJs & Audio Engineers
+
+ShowDrive is engineered to help hosts and venues **earn more from the gear and rooms they already run**—not just manage a song queue:
+
+- **Turn Off-Peak Nights & Sunday Jams into Paid Recording Sessions**: Run **Sunday Original Sessions** and live band/vocalist capture nights right from your booth (included on **Pro DJ & Karaoke Host** and **Commercial Business** plans). Local artists book timed recording slots, get automated copyright verification before stepping on stage, and walk away with mixed board audio synced to multi-angle stage video.
+- **Set Your Own Contractor Engineering Rates (100% of Your Fee)**: Add your own custom audio/video engineering fee on top of ShowDrive's transparent studio base. Artists see your engineer profile and itemized CAD pricing upfront at Stripe Checkout—whether you mix inside ShowDrive's built-in Mini-DAW or through your own studio rig via the **External DAW Bridge**.
+- **Escrow-Protected Stripe Connect Express Payouts**: Artist payments are held safely in escrow during copyright screening and live capture—so cancellations or copyright rejections refund cleanly without bank clawbacks. The moment you deliver the approved master (or after the delivery release window), **100% of your Engineering Fee** transfers straight to your bank account via Stripe Connect Express.
+- **Deposit & Balance Protection**: Support full upfront payment or deposit bookings where unpaid post-delivery balances automatically forfeit the deposit to the engineer once the deadline passes.
+- **Tax-Ready Bookkeeping in One Click**: Export annual earnings, engineering fees, and platform fee ledgers as a clean CSV formatted for Canadian **CRA Form T2125** (Statement of Business or Professional Activities).
+- **Upsell Venues with Commercial Crowd Game Shows & Prize Leagues**: Commercial venues unlock **Fact-Checked Crowd Trivia**, **Singer Bingo Jackpots**, **Fortune Prize Wheel**, **3-Round Vocal Championships**, **Live Audience Polls**, and **Monthly Points Leaderboards** with drink/food promo redemption receipts—giving KJs and DJs a high-margin turnkey entertainment package to pitch bar and restaurant owners.
+
+---
+
+## External DAW Bridge (Connect Your Own DAW)
+
+Already have a finely tuned vocal chain, plugins, or recording template in your favorite studio DAW? ShowDrive's **External DAW Bridge** links directly to **Ableton Live, Logic Pro, Pro Tools, REAPER, Studio One, FL Studio, Cubase / Nuendo**, or any custom DAW—so you keep your preferred mix workflow while ShowDrive handles artist booking, copyright screening, multi-angle phone video sync, and escrow payouts:
+
+1. **Web MIDI Transport & Clock Sync**: Control your external DAW's **Record, Play, Stop, and Rewind** directly from ShowDrive over virtual MIDI ports (**IAC Driver** on macOS, **loopMIDI** on Windows) or hardware MIDI using **MMC (SysEx) + MIDI Clock**, **MIDI Realtime Clock**, or **Custom MIDI Learn CC**. Pressing **Record + Phone Sync** rolls your DAW and stamps the ShowDrive master clock simultaneously so artist phone video auto-aligns cleanly.
+2. **Virtual Audio Loopback & Live Stereo Return Capture**: Route your external DAW's stereo bus back into ShowDrive over **BlackHole**, **Loopback**, **VB-Cable**, **VoiceMeeter**, **Pro Tools Audio Bridge / Aux I/O**, **ReaRoute ASIO**, or a USB audio interface with real-time VU metering and one-click WAV capture.
+3. **Stems, Session Sheets & Sync-Clap Export**: Export backing stems, a time-aligned sync-clap WAV, and a session sheet directly out of ShowDrive for effortless drag-and-drop into your DAW timeline.
+4. **One-Drop External DAW Master Re-Import**: Drop your finished stereo WAV master back into ShowDrive to auto-align with multi-angle phone video in the **Video Studio**, tag the track with a high-contrast **`DAW MASTER`** status pill across your library and crates, and deliver to the artist to release your Stripe Connect escrow payout.
+
+---
+
 ## Core Features
 
 ### Dual-Deck DJ Booth
-- **Beat-Matched Dual-Deck Mixing**: Independent Deck A and Deck B playback with crossfader, auto-fade presets, pitch/BPM sync, pulsing **Beat Grid**, instant loop presets, **Set Cue / Cue** transport, and active-deck safeguards.
-- **5-Stem AI Audio Isolation**: Isolate or mute **Vocals, Drums, Bass, Guitar, and Keys** in real time for live mashups or vocal-guide karaoke playback using in-browser Web Audio + ONNX/Demucs neural separation, with saved stem caching.
-- **Frequency Analyzer & Room Acoustic Tuning**: Real-time booth spectrum analyzer with automated room acoustic tuning EQ straight from your booth microphone, paired with universal room loudness normalization and `-2 dB` brickwall peak limiting.
-- **Hardware MIDI, Auto-Mix Playlists & Soundboard**: Class-compliant USB MIDI controller mapping via the Web MIDI API, one-click saved playlist auto-play, expandable folder tree & crate management, 8 customizable live FX pads, and microphone talkover ducking.
+- **Flexible Dual-Deck Mixing**: Load any local track, karaoke file, saved stem pack, or YouTube stream onto Deck A or Deck B with crossfader, auto-fade presets, pitch/BPM sync, pulsing **Beat Grid**, instant loop presets, **Set Cue / Cue** transport, and active-deck safeguards.
+- **5-Stem AI Audio Isolation**: Isolate or mute **Vocals, Drums, Bass, Guitar, and Keys** in real time for live mashups or vocal-guide karaoke playback using in-browser Web Audio + ONNX/Demucs neural separation, with persistent IndexedDB Saved Stems Vault caching.
+- **Frequency Analyzer & Room Acoustic Tuning**: Real-time booth spectrum analyzer with automated room acoustic tuning EQ from your booth microphone, paired with universal room loudness normalization and `-2 dB` brickwall peak limiting.
+- **Hardware MIDI, Auto-Mix & Soundboard**: Class-compliant USB MIDI controller mapping via the Web MIDI API, expandable folder tree & crate management, 8 customizable live FX pads, and microphone talkover ducking.
 
 ### Live Karaoke Venue & Queue Management
-- **Zero-Download Mobile Guest Joining via Room Code**: Guests scan the venue QR code or enter a Room Code directly on the landing page to browse songs, import personal YouTube karaoke playlists, submit requests, rate performances (1–10 stars), and climb the venue leaderboard with no app download required.
+- **Zero-Download Mobile Guest Joining via Room Code**: Guests scan the venue QR code or enter a Room Code directly above the fold on the landing page to browse songs, import personal YouTube karaoke playlists, submit requests, rate performances (1–10 stars), and climb the venue leaderboard with no app download required.
 - **Real-Time Rotation Queue**: Instant WebSocket-synced singer rotation with reorder controls, singer status (`On Deck`, `Paused`, `Calling Singer`), key-shift indicators, and seamless Karaoke ↔ Auto-DJ crossfade transitions.
-- **Walk-Up Booth Kiosk & Multi-Screen Stage Displays**: Dedicated kiosk check-in mode plus pop-out HDMI/TV stage windows for synchronized lyrics/video, upcoming singer tickers, live happy-hour promos, and crowd scoreboards.
+- **Walk-Up Booth Kiosk & Multi-Screen Stage Displays**: Dedicated kiosk check-in mode plus 1–6 independent pop-out HDMI/TV stage displays for synchronized lyrics/video, upcoming singer tickers, live happy-hour promos, and crowd scoreboards.
 
-### Interactive Crowd Game Shows & Trivia
+### Interactive Crowd Game Shows & Trivia *(Commercial Business Plan)*
 - **Fact-Checked Topic Game Show Engine**: Generate randomized, search-grounded trivia packs on any crowd topic with configurable question count, difficulty, and era focus.
-- **Full Venue Game Library**: Live Trivia Battles with speed combos, **Singer Fortune Wheel**, **3-Round Vocal Championship**, **Music Bingo**, and real-time audience polls—toggleable right inside the booth when running a live night.
+- **Full Venue Game Library**: Live Trivia Battles with speed combos, **Singer Fortune Wheel**, **3-Round Vocal Championship**, **Singer Bingo Jackpot**, and real-time audience polls—accessible from the top live-show bar with split-monitor TV routing.
 
-### Integrated Recording Studio & Internal Mini-DAW / Video Studio
-- **Multi-Angle Phone Video Sync**: Performers record stage video on their phones inside the Singer App while ShowDrive captures clean board audio; takes upload automatically into the **Internal Mini-DAW & Video Studio** for audio/video alignment, live Video FX (Color Grade, Glow, Audio-Reactive Spectrum), host review, and zero-storage cloud download delivery.
+### Integrated Recording Studio & Internal Mini-DAW / Video Studio *(Pro DJ/KJ & Commercial Plans)*
+- **Multi-Angle Phone Video Sync**: Performers record stage video on their phones inside the Singer App while ShowDrive (or your bridged External DAW) captures clean board audio; takes upload automatically into the **Internal Mini-DAW & Video Studio** for lip-sync alignment, live Video FX (Color Grade, Glow, Audio-Reactive Spectrum), host review, and cloud download delivery.
 - **Sunday Original Sessions & Copyright Screening**: Artists submit original WAV tracks, lyrics, and ownership proof ahead of time with automated copyright screening, event slot scheduling, and turnover buffers.
 - **Live Band Capture & Multi-Input Jam Patchbay**: Patch multiple microphones, USB audio interfaces, webcams, and hardware output buses (Main PA, Stage Monitors, Headphones Cue), stack per-channel or master Audio Plug-Ins (EQ, Compressor, Tape Drive, Reverb, Delay, Chorus), and enforce automatic package recording time limits.
-
-### Contractor Payouts & Compliance
-- **Stripe Connect Express Escrow Payouts**: Audio engineers and hosts set their own custom engineering rates on top of ShowDrive's transparent production base; artist session payments hold in escrow and release directly to connected engineer bank accounts via Stripe Connect Express once masters are approved and delivered.
-- **PIPEDA, Quebec Law 25 & CASL Compliance**: Built-in Compliance Center with self-service JSON data portability export, permanent account erasure (including automatic Stripe cancellation), express unchecked-by-default CASL marketing opt-in, and zero third-party ad trackers.
-- **CRA T2125 Tax Exports**: One-click CSV ledger exports of contractor engineering payouts, platform fees, and net earnings formatted for Canadian **CRA Form T2125** (Statement of Business or Professional Activities) bookkeeping.
 
 ### Media Vault & Bring-Your-Own-Media (BYOM)
 - **Large Local Library Indexing (50,000–250,000+ Tracks)**: Mount and index local folders via the File System Access API (`ZIP/CDG+MP3`, `MP3`, `MP4`, `MKV`, `WAV`, `FLAC`, `M4A`, `WEBM`) with IndexedDB caching and drag-and-drop playlist organization.
 - **Host-Only Read-Only Google Drive Vaults**: Optional read-only Google Drive folder scanning during Host onboarding and booth settings.
-- **YouTube Search & Playlist Import**: Stream official YouTube IFrame Player embeds and parse playlist URLs directly into host decks or guest song lists.
+- **YouTube Search & Playlist Import**: Stream official YouTube IFrame Player embeds and parse playlist URLs directly into host decks, queues, or saved playlists.
+
+---
+
+## Booth UX & Multi-Screen Workflow
+
+Built for fast, mistake-free operation in dark, loud booths:
+
+- **Single Persistent Quick-Search (`Local | YouTube`) + 1-Click Saved Playlists**: Cue tracks to Deck A, Deck B, or the Karaoke Queue from one unified top Quick-Search bar with an inline `Local | YouTube` toggle—plus a 1-click **Saved Playlists** dropdown that auto-plays until faded back to karaoke. Bulk URL imports and folder scanning stay cleanly organized inside the **Media Library / Streaming Hub**.
+- **Color-Coded Track Status Pills (`5-STEM` / `DAW MASTER` / `LOCAL`)**: Instantly spot raw local files (`LOCAL`), cached 5-stem AI reductions (`5-STEM`), and re-imported External DAW masters (`DAW MASTER`) across Quick-Search, the Media Library, DJ crates, and the Saved Stems Vault under dim booth lighting.
+- **One-Click "Identify Screens" Multi-Display Check**: Click **Identify Screens** next to the display scanner and auto-match controls to flash a large, high-contrast **`Screen 1`**, **`Screen 2`**, etc. overlay badge (with assigned role and output name) across every connected external monitor/TV for 5 seconds so you can verify lyrics vs. game show outputs in seconds.
+- **Progressive Mode Disclosure & Collapse-by-Default Setup & Admin**: Switching between `DJ`, `Karaoke`, `Both`, and `Recording Studio` hides irrelevant panels mid-show, while a clear visual divider and collapse-by-default **Setup & Admin** group keep setup-heavy or high-risk tools (Singer History Migration, Engineer Payout Pricing, Host Schedules, Local Admin Console) safely tucked away during live sets.
 
 ---
 
@@ -66,8 +99,8 @@
 | --- | --- |
 | **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons, Motion |
 | **Backend** | Node.js 20+, Express 4, `ws` WebSocket Server, `esbuild` production bundling |
-| **Audio, Video & AI** | Web Audio API, Web MIDI API, `demucs-web`, `onnxruntime-web`, `@google/genai` |
-| **Database & Storage** | PostgreSQL (`pg`) with automatic schema creation; local disk JSON fallback for development; browser IndexedDB caching |
+| **Audio, Video & AI** | Web Audio API, Web MIDI API (Controller + External DAW MMC/Clock Bridge), `demucs-web`, `onnxruntime-web`, `@google/genai` |
+| **Database & Storage** | PostgreSQL (`pg`) with automatic schema creation; local disk JSON fallback for development; browser IndexedDB caching (Media Vault & Saved Stems Vault) |
 | **Auth & Security** | Node `scrypt` password hashing, AES-256-GCM encrypted user profiles, JWT (`HttpOnly; Secure; SameSite=None; Partitioned` cookies + Bearer headers), server-verified slider-puzzle human verification, Google Identity Services OAuth2 |
 | **Billing & Payouts** | Stripe Checkout, Stripe Connect Express Escrow Payouts, Stripe Webhooks, Stripe Customer Portal (CAD pricing) |
 
@@ -78,23 +111,24 @@
 ```text
 .
 ├── server.ts                  # Express REST API, WebSocket hub, Vite dev/prod static host
-├── index.html                 # App entry HTML & SEO metadata
+├── index.html                 # App entry HTML, favicon, and SEO metadata
 ├── vite.config.ts             # Vite + React + Tailwind v4 build config
 ├── DEPLOY_CANNER.md           # Step-by-step Canner (canner.ca) deployment guide
 ├── .env.example               # Environment variable template (no secrets)
-├── public/                    # Static icons, PWA manifest, and public assets
+├── public/                    # SVG favicon, PWA manifest, and static assets
 └── src/
     ├── App.tsx                # Root SPA shell, auth hydration, WebSocket sync, workflow mode routing
     ├── components/            # Modular UI consoles (Dual-Deck DJ/Karaoke Studio, Recording Studio &
-    │                          # Mini-DAW, Trivia/Games, Media Vault, Stage Display, Guest Mobile Console,
-    │                          # Booth Setup Checklist, Compliance & Billing Modals)
+    │                          # Mini-DAW, External DAW Bridge, Trivia/Games, Media Vault, Stage Display,
+    │                          # Video Output Manager, Guest Mobile Console, Compliance & Billing Modals)
     ├── data/                  # Subscription plan catalog, licensing guides, built-in trivia packs
     ├── hooks/                 # Custom React hooks (SEO metadata, PWA install, audio/MIDI/room helpers)
     ├── server/                # Backend modules (PostgreSQL layer, auth security & puzzle engine,
     │                          # Stripe Checkout & Connect Express payouts, Gemini game show engine)
     ├── services/              # Client API & IndexedDB asset caching services
     ├── types/                 # Shared TypeScript interfaces for rooms, decks, tracks, sessions, and users
-    └── utils/                 # Audio/CD+G/stem engines, Beat Grid, Room EQ, Google Drive scanner, MIDI & video routers
+    └── utils/                 # Audio/CD+G/stem engines, External DAW MIDI/loopback bridge, Beat Grid,
+                               # Room EQ, Google Drive scanner, multi-screen video & Identify Screens router
 ```
 
 ---
@@ -217,4 +251,4 @@ Quick checklist for Canner / Node.js hosts:
 - **Public Performance Licensing**: ShowDrive is a software console and does not grant blanket public performance licences or distribute copyrighted recordings. Commercial venues and hosts in Canada are responsible for maintaining active licences through **Entandem** (**SOCAN** & **Re:Sound**), or their respective local performing rights organizations outside Canada.
 - **Bring-Your-Own-Media (BYOM)**: Local folders and read-only Google Drive vaults are indexed strictly per account for the host's own session use. Hosts and venues are solely responsible for ensuring all local or cloud-stored media files were legally acquired and properly licensed for commercial playback.
 - **Real-Time AI Stem Separation**: Stem isolation processes audio transiently in real time solely for live DJ mixing and vocal-guide playback and does not grant permission to record, export, or distribute derivative works from copyrighted recordings.
-- **Trademarks**: **ShowDrive™** and the ShowDrive logo are trademarks of **ShowDrive**. All third-party product names, services, hardware controllers, and licensing organizations referenced for compatibility remain the property of their respective owners with no implied affiliation or endorsement.
+- **Trademarks**: **ShowDrive™** and the ShowDrive logo are trademarks of **ShowDrive**. All third-party product names, services, hardware controllers, DAWs, and licensing organizations referenced for compatibility remain the property of their respective owners with no implied affiliation or endorsement.
