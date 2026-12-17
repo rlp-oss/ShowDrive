@@ -10,6 +10,12 @@ import {
 } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
 import {
+  buildTrackStemKey,
+  listStemCatalogEntries,
+  subscribeToStemCatalog,
+} from '../utils/stemCatalogDb';
+import { TrackStatusPills } from './TrackStatusPill';
+import {
   initGoogleDriveAuth,
   signInWithGoogleDrive,
   signOutGoogleDrive,
@@ -624,6 +630,28 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const [tracks, setTracks] = useState<MediaTrack[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(false);
+  const [savedStemKeys, setSavedStemKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    let active = true;
+    const refreshStems = async () => {
+      try {
+        const entries = await listStemCatalogEntries();
+        if (!active) return;
+        setSavedStemKeys(new Set(entries.map((e) => e.cacheKey)));
+      } catch {
+        // ignore IndexedDB errors
+      }
+    };
+    void refreshStems();
+    const unsub = subscribeToStemCatalog(() => {
+      void refreshStems();
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   // Server-backed pagination & counts (prevents rendering 250k DOM nodes at once)
   const [trackOffset, setTrackOffset] = useState(0);
@@ -3144,6 +3172,22 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                                   <span className="font-bold text-xs sm:text-sm text-white truncate max-w-full">
                                     {track.title}
                                   </span>
+                                  <TrackStatusPills
+                                    title={track.title}
+                                    artist={track.artist}
+                                    filePath={track.filePath}
+                                    genre={track.genre}
+                                    format={track.format}
+                                    streamUrl={track.streamUrl}
+                                    isLocalFile={true}
+                                    hasSavedStems={savedStemKeys.has(
+                                      buildTrackStemKey({
+                                        id: track.id,
+                                        localFileName: track.filePath,
+                                        durationSec: track.durationSec,
+                                      })
+                                    )}
+                                  />
                                   {track.discId && (
                                     <span className="text-[10px] text-amber-300 font-mono tabular-nums whitespace-nowrap shrink-0">
                                       {track.discId}

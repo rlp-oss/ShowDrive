@@ -51,6 +51,7 @@ import {
   Camera,
   ArrowRightLeft,
 } from 'lucide-react';
+import { TrackStatusPills } from './TrackStatusPill';
 import {
   DjAudioSource,
   DjDeckTrack,
@@ -4059,12 +4060,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         };
 
         if (!track.youtubeId && !track.localObjectUrl) {
+          const fallbackQuery = `${song.songTitle} ${song.artist || ''} karaoke`.trim();
           setFadeBanner({
             type: 'warn',
-            text: `Could not auto-find a karaoke video for "${song.songTitle}". Use YouTube Search below to pick one manually.`,
+            text: `Could not auto-find a karaoke video for "${song.songTitle}". Pick one from the top YouTube Quick-Search bar.`,
           });
-          setCrateTab('search');
-          setSearchQuery(`${song.songTitle} ${song.artist || ''} karaoke`.trim());
+          window.dispatchEvent(
+            new CustomEvent('showdrive:quick-search', {
+              detail: { source: 'youtube', mode: 'karaoke', query: fallbackQuery, autoSearch: true },
+            })
+          );
           return;
         }
 
@@ -7138,55 +7143,20 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                   <span>Saved Stems ({stemCatalogEntries.length})</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setCrateTab('url_import')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'url_import' ? 'sd-brand-gold-solid' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Import URL</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCrateTab('search')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  crateTab === 'search' ? 'sd-brand-active' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>YouTube Search</span>
-              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="sd-brand-cyan-solid px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-3 h-3" />
-                <span>Add Files</span>
-              </button>
-              <button
-                type="button"
-                disabled={isRestoringFolder}
-                onClick={handleMountPersistentFolder}
-                className="sd-brand-btn px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                title={
-                  isPersistentFolderSupported()
-                    ? 'Mount a local music folder with persistent 1-click reconnect across page refreshes (Chrome/Edge)'
-                    : 'Load all audio files from a local folder'
-                }
-              >
-                {isRestoringFolder ? (
-                  <Loader2 className="w-3 h-3 animate-spin text-cyan-300" />
-                ) : (
+              {mediaLibrarySlot && crateTab !== 'library' && (
+                <button
+                  type="button"
+                  onClick={() => setCrateTab('library')}
+                  className="sd-brand-btn px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  title="Bulk URL imports, folder scans, and playlist loading live inside Media Library & Streaming Hub"
+                >
                   <FolderOpen className="w-3 h-3 text-amber-300" />
-                )}
-                <span>{mountedFolderName ? `Mounted: ${mountedFolderName.slice(0, 12)}` : 'Mount Folder'}</span>
-              </button>
+                  <span>Import / Scan in Library</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setDockExpanded((v) => !v)}
@@ -7492,25 +7462,29 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
                           {(absoluteIdx + 1).toLocaleString()}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-xs font-bold text-white truncate">{track.title}</span>
-                            <span className={`px-1.5 py-0.2 rounded border text-[9px] font-bold shrink-0 ${getSourceAccent(track.source)}`}>
-                              {getSourceLabel(track.source)}
-                            </span>
                             {(() => {
                               const linkedStemPack = stemCatalogByKey.get(buildTrackStemKey(track));
-                              return linkedStemPack ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setCrateTab('stems_vault')}
-                                  className="px-1.5 py-0.5 rounded bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 font-mono text-[9px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                                  title={`Saved 5-Stem Pack ${linkedStemPack.id} linked to this track. Click to open Saved Stems Vault.`}
-                                >
-                                  <Layers className="w-2.5 h-2.5" />
-                                  <span>{linkedStemPack.id}</span>
-                                </button>
-                              ) : null;
+                              return (
+                                <TrackStatusPills
+                                  title={track.title}
+                                  artist={track.artist}
+                                  fileName={track.localFileName}
+                                  source={track.source}
+                                  genre={track.genre}
+                                  youtubeId={track.youtubeId}
+                                  hasSavedStems={Boolean(linkedStemPack)}
+                                  stemPackId={linkedStemPack?.id}
+                                  onClickFiveStem={linkedStemPack ? () => setCrateTab('stems_vault') : undefined}
+                                />
+                              );
                             })()}
+                            {track.source !== 'local_file' && (
+                              <span className={`px-1.5 py-0.2 rounded border text-[9px] font-bold shrink-0 ${getSourceAccent(track.source)}`}>
+                                {getSourceLabel(track.source)}
+                              </span>
+                            )}
                             {isBookmarked && cueBookmark && (
                               <span className="text-[10px] font-mono text-amber-300 shrink-0 tabular-nums">
                                 Cue {formatClock(cueBookmark.positionSec)}
@@ -7718,8 +7692,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             onReorderQueue={onReorderQueue}
             onRemoveSong={onRemoveSong}
             onSearchYouTubeKaraoke={(query) => {
-              setSearchQuery(query);
-              setCrateTab('search');
+              window.dispatchEvent(
+                new CustomEvent('showdrive:quick-search', {
+                  detail: { source: 'youtube', mode: 'karaoke', query, autoSearch: true },
+                })
+              );
             }}
           />
         )}

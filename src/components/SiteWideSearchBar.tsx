@@ -22,6 +22,7 @@ import {
   ChevronDown,
   Lock,
 } from 'lucide-react';
+import { TrackStatusPills } from './TrackStatusPill';
 
 export interface UnifiedSearchResult {
   id: string;
@@ -122,6 +123,9 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
   onOpenSubscriptionModal,
   className = '',
 }) => {
+  // --- UNIFIED QUICK-SEARCH MODE ('local' | 'youtube') ---
+  const [searchSource, setSearchSource] = useState<'local' | 'youtube'>('local');
+
   // --- LIBRARY / VAULT SEARCH STATE ---
   const [isLibOpen, setIsLibOpen] = useState(false);
   const [libQuery, setLibQuery] = useState('');
@@ -154,10 +158,8 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
   // Shared brief toast feedback
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  const libContainerRef = useRef<HTMLDivElement | null>(null);
-  const libInputRef = useRef<HTMLInputElement | null>(null);
-  const ytContainerRef = useRef<HTMLDivElement | null>(null);
-  const ytInputRef = useRef<HTMLInputElement | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const playlistsContainerRef = useRef<HTMLDivElement | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
 
@@ -302,7 +304,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     };
   }, [refreshSavedPlaylists]);
 
-  // Global keyboard shortcut: Ctrl/Cmd+K or "/" focuses Library Search; Escape closes all popovers
+  // Global keyboard shortcut: Ctrl/Cmd+K or "/" focuses unified Quick-Search; Escape closes all popovers
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -312,10 +314,15 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
           document.activeElement?.tagName !== 'TEXTAREA')
       ) {
         e.preventDefault();
-        setIsYtOpen(false);
         setIsPlaylistsOpen(false);
-        setIsLibOpen(true);
-        window.setTimeout(() => libInputRef.current?.focus(), 40);
+        if (searchSource === 'local') {
+          setIsYtOpen(false);
+          setIsLibOpen(true);
+        } else {
+          setIsLibOpen(false);
+          setIsYtOpen(true);
+        }
+        window.setTimeout(() => searchInputRef.current?.focus(), 40);
       } else if (e.key === 'Escape' && (isLibOpen || isYtOpen || isPlaylistsOpen)) {
         setIsLibOpen(false);
         setIsYtOpen(false);
@@ -324,16 +331,14 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isLibOpen, isYtOpen, isPlaylistsOpen]);
+  }, [isLibOpen, isYtOpen, isPlaylistsOpen, searchSource]);
 
-  // Click outside to close Library, YouTube, or Saved Playlists popovers
+  // Click outside to close Quick-Search or Saved Playlists popovers
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (isLibOpen && libContainerRef.current && !libContainerRef.current.contains(target)) {
+      if ((isLibOpen || isYtOpen) && searchContainerRef.current && !searchContainerRef.current.contains(target)) {
         setIsLibOpen(false);
-      }
-      if (isYtOpen && ytContainerRef.current && !ytContainerRef.current.contains(target)) {
         setIsYtOpen(false);
       }
       if (isPlaylistsOpen && playlistsContainerRef.current && !playlistsContainerRef.current.contains(target)) {
@@ -685,6 +690,40 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     void runYouTubeSearch(ytQuery, ytMode);
   };
 
+  // Allow booth controls (e.g., Singer Rotation manual fallback) to route straight into the single top Quick-Search bar
+  useEffect(() => {
+    const handleExternalQuickSearch = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        source?: 'local' | 'youtube';
+        mode?: 'music' | 'karaoke';
+        query?: string;
+        autoSearch?: boolean;
+      }>).detail;
+      if (!detail) return;
+      const nextSource = detail.source === 'youtube' ? 'youtube' : 'local';
+      const nextQuery = (detail.query || '').trim();
+      setSearchSource(nextSource);
+      setIsPlaylistsOpen(false);
+      if (nextSource === 'youtube') {
+        const nextMode = detail.mode || 'karaoke';
+        setYtMode(nextMode);
+        setYtQuery(nextQuery);
+        setIsLibOpen(false);
+        setIsYtOpen(true);
+        if (detail.autoSearch && nextQuery) {
+          void runYouTubeSearch(nextQuery, nextMode);
+        }
+      } else {
+        setLibQuery(nextQuery);
+        setIsYtOpen(false);
+        setIsLibOpen(true);
+      }
+      window.setTimeout(() => searchInputRef.current?.focus(), 40);
+    };
+    window.addEventListener('showdrive:quick-search', handleExternalQuickSearch);
+    return () => window.removeEventListener('showdrive:quick-search', handleExternalQuickSearch);
+  }, [runYouTubeSearch]);
+
   const toYouTubeDjTrack = (item: YouTubeSearchItem): DjDeckTrack => ({
     id: `yt_${item.youtubeId}`,
     title: item.title,
@@ -751,68 +790,216 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
         </div>
       )}
 
-      {/* 1. LIBRARY & VAULT SEARCH BAR */}
-      <div ref={libContainerRef} className="relative flex-1 min-w-0">
-        <div
-          onClick={() => {
-            setIsYtOpen(false);
-            setIsPlaylistsOpen(false);
-            setIsLibOpen(true);
-            libInputRef.current?.focus();
+      {/* 1. UNIFIED PERSISTENT QUICK-SEARCH BAR WITH LOCAL | YOUTUBE TOGGLE */}
+      <div ref={searchContainerRef} className="relative flex-1 min-w-0 max-w-3xl">
+        <form
+          onSubmit={(e) => {
+            if (searchSource === 'youtube') {
+              handleYouTubeSubmit(e);
+            } else {
+              e.preventDefault();
+              setIsLibOpen(true);
+            }
           }}
-          className={`flex items-center gap-2 bg-neutral-900/90 hover:bg-neutral-900 border rounded-xl px-3 py-1.5 transition cursor-text w-full ${
-            isLibOpen
-              ? 'border-cyan-500 ring-2 ring-cyan-500/20'
-              : 'border-neutral-800 hover:border-neutral-700'
+          onClick={() => {
+            setIsPlaylistsOpen(false);
+            if (searchSource === 'local') {
+              setIsYtOpen(false);
+              setIsLibOpen(true);
+            } else if (ytHasSearched || ytResults.length > 0 || ytError) {
+              setIsLibOpen(false);
+              setIsYtOpen(true);
+            }
+            searchInputRef.current?.focus();
+          }}
+          className={`flex items-center gap-1.5 bg-neutral-900/90 hover:bg-neutral-900 border rounded-xl p-1 pl-1.5 transition w-full ${
+            searchSource === 'youtube' && isYtOpen
+              ? 'border-rose-500 ring-2 ring-rose-500/20'
+              : searchSource === 'local' && isLibOpen
+                ? 'border-cyan-500 ring-2 ring-cyan-500/20'
+                : 'border-neutral-800 hover:border-neutral-700'
           }`}
         >
-          <Search className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-          <input
-            ref={libInputRef}
-            type="text"
-            value={libQuery}
-            onChange={(e) => {
-              setLibQuery(e.target.value);
-              setIsYtOpen(false);
-              setIsPlaylistsOpen(false);
-              setIsLibOpen(true);
-              setSelectedIndex(0);
-            }}
-            onFocus={() => {
-              setIsYtOpen(false);
-              setIsPlaylistsOpen(false);
-              setIsLibOpen(true);
-            }}
-            onKeyDown={handleLibKeyDown}
-            placeholder="Search library & folders..."
-            aria-label="Search library and music folders"
-            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none min-w-0"
-          />
-          {isVaultLoading ? (
-            <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin shrink-0" />
-          ) : libQuery ? (
+          {/* Crisp Local | YouTube Segmented Toggle */}
+          <div
+            className="flex items-center p-0.5 rounded-lg bg-neutral-950 border border-neutral-800 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+            role="tablist"
+            aria-label="Quick-Search Source"
+          >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setLibQuery('');
-                libInputRef.current?.focus();
+              role="tab"
+              aria-selected={searchSource === 'local'}
+              onClick={() => {
+                setSearchSource('local');
+                setIsYtOpen(false);
+                setIsPlaylistsOpen(false);
+                if (!libQuery && ytQuery) setLibQuery(ytQuery);
+                setIsLibOpen(true);
+                window.setTimeout(() => searchInputRef.current?.focus(), 20);
               }}
-              aria-label="Clear library search"
-              className="text-neutral-500 hover:text-white p-0.5 rounded cursor-pointer shrink-0"
+              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                searchSource === 'local'
+                  ? 'bg-cyan-600 text-white shadow-sm'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Search indexed Local Drives, Folders & Catalog"
             >
-              <X className="w-3.5 h-3.5" />
+              <FolderOpen className="w-3 h-3 shrink-0" />
+              <span>Local</span>
             </button>
-          ) : (
-            <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono text-neutral-500 bg-neutral-950 border border-neutral-800 rounded shrink-0">
-              ⌘K
-            </kbd>
-          )}
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchSource === 'youtube'}
+              onClick={() => {
+                setSearchSource('youtube');
+                setIsLibOpen(false);
+                setIsPlaylistsOpen(false);
+                const seed = ytQuery || libQuery;
+                if (!ytQuery && libQuery) setYtQuery(libQuery);
+                if (seed.trim() && !ytHasSearched) {
+                  void runYouTubeSearch(seed, ytMode);
+                } else if (ytHasSearched || ytResults.length > 0 || ytError) {
+                  setIsYtOpen(true);
+                }
+                window.setTimeout(() => searchInputRef.current?.focus(), 20);
+              }}
+              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                searchSource === 'youtube'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Quick-search YouTube Music & Karaoke for instant deck or queue cueing"
+            >
+              <Youtube className="w-3 h-3 shrink-0" />
+              <span>YouTube</span>
+            </button>
+          </div>
 
-        {/* LIBRARY SEARCH RESULTS DROPDOWN */}
-        {isLibOpen && (
-          <div className="absolute left-0 mt-2 w-[92vw] sm:w-[560px] max-w-[95vw] bg-neutral-950/98 backdrop-blur-xl border border-neutral-800 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
+          {searchSource === 'local' ? (
+            <Search className="w-3.5 h-3.5 text-cyan-400 shrink-0 ml-1" />
+          ) : (
+            <Youtube className="w-3.5 h-3.5 text-rose-500 shrink-0 ml-1" />
+          )}
+
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchSource === 'local' ? libQuery : ytQuery}
+            onChange={(e) => {
+              const val = e.target.value;
+              setIsPlaylistsOpen(false);
+              if (searchSource === 'local') {
+                setLibQuery(val);
+                setIsYtOpen(false);
+                setIsLibOpen(true);
+                setSelectedIndex(0);
+              } else {
+                setYtQuery(val);
+              }
+            }}
+            onFocus={() => {
+              setIsPlaylistsOpen(false);
+              if (searchSource === 'local') {
+                setIsYtOpen(false);
+                setIsLibOpen(true);
+              } else if (ytHasSearched || ytResults.length > 0 || ytError) {
+                setIsLibOpen(false);
+                setIsYtOpen(true);
+              }
+            }}
+            onKeyDown={searchSource === 'local' ? handleLibKeyDown : undefined}
+            placeholder={
+              searchSource === 'local'
+                ? 'Quick-search local library & folders...'
+                : `Quick-search YouTube ${ytMode === 'karaoke' ? 'Karaoke' : 'Music'}...`
+            }
+            aria-label={
+              searchSource === 'local'
+                ? 'Quick-search local library and folders'
+                : 'Quick-search YouTube'
+            }
+            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none min-w-0"
+          />
+
+          {searchSource === 'local' ? (
+            <>
+              {isVaultLoading ? (
+                <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin shrink-0 mr-1" />
+              ) : libQuery ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLibQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear quick-search"
+                  className="text-neutral-500 hover:text-white p-1 rounded cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 mr-1 text-[10px] font-mono text-neutral-500 bg-neutral-950 border border-neutral-800 rounded shrink-0">
+                  ⌘K
+                </kbd>
+              )}
+            </>
+          ) : (
+            <>
+              {ytQuery && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setYtQuery('');
+                    setYtResults([]);
+                    setYtError(null);
+                    setYtHasSearched(false);
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear YouTube search"
+                  className="text-neutral-500 hover:text-white p-0.5 rounded cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextMode = ytMode === 'music' ? 'karaoke' : 'music';
+                  setYtMode(nextMode);
+                  if (ytQuery.trim()) {
+                    void runYouTubeSearch(ytQuery, nextMode);
+                  }
+                }}
+                className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md bg-neutral-950 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                title="Switch YouTube Quick-Search between Music and Karaoke"
+              >
+                {ytMode === 'karaoke' ? 'Karaoke' : 'Music'}
+              </button>
+              <button
+                type="submit"
+                disabled={isYtSearching || !ytQuery.trim()}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition"
+              >
+                {isYtSearching ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Search className="w-3 h-3" />
+                )}
+                <span className="hidden sm:inline">Search</span>
+              </button>
+            </>
+          )}
+        </form>
+
+        {/* LOCAL QUICK-SEARCH RESULTS DROPDOWN */}
+        {searchSource === 'local' && isLibOpen && (
+          <div className="absolute left-0 mt-2 w-[92vw] sm:w-[600px] max-w-[95vw] bg-neutral-950/98 backdrop-blur-xl border border-neutral-800 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
             {/* Filter Header */}
             <div className="bg-neutral-900/90 border-b border-neutral-800 px-3 py-2 flex flex-col gap-2">
               <div className="flex items-center justify-between text-[11px] text-neutral-400 gap-2">
@@ -830,7 +1017,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
                   className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <FolderOpen className="w-3 h-3" />
-                  <span>Open Library</span>
+                  <span>Open Library &amp; Bulk Import</span>
                 </button>
               </div>
 
@@ -873,7 +1060,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
                       {isVaultLoading ? 'Searching your library...' : 'No matching tracks in your library'}
                     </p>
                     <p className="text-xs text-neutral-500 mt-0.5">
-                      Try another title or artist, or search YouTube directly.
+                      Try another title or artist, or switch to YouTube mode.
                     </p>
                   </div>
                   {libQuery.trim() && (
@@ -881,8 +1068,11 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
                       type="button"
                       onClick={() => {
                         const q = libQuery.trim();
+                        const mode = activeFilter === 'karaoke' ? 'karaoke' : 'music';
+                        setSearchSource('youtube');
+                        setYtMode(mode);
                         setYtQuery(q);
-                        void runYouTubeSearch(q, activeFilter === 'karaoke' ? 'karaoke' : 'music');
+                        void runYouTubeSearch(q, mode);
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer transition"
                     >
@@ -924,17 +1114,22 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-white truncate">{item.title}</div>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-semibold text-white truncate">{item.title}</span>
+                            <TrackStatusPills
+                              title={item.title}
+                              filePath={item.filePath}
+                              subfolder={item.subfolder}
+                              source={item.source}
+                              genre={item.genre}
+                              youtubeId={item.youtubeId}
+                              isLocalFile={isMyLib}
+                            />
+                          </div>
                           <div className="text-[11px] text-neutral-400 truncate flex items-center gap-1.5">
                             <span className="text-neutral-300">{item.artist}</span>
                             <span>·</span>
                             <span className="uppercase font-mono text-[10px]">{item.format}</span>
-                            {isMyLib && (
-                              <>
-                                <span>·</span>
-                                <span className="text-cyan-400">My Library</span>
-                              </>
-                            )}
                             {item.bpm && (
                               <>
                                 <span>·</span>
@@ -1003,94 +1198,18 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
 
             <div className="bg-neutral-900 border-t border-neutral-800 px-3 py-1.5 flex items-center justify-between text-[10px] text-neutral-500">
               <span>↑↓ Navigate · Enter Play Deck A · Esc Close</span>
-              <span>Searches indexed library &amp; catalog</span>
+              <span>Switch to YouTube above for instant streaming cue</span>
             </div>
           </div>
         )}
-      </div>
 
-      {/* 2. DEDICATED TOP YOUTUBE SEARCH BAR */}
-      <div ref={ytContainerRef} className="relative flex-1 min-w-0">
-        <form
-          onSubmit={handleYouTubeSubmit}
-          className={`flex items-center gap-1.5 bg-neutral-900/90 hover:bg-neutral-900 border rounded-xl pl-2.5 pr-1.5 py-1 transition w-full ${
-            isYtOpen
-              ? 'border-rose-500 ring-2 ring-rose-500/20'
-              : 'border-neutral-800 hover:border-neutral-700'
-          }`}
-        >
-          <Youtube className="w-4 h-4 text-rose-500 shrink-0" />
-          <input
-            ref={ytInputRef}
-            type="text"
-            value={ytQuery}
-            onChange={(e) => setYtQuery(e.target.value)}
-            onFocus={() => {
-              setIsLibOpen(false);
-              setIsPlaylistsOpen(false);
-              if (ytHasSearched || ytResults.length > 0 || ytError) {
-                setIsYtOpen(true);
-              }
-            }}
-            placeholder={`Search YouTube ${ytMode === 'karaoke' ? 'Karaoke' : 'Music'}...`}
-            aria-label="Search YouTube"
-            className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none min-w-0"
-          />
-
-          {ytQuery && (
-            <button
-              type="button"
-              onClick={() => {
-                setYtQuery('');
-                setYtResults([]);
-                setYtError(null);
-                setYtHasSearched(false);
-                ytInputRef.current?.focus();
-              }}
-              aria-label="Clear YouTube search"
-              className="text-neutral-500 hover:text-white p-0.5 rounded cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          {/* Compact Music / Karaoke mode switch */}
-          <button
-            type="button"
-            onClick={() => {
-              const nextMode = ytMode === 'music' ? 'karaoke' : 'music';
-              setYtMode(nextMode);
-              if (ytQuery.trim()) {
-                void runYouTubeSearch(ytQuery, nextMode);
-              }
-            }}
-            className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md bg-neutral-950 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
-            title="Switch YouTube search between Music and Karaoke"
-          >
-            {ytMode === 'karaoke' ? 'Karaoke' : 'Music'}
-          </button>
-
-          <button
-            type="submit"
-            disabled={isYtSearching || !ytQuery.trim()}
-            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition"
-          >
-            {isYtSearching ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <Search className="w-3 h-3" />
-            )}
-            <span className="hidden sm:inline">YouTube</span>
-          </button>
-        </form>
-
-        {/* YOUTUBE SEARCH RESULTS DROPDOWN */}
-        {isYtOpen && (
-          <div className="absolute right-0 mt-2 w-[92vw] sm:w-[560px] max-w-[95vw] bg-neutral-950/98 backdrop-blur-xl border border-neutral-800 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
+        {/* YOUTUBE QUICK-SEARCH RESULTS DROPDOWN */}
+        {searchSource === 'youtube' && isYtOpen && (
+          <div className="absolute left-0 mt-2 w-[92vw] sm:w-[600px] max-w-[95vw] bg-neutral-950/98 backdrop-blur-xl border border-neutral-800 rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
             <div className="bg-neutral-900/90 border-b border-neutral-800 px-3 py-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Youtube className="w-4 h-4 text-rose-500 shrink-0" />
-                <span>YouTube Results</span>
+                <span>YouTube Quick-Search</span>
                 {ytResults.length > 0 && (
                   <span className="text-[11px] text-neutral-400 tabular-nums">({ytResults.length})</span>
                 )}

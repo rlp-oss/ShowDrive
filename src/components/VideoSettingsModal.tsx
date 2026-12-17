@@ -25,6 +25,7 @@ import {
   Zap,
   BarChart3,
   Award,
+  Eye,
 } from 'lucide-react';
 import {
   DetectedHardwareScreen,
@@ -35,6 +36,7 @@ import {
   StageOutputRole,
   VideoOutputRoutingConfig,
   VideoOutputSlot,
+  broadcastIdentifyScreens,
   buildOutputWindowUrl,
   closeAllOutputWindows,
   closeOutputWindow,
@@ -83,6 +85,7 @@ export const VideoSettingsModal: React.FC<VideoSettingsModalProps> = ({
   const [openWindowIds, setOpenWindowIds] = useState<string[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ tone: 'success' | 'warn'; text: string } | null>(null);
+  const [identifyingScreens, setIdentifyingScreens] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -186,6 +189,23 @@ export const VideoSettingsModal: React.FC<VideoSettingsModalProps> = ({
     } finally {
       setScanningScreens(false);
     }
+  };
+
+  const handleIdentifyScreens = () => {
+    const durationMs = 5000;
+    broadcastIdentifyScreens(config, durationMs);
+    setIdentifyingScreens(true);
+    const openCount = getOpenOutputWindowIds().length;
+    setStatusNotice({
+      tone: 'success',
+      text:
+        openCount > 0
+          ? `Flashing Screen 1–${config.outputs.length} overlay badges across ${openCount} open pop-out display${openCount === 1 ? '' : 's'} for 5 seconds.`
+          : `Sent Identify Screens pulse (Screen 1–${config.outputs.length}) to any open stage displays for 5 seconds.`,
+    });
+    window.setTimeout(() => {
+      setIdentifyingScreens(false);
+    }, durationMs);
   };
 
   const handleApplyDualSplitPreset = () => {
@@ -558,7 +578,7 @@ export const VideoSettingsModal: React.FC<VideoSettingsModalProps> = ({
                     Detect HDMI / DisplayPort monitors to assign each output directly to a hardware screen
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => void handleScanDisplays(false)}
@@ -575,6 +595,19 @@ export const VideoSettingsModal: React.FC<VideoSettingsModalProps> = ({
                     className="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-xs font-semibold text-cyan-200 transition cursor-pointer disabled:opacity-50"
                   >
                     Auto-Match Monitors
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleIdentifyScreens}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                      identifyingScreens
+                        ? 'bg-amber-500 border-amber-300 text-neutral-950 shadow-lg shadow-amber-500/30'
+                        : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/45 text-amber-200'
+                    }`}
+                    title="Flash a large Screen 1, Screen 2, etc. badge on every connected pop-out monitor/TV for 5 seconds"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{identifyingScreens ? 'Identifying Screens…' : 'Identify Screens'}</span>
                   </button>
                 </div>
               </div>

@@ -15,6 +15,7 @@ import {
   Home,
   Users,
   ChevronRight,
+  ChevronDown,
   FolderOpen,
   Gamepad2,
   Trophy,
@@ -23,6 +24,10 @@ import {
   SlidersHorizontal,
   Monitor,
   Mic2,
+  CalendarDays,
+  CreditCard,
+  Terminal,
+  Wrench,
 } from 'lucide-react';
 import { ShowDriveLogo } from './ShowDriveLogo';
 import { SiteWideSearchBar, SiteWideQueuePayload } from './SiteWideSearchBar';
@@ -40,9 +45,11 @@ interface NavbarProps {
   onOpenAuthModal: () => void;
   onLogout: () => void;
   onOpenVenueManager?: () => void;
-  onOpenSettings?: (tab?: 'profile' | 'navigation' | 'venues' | 'roster' | 'screens' | 'library' | 'database' | 'security' | 'data' | 'admin') => void;
+  onOpenSettings?: (tab?: 'profile' | 'navigation' | 'venues' | 'roster' | 'schedule' | 'screens' | 'offline' | 'library' | 'database' | 'security' | 'data' | 'admin') => void;
   onOpenVideoSettings?: () => void;
   onOpenBoothAudioSettings?: () => void;
+  onOpenSingerMigration?: () => void;
+  onOpenEngineerPayouts?: () => void;
   onOpenMonthlyPrizes?: () => void;
   onOpenPromotionsModal?: () => void;
   onOpenAiExpert?: () => void;
@@ -67,6 +74,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSettings,
   onOpenVideoSettings,
   onOpenBoothAudioSettings,
+  onOpenSingerMigration,
+  onOpenEngineerPayouts,
   onOpenMonthlyPrizes,
   onOpenPromotionsModal,
   onOpenAiExpert,
@@ -75,6 +84,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onQueueSong,
 }) => {
   const [internalMenuOpen, setInternalMenuOpen] = useState(false);
+  const [isSetupAdminOpen, setIsSetupAdminOpen] = useState(false);
 
   const isControlled = typeof isHostSidebarVisible === 'boolean' && (Boolean(onToggleHostSidebar) || Boolean(onSetHostSidebarVisible));
   const isMenuOpen = isControlled ? Boolean(isHostSidebarVisible) : internalMenuOpen;
@@ -419,94 +429,173 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
-          {/* Venue & Distinct Settings Controls */}
-          <div className="pt-4 border-t border-neutral-800/80 space-y-1.5">
-            <div className="px-2.5 pb-1 text-xs font-medium text-neutral-500">
-              Venue &amp; Settings
-            </div>
+          {/* Clear Visual Divider + Collapse-by-Default Setup & Admin Group */}
+          <div className="pt-4 border-t-2 border-neutral-800 space-y-2">
+            <button
+              type="button"
+              onClick={() => setIsSetupAdminOpen((prev) => !prev)}
+              aria-expanded={isSetupAdminOpen}
+              className="w-full px-2.5 py-2 rounded-lg bg-neutral-900/50 hover:bg-neutral-900 border border-neutral-800/80 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              title="Toggle Setup & Admin tools (collapsed by default during live shows)"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Wrench className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-neutral-300 truncate">
+                  Setup &amp; Admin
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-medium text-neutral-500">
+                  {isSetupAdminOpen ? 'Hide' : 'Expand'}
+                </span>
+                {isSetupAdminOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-neutral-400" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
+                )}
+              </div>
+            </button>
 
-            {onOpenVenueManager && (
-              <button
-                type="button"
-                onClick={() => {
-                  closeMenu();
-                  onOpenVenueManager();
-                }}
-                className="w-full px-3 py-2.5 rounded-lg bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-800 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                title="Switch or edit venue details"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Building2 className="w-4 h-4 text-neutral-400 shrink-0" />
-                  <div className="flex flex-col text-left min-w-0">
-                    <span className="text-xs font-semibold text-white truncate">
-                      {activeVenue ? activeVenue.name : 'Default Venue'}
-                    </span>
-                    <span className="text-[11px] text-neutral-400 truncate">
-                      Active venue
-                    </span>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-neutral-500 shrink-0" />
-              </button>
-            )}
+            {isSetupAdminOpen && (
+              <div className="space-y-1.5 pl-1 pt-0.5">
+                {onOpenVenueManager && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      onOpenVenueManager();
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-800 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    title="Switch or edit venue details"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Building2 className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <div className="flex flex-col text-left min-w-0">
+                        <span className="text-xs font-semibold text-white truncate">
+                          {activeVenue ? activeVenue.name : 'Default Venue'}
+                        </span>
+                        <span className="text-[10px] text-neutral-400 truncate">
+                          Active venue &amp; settings
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                  </button>
+                )}
 
-            {onOpenBoothAudioSettings && (
-              <button
-                type="button"
-                onClick={() => {
-                  closeMenu();
-                  onOpenBoothAudioSettings();
-                }}
-                className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                title="Configure Auto-Fade, Ambient Filler Music & Library Separation"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <SlidersHorizontal className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="text-xs font-medium text-white truncate">Booth Audio &amp; Auto-Fade</span>
-                </div>
-                <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-              </button>
-            )}
+                {onOpenBoothAudioSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      onOpenBoothAudioSettings();
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    title="Configure Auto-Fade, Ambient Filler Music & Library Separation"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <SlidersHorizontal className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span className="text-xs font-medium text-white truncate">Booth Audio &amp; Auto-Fade</span>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                  </button>
+                )}
 
-            {onOpenVideoSettings && (
-              <button
-                type="button"
-                onClick={() => {
-                  closeMenu();
-                  onOpenVideoSettings();
-                }}
-                className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                title="Configure External TVs, Pop-Out Stage Window & Split-Monitor Video Outputs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Monitor className="w-4 h-4 text-purple-400 shrink-0" />
-                  <span className="text-xs font-medium text-white truncate">Stage &amp; Video Outputs</span>
-                </div>
-                <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-              </button>
-            )}
+                {onOpenVideoSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      onOpenVideoSettings();
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    title="Configure External TVs, Pop-Out Stage Window & Split-Monitor Video Outputs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Monitor className="w-4 h-4 text-purple-400 shrink-0" />
+                      <span className="text-xs font-medium text-white truncate">Stage &amp; Video Outputs</span>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                  </button>
+                )}
 
-            {onOpenSettings && (
-              <button
-                type="button"
-                onClick={() => {
-                  closeMenu();
-                  onOpenSettings('admin');
-                }}
-                className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                title="Host Roster, Security, Database, Offline & Local Admin Console"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Settings className="w-4 h-4 text-cyan-400 shrink-0" />
-                  <span className="text-xs font-medium text-white truncate">Account &amp; System Admin</span>
-                </div>
-                <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-              </button>
+                {onOpenSingerMigration && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      onOpenSingerMigration();
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    title="Import CSV singer histories & migrate singer profiles"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Mic2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="text-xs font-medium text-white truncate">Singer History Migration</span>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                  </button>
+                )}
+
+                {onOpenEngineerPayouts && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeMenu();
+                      onOpenEngineerPayouts();
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    title="Configure Engineer Payout Pricing, Stripe Connect Express Escrow & Tax Exports"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CreditCard className="w-4 h-4 text-emerald-300 shrink-0" />
+                      <span className="text-xs font-medium text-white truncate">Engineer Payouts &amp; Pricing</span>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                  </button>
+                )}
+
+                {onOpenSettings && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMenu();
+                        onOpenSettings('schedule');
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-neutral-800/80 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                      title="Manage Host Schedules, Shifts & Roster Permissions"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <CalendarDays className="w-4 h-4 text-sky-400 shrink-0" />
+                        <span className="text-xs font-medium text-white truncate">Host Schedules &amp; Roster</span>
+                      </div>
+                      <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMenu();
+                        onOpenSettings('admin');
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-800 border border-amber-500/25 text-neutral-100 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                      title="Database, Security Policy, Data Management & Local Admin Console"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Terminal className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span className="text-xs font-medium text-white truncate">Local Admin Console</span>
+                      </div>
+                      <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                    </button>
+                  </>
+                )}
+              </div>
             )}
 
             {/* Real-Time Connection State (live WebSocket status) */}
             <div
-              className="px-3 pt-2 flex items-center justify-between text-xs text-neutral-400"
+              className="px-3 pt-1 flex items-center justify-between text-xs text-neutral-400"
               title={isConnected ? 'Real-Time WebSocket Connected' : 'Reconnecting to Server...'}
             >
               <span>Live sync</span>

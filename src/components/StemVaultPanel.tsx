@@ -25,6 +25,7 @@ import {
   formatStorageBytes,
   searchStemCatalog,
 } from '../utils/stemCatalogDb';
+import { TrackStatusPills } from './TrackStatusPill';
 
 interface StemVaultPanelProps {
   entries: SavedStemCatalogEntry[];
@@ -268,6 +269,14 @@ export const StemVaultPanel: React.FC<StemVaultPanelProps> = ({
                           <Copy className="w-2.5 h-2.5 opacity-70" />
                         )}
                       </button>
+
+                      <TrackStatusPills
+                        title={entry.title}
+                        fileName={entry.originalFileName}
+                        isStemVaultEntry={true}
+                        isLocalFile={true}
+                        stemPackId={entry.id}
+                      />
 
                       <span className="text-xs font-black text-white truncate">
                         {entry.title}

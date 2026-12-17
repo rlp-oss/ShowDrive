@@ -7,12 +7,14 @@ import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 import {
+  IdentifyScreensPayload,
   OUTPUT_ROLE_GROUPS,
   OutputFallbackTab,
   STAGE_OUTPUT_ROLES,
   StageOutputRole,
   getOutputRoleMeta,
   loadVideoOutputConfig,
+  subscribeToIdentifyScreens,
   subscribeToVideoOutputConfig,
 } from '../utils/videoOutputRouter';
 import {
@@ -111,6 +113,14 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
   const [normPrefs, setNormPrefs] = useState<NormalizationPreferences>(() =>
     loadNormalizationPrefs()
   );
+  const [identifyOverlay, setIdentifyOverlay] = useState<{
+    screenNumber: number;
+    slotName: string;
+    roleLabel: string;
+    expiresAt: number;
+    durationMs: number;
+  } | null>(null);
+  const identifyTimerRef = useRef<number | null>(null);
   const normPrefsRef = useRef(normPrefs);
   normPrefsRef.current = normPrefs;
   const stageCamVideoRef = useRef<HTMLVideoElement>(null);
@@ -147,6 +157,51 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
     applySlotFromConfig(loadVideoOutputConfig());
     return subscribeToVideoOutputConfig(applySlotFromConfig);
   }, [outputId]);
+
+  // Listen for "Identify Screens" flash pulse from Video Settings / Screen Manager
+  useEffect(() => {
+    const unsub = subscribeToIdentifyScreens((payload: IdentifyScreensPayload) => {
+      const cfg = loadVideoOutputConfig();
+      const fromPayload = outputId
+        ? payload.outputOrder.find((o) => o.id === outputId)
+        : undefined;
+      const cfgIndex = outputId
+        ? cfg.outputs.findIndex((o) => o.id === outputId)
+        : -1;
+      const parsedNumeric = outputId ? Number(outputId.replace(/[^0-9]/g, '')) : NaN;
+      const screenNumber =
+        fromPayload?.screenNumber ||
+        (cfgIndex >= 0 ? cfgIndex + 1 : Number.isFinite(parsedNumeric) && parsedNumeric > 0 ? parsedNumeric : 1);
+      const matchedRole = fromPayload?.role || effectiveRole;
+      const roleMetaResolved = getOutputRoleMeta(matchedRole);
+      const slotName =
+        fromPayload?.name ||
+        effectiveLabel ||
+        (outputId ? `Output ${screenNumber}` : 'Main Stage Display');
+
+      if (identifyTimerRef.current) {
+        window.clearTimeout(identifyTimerRef.current);
+      }
+      setIdentifyOverlay({
+        screenNumber,
+        slotName,
+        roleLabel: roleMetaResolved.shortLabel,
+        expiresAt: Date.now() + payload.durationMs,
+        durationMs: payload.durationMs,
+      });
+      identifyTimerRef.current = window.setTimeout(() => {
+        setIdentifyOverlay(null);
+        identifyTimerRef.current = null;
+      }, payload.durationMs);
+    });
+    return () => {
+      unsub();
+      if (identifyTimerRef.current) {
+        window.clearTimeout(identifyTimerRef.current);
+        identifyTimerRef.current = null;
+      }
+    };
+  }, [outputId, effectiveRole, effectiveLabel]);
 
   const roleMeta = getOutputRoleMeta(effectiveRole);
   const allowVideoFeed = effectiveRole === 'mixed_auto' || effectiveRole === 'karaoke_video';
@@ -2338,6 +2393,40 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Identify Screens Full-Display Verification Overlay */}
+      {identifyOverlay && (
+        <div
+          onClick={() => setIdentifyOverlay(null)}
+          className="fixed inset-0 z-[120] bg-neutral-950/90 backdrop-blur-md flex items-center justify-center p-6 cursor-pointer select-none"
+          title="Click to dismiss screen identification badge"
+        >
+          <div className="w-full max-w-2xl rounded-3xl border-4 border-cyan-400 bg-neutral-900/95 shadow-[0_0_80px_rgba(34,211,238,0.35)] px-10 py-12 text-center space-y-5">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-xs sm:text-sm font-bold uppercase tracking-widest">
+              <Monitor className="w-4 h-4" />
+              <span>ShowDrive Display Check</span>
+            </div>
+            <div className="text-7xl sm:text-9xl font-black tracking-tight text-white font-display leading-none">
+              Screen {identifyOverlay.screenNumber}
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-xl sm:text-2xl font-bold text-amber-300">
+                {identifyOverlay.roleLabel}
+              </div>
+              <div className="text-sm sm:text-base text-neutral-300 font-medium">
+                {identifyOverlay.slotName}
+              </div>
+            </div>
+            <div className="pt-2 flex items-center justify-center gap-3 text-xs text-neutral-400">
+              <span>Room #{roomCode}</span>
+              <span>·</span>
+              <span>Auto-hides in {Math.max(1, Math.ceil((identifyOverlay.expiresAt - liveNow) / 1000))}s</span>
+              <span>·</span>
+              <span>Click anywhere to dismiss</span>
             </div>
           </div>
         </div>

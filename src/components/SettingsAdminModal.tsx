@@ -24,6 +24,7 @@ import {
   STAGE_OUTPUT_ROLES,
   StageOutputRole,
   VideoOutputRoutingConfig,
+  broadcastIdentifyScreens,
   createDefaultSlot,
   getOutputRoleMeta,
   launchAllEnabledOutputs,
@@ -68,6 +69,10 @@ import {
   Phone,
   WifiOff,
   CalendarDays,
+  Eye,
+  ChevronDown,
+  ChevronRight,
+  Wrench,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { OfflineNetworkPanel } from './OfflineNetworkPanel';
@@ -187,22 +192,26 @@ interface SettingsAdminModalProps {
 const NAV_ITEMS: {
   id: SettingsAdminTab;
   label: string;
-  section: 'General' | 'Operations' | 'System';
+  section: 'Live Show & Booth' | 'Setup & Admin';
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'profile', label: 'Profile & Account', section: 'General', icon: UserIcon },
-  { id: 'navigation', label: 'Navigation & Modes', section: 'General', icon: Compass },
-  { id: 'venues', label: 'Venue Management', section: 'Operations', icon: Building2 },
-  { id: 'roster', label: 'Host Roster', section: 'Operations', icon: Users },
-  { id: 'schedule', label: 'Host Schedule', section: 'Operations', icon: CalendarDays },
-  { id: 'screens', label: 'Screen & Stage', section: 'Operations', icon: Monitor },
-  { id: 'offline', label: 'Offline & Network', section: 'Operations', icon: WifiOff },
-  { id: 'library', label: 'Master Library', section: 'Operations', icon: FolderOpen },
-  { id: 'database', label: 'Database & Storage', section: 'System', icon: Database },
-  { id: 'security', label: 'Security Management', section: 'System', icon: Shield },
-  { id: 'data', label: 'Data Management', section: 'System', icon: HardDriveDownload },
-  { id: 'admin', label: 'Local Admin Console', section: 'System', icon: Terminal },
+  { id: 'navigation', label: 'Navigation & Modes', section: 'Live Show & Booth', icon: Compass },
+  { id: 'screens', label: 'Screen & Stage', section: 'Live Show & Booth', icon: Monitor },
+  { id: 'venues', label: 'Venue Management', section: 'Live Show & Booth', icon: Building2 },
+  { id: 'library', label: 'Master Library', section: 'Live Show & Booth', icon: FolderOpen },
+  { id: 'offline', label: 'Offline & Network', section: 'Live Show & Booth', icon: WifiOff },
+  { id: 'profile', label: 'Profile & Account', section: 'Setup & Admin', icon: UserIcon },
+  { id: 'roster', label: 'Host Roster', section: 'Setup & Admin', icon: Users },
+  { id: 'schedule', label: 'Host Schedule', section: 'Setup & Admin', icon: CalendarDays },
+  { id: 'database', label: 'Database & Storage', section: 'Setup & Admin', icon: Database },
+  { id: 'security', label: 'Security Management', section: 'Setup & Admin', icon: Shield },
+  { id: 'data', label: 'Data Management', section: 'Setup & Admin', icon: HardDriveDownload },
+  { id: 'admin', label: 'Local Admin Console', section: 'Setup & Admin', icon: Terminal },
 ];
+
+const SETUP_ADMIN_TAB_IDS = new Set<SettingsAdminTab>(
+  NAV_ITEMS.filter((item) => item.section === 'Setup & Admin').map((item) => item.id)
+);
 
 const STAGE_MODES: { id: RoomState['activeMode']; label: string }[] = [
   { id: 'mixed', label: 'Mixed / Auto' },
@@ -264,6 +273,10 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
   onNavigateHostTab,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsAdminTab>(initialTab);
+  const [isSetupAdminSectionOpen, setIsSetupAdminSectionOpen] = useState<boolean>(() =>
+    SETUP_ADMIN_TAB_IDS.has(initialTab)
+  );
+  const [identifyingScreens, setIdentifyingScreens] = useState(false);
   const [videoOutputConfig, setVideoOutputConfig] = useState<VideoOutputRoutingConfig>(() =>
     loadVideoOutputConfig()
   );
@@ -335,6 +348,7 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setIsSetupAdminSectionOpen(SETUP_ADMIN_TAB_IDS.has(initialTab));
       setDisplayNameDraft(currentUser?.username || '');
       setFeedbackMessage(null);
       setConfirmResetPrefs(false);
@@ -914,31 +928,79 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* LEFT SIDEBAR NAVIGATION */}
           <aside className="w-60 border-r border-neutral-800 bg-neutral-950 p-3 overflow-y-auto shrink-0 hidden md:flex flex-col justify-between gap-6">
-            <div className="space-y-5">
-              {(['General', 'Operations', 'System'] as const).map((sectionName) => (
-                <div key={sectionName} className="space-y-1">
-                  <div className="px-3 pb-1 text-xs font-medium text-neutral-500">{sectionName}</div>
-                  {NAV_ITEMS.filter((item) => item.section === sectionName).map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setActiveTab(item.id)}
-                        className={`w-full px-3 py-2 rounded-lg text-left text-xs font-medium flex items-center gap-2.5 transition cursor-pointer whitespace-nowrap ${
-                          isActive
-                            ? 'bg-neutral-800 text-white'
-                            : 'text-neutral-400 hover:text-neutral-100 hover:bg-neutral-900'
-                        }`}
-                      >
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-cyan-400' : 'text-neutral-500'}`} />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
+            <div className="space-y-4">
+              {/* Live Show & Booth Controls (always visible) */}
+              <div className="space-y-1">
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-cyan-400/90">
+                  Live Show &amp; Booth
                 </div>
-              ))}
+                {NAV_ITEMS.filter((item) => item.section === 'Live Show & Booth').map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      className={`w-full px-3 py-2 rounded-lg text-left text-xs font-medium flex items-center gap-2.5 transition cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'bg-neutral-800 text-white'
+                          : 'text-neutral-400 hover:text-neutral-100 hover:bg-neutral-900'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-cyan-400' : 'text-neutral-500'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Clear Visual Divider + Collapse-by-Default Setup & Admin Group */}
+              <div className="pt-3 border-t-2 border-neutral-800 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsSetupAdminSectionOpen((prev) => !prev)}
+                  aria-expanded={isSetupAdminSectionOpen}
+                  className="w-full px-2.5 py-2 rounded-lg bg-neutral-900/60 hover:bg-neutral-900 border border-neutral-800/80 flex items-center justify-between gap-2 transition cursor-pointer"
+                  title="Collapse or expand setup-heavy & admin controls"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Wrench className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-300 truncate">
+                      Setup &amp; Admin
+                    </span>
+                  </div>
+                  {isSetupAdminSectionOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                  )}
+                </button>
+
+                {isSetupAdminSectionOpen && (
+                  <div className="space-y-1 pt-0.5">
+                    {NAV_ITEMS.filter((item) => item.section === 'Setup & Admin').map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`w-full px-3 py-2 rounded-lg text-left text-xs font-medium flex items-center gap-2.5 transition cursor-pointer whitespace-nowrap ${
+                            isActive
+                              ? 'bg-neutral-800 text-white'
+                              : 'text-neutral-400 hover:text-neutral-100 hover:bg-neutral-900'
+                          }`}
+                        >
+                          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-amber-400' : 'text-neutral-500'}`} />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="pt-3 border-t border-neutral-800 px-2 space-y-1 text-xs text-neutral-500">
@@ -2292,6 +2354,27 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
                           >
                             <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
                             <span>Launch All ({videoOutputConfig.outputs.filter((o) => o.enabled).length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              broadcastIdentifyScreens(videoOutputConfig, 5000);
+                              setIdentifyingScreens(true);
+                              showNotice(
+                                'success',
+                                `Flashing Screen 1–${videoOutputConfig.outputs.length} overlay badges across connected stage displays for 5 seconds.`
+                              );
+                              window.setTimeout(() => setIdentifyingScreens(false), 5000);
+                            }}
+                            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                              identifyingScreens
+                                ? 'bg-amber-500 border-amber-300 text-neutral-950 shadow-md'
+                                : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/45 text-amber-200'
+                            }`}
+                            title="Flash a large Screen 1, Screen 2, etc. overlay badge on each connected external monitor/TV"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{identifyingScreens ? 'Identifying…' : 'Identify Screens'}</span>
                           </button>
                         </div>
                       </div>

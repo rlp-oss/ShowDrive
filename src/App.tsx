@@ -70,7 +70,7 @@ import { RackPresetId, PRESET_RACKS } from './types/rack';
 import { LibrarySeparationSettings } from './types';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from './data/librarySeparationConfig';
 import { useStreamingPlayback } from './hooks/useStreamingPlayback';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal, Wrench, ChevronDown, ChevronRight, CalendarDays, CreditCard, Terminal } from 'lucide-react';
 
 // Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
 const DjDualDeckStudio = lazy(() =>
@@ -577,6 +577,7 @@ export default function App() {
   const [activeUtilityModal, setActiveUtilityModal] = useState<
     null | 'webcam' | 'audience' | 'wishlist' | 'stream_deck' | 'migration'
   >(null);
+  const [isTopSetupAdminOpen, setIsTopSetupAdminOpen] = useState(false);
 
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
@@ -2533,6 +2534,8 @@ export default function App() {
         onOpenSettings={(tab) => setSettingsModalTab(tab || 'profile')}
         onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
         onOpenBoothAudioSettings={() => setIsAmbientModalOpen(true)}
+        onOpenSingerMigration={() => setActiveUtilityModal('migration')}
+        onOpenEngineerPayouts={() => handleNavigateHostTab('sunday_studio')}
         onOpenMonthlyPrizes={handleOpenMonthlyPrizes}
         onOpenPromotionsModal={handleOpenPromotionsModal}
         onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
@@ -2996,15 +2999,6 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveUtilityModal('migration')}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
-                    title="Singer CSV Migration & Singer History Profiles"
-                  >
-                    <Mic2 className="w-3.5 h-3.5 text-emerald-300" />
-                    <span>Singer Migration</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setIsAiExpertModalOpen(true)}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-cyan-500/30 text-cyan-200 hover:bg-cyan-950/40 hover:text-white"
                     title="AI System Expert & Stage Copilot"
@@ -3012,6 +3006,70 @@ export default function App() {
                     <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                     <span>AI Copilot</span>
                   </button>
+
+                  {/* Visual Divider Separating Live Show Controls from Setup & Admin */}
+                  <div className="h-5 w-px bg-neutral-700 mx-1 shrink-0" />
+
+                  <button
+                    type="button"
+                    onClick={() => setIsTopSetupAdminOpen((prev) => !prev)}
+                    aria-expanded={isTopSetupAdminOpen}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border ${
+                      isTopSetupAdminOpen
+                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                        : 'bg-neutral-900/60 border-neutral-800 text-neutral-400 hover:text-amber-200 hover:border-amber-500/35'
+                    }`}
+                    title="Expand or collapse Setup & Admin tools (collapsed by default during live shows)"
+                  >
+                    <Wrench className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Setup &amp; Admin</span>
+                    {isTopSetupAdminOpen ? (
+                      <ChevronDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3" />
+                    )}
+                  </button>
+
+                  {isTopSetupAdminOpen && (
+                    <div className="flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-lg bg-neutral-900/90 border border-amber-500/25 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setActiveUtilityModal('migration')}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-neutral-800 text-neutral-300 hover:text-white hover:border-emerald-500/40"
+                        title="Singer CSV Migration & Singer History Profiles"
+                      >
+                        <Mic2 className="w-3 h-3 text-emerald-300" />
+                        <span>Singer Migration</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsModalTab('schedule')}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-neutral-800 text-neutral-300 hover:text-white hover:border-sky-500/40"
+                        title="Host Schedules, Shifts & Roster"
+                      >
+                        <CalendarDays className="w-3 h-3 text-sky-400" />
+                        <span>Host Schedules</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleNavigateHostTab('sunday_studio')}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-neutral-800 text-neutral-300 hover:text-white hover:border-emerald-500/40"
+                        title="Engineer Payout Pricing & Stripe Connect Express Escrow"
+                      >
+                        <CreditCard className="w-3 h-3 text-emerald-400" />
+                        <span>Engineer Payouts</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsModalTab('admin')}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-amber-500/30 text-amber-200 hover:bg-amber-950/40 hover:text-white"
+                        title="Local Admin Console, Security Policy & Database Settings"
+                      >
+                        <Terminal className="w-3 h-3 text-amber-400" />
+                        <span>Local Admin Console</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* SINGLE AUTHORITATIVE UNIFIED DUAL-DECK HOST WORKSPACE (Eliminates all duplicate audio decks & conflicts) */}

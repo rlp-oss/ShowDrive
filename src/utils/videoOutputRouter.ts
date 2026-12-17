@@ -540,3 +540,123 @@ export function launchAllEnabledOutputs(
   }
   return { launched, blocked };
 }
+
+export const IDENTIFY_SCREENS_STORAGE_KEY = 'showdrive_identify_screens_v1';
+
+export interface IdentifyScreensPayload {
+  nonce: string;
+  triggeredAt: number;
+  durationMs: number;
+  outputOrder: Array<{
+    id: string;
+    screenNumber: number;
+    name: string;
+    role: StageOutputRole;
+  }>;
+}
+
+export function broadcastIdentifyScreens(
+  config?: VideoOutputRoutingConfig,
+  durationMs = 5000
+): IdentifyScreensPayload {
+  const effectiveConfig = config || loadVideoOutputConfig();
+  const payload: IdentifyScreensPayload = {
+    nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    triggeredAt: Date.now(),
+    durationMs: Math.max(1500, Math.min(12000, durationMs)),
+    outputOrder: effectiveConfig.outputs.map((slot, idx) => ({
+      id: slot.id,
+      screenNumber: idx + 1,
+      name: slot.name,
+      role: slot.role,
+    })),
+  };
+
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(IDENTIFY_SCREENS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage write errors
+    }
+    try {
+      if ('BroadcastChannel' in window) {
+        const ch = new BroadcastChannel(VIDEO_OUTPUT_CHANNEL_NAME);
+        ch.postMessage({ type: 'IDENTIFY_SCREENS', payload });
+        ch.close();
+      }
+    } catch {
+      // ignore broadcast errors
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('showdrive:identify-screens', { detail: payload }));
+    } catch {
+      // ignore custom event errors
+    }
+  }
+
+  return payload;
+}
+
+export function subscribeToIdentifyScreens(
+  callback: (payload: IdentifyScreensPayload) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  let lastNonce = '';
+  const deliver = (raw: unknown) => {
+    if (!raw || typeof raw !== 'object') return;
+    const p = raw as Partial<IdentifyScreensPayload>;
+    if (!p.nonce || p.nonce === lastNonce) return;
+    lastNonce = p.nonce;
+    callback({
+      nonce: p.nonce,
+      triggeredAt: typeof p.triggeredAt === 'number' ? p.triggeredAt : Date.now(),
+      durationMs: typeof p.durationMs === 'number' ? p.durationMs : 5000,
+      outputOrder: Array.isArray(p.outputOrder) ? p.outputOrder : [],
+    });
+  };
+
+  let channel: BroadcastChannel | null = null;
+  try {
+    if ('BroadcastChannel' in window) {
+      channel = new BroadcastChannel(VIDEO_OUTPUT_CHANNEL_NAME);
+      channel.onmessage = (event) => {
+        if (event.data?.type === 'IDENTIFY_SCREENS' && event.data?.payload) {
+          deliver(event.data.payload);
+        }
+      };
+    }
+  } catch {
+    channel = null;
+  }
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === IDENTIFY_SCREENS_STORAGE_KEY && event.newValue) {
+      try {
+        deliver(JSON.parse(event.newValue));
+      } catch {
+        // ignore parse errors
+      }
+    }
+  };
+
+  const handleCustomEvent = (event: Event) => {
+    deliver((event as CustomEvent).detail);
+  };
+
+  window.addEventListener('storage', handleStorage);
+  window.addEventListener('showdrive:identify-screens', handleCustomEvent);
+
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    window.removeEventListener('showdrive:identify-screens', handleCustomEvent);
+    if (channel) {
+      try {
+        channel.close();
+      } catch {
+        // ignore
+      }
+    }
+  };
+}
+
