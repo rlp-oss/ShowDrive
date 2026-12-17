@@ -80,6 +80,10 @@ import {
   FolderScanProgress,
 } from '../utils/localFolderStorage';
 import {
+  registerLocalMediaSource,
+  findLocalMediaSource,
+} from '../utils/sharedLocalMediaRegistry';
+import {
   LOUDNESS_TARGETS,
   LoudnessTargetPreset,
   NormalizationPreferences,
@@ -506,6 +510,18 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   const [deckBEq, setDeckBEq] = useState<DeckEqState>(init.deckBEq);
   const [deckAStems, setDeckAStems] = useState<DeckStemsState>(() => createDefaultDeckStems());
   const [deckBStems, setDeckBStems] = useState<DeckStemsState>(() => createDefaultDeckStems());
+  const [stemsCollapsed, setStemsCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = window.localStorage.getItem('showdrive_stems_collapsed');
+    return saved !== 'false';
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('showdrive_stems_collapsed', String(stemsCollapsed));
+    } catch {
+      // ignore storage errors
+    }
+  }, [stemsCollapsed]);
   const deckAStemsRef = useRef<DeckStemsState>(deckAStems);
   deckAStemsRef.current = deckAStems;
   const deckBStemsRef = useRef<DeckStemsState>(deckBStems);
@@ -1411,6 +1427,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     if (track.localFileName && localNameRegistryRef.current.has(track.localFileName.toLowerCase())) {
       return true;
     }
+    if (
+      findLocalMediaSource({
+        id: track.id,
+        filePath: track.localFileName,
+        title: track.title,
+        artist: track.artist,
+      })
+    ) {
+      return true;
+    }
     return false;
   }, []);
 
@@ -1431,7 +1457,13 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
     const source =
       localMediaRegistryRef.current.get(track.id) ||
-      (track.localFileName ? localNameRegistryRef.current.get(track.localFileName.toLowerCase()) : undefined);
+      (track.localFileName ? localNameRegistryRef.current.get(track.localFileName.toLowerCase()) : undefined) ||
+      findLocalMediaSource({
+        id: track.id,
+        filePath: track.localFileName,
+        title: track.title,
+        artist: track.artist,
+      });
     if (!source) return null;
 
     try {
@@ -3606,8 +3638,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
       const djTracks: DjDeckTrack[] = incoming.map((t) => {
         const isVideo = t.format === 'mp4' || t.format === 'avi' || t.format === 'wmv';
+        const rawUrl = t.streamUrl || '';
+        const ytMatch = rawUrl.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/);
+        const resolvedYoutubeId = t.youtubeId || ytMatch?.[1];
+        const isLocalBlob = rawUrl.startsWith('blob:');
         const mappedSource: DjDeckTrack['source'] =
-          t.source === 'youtube' || t.youtubeId
+          t.source === 'youtube' || resolvedYoutubeId
             ? 'youtube'
             : t.source === 'spotify' || t.spotifyUri
             ? 'spotify'
@@ -3618,10 +3654,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           artist: t.artist,
           durationSec: t.durationSec || 210,
           source: mappedSource,
-          streamUrl: t.streamUrl,
-          youtubeId: t.youtubeId,
+          streamUrl: rawUrl || undefined,
+          youtubeId: resolvedYoutubeId,
           spotifyUri: t.spotifyUri,
-          localFileName: t.filePath,
+          localObjectUrl: isLocalBlob ? rawUrl : undefined,
+          localFileName: t.filePath || `${t.artist} - ${t.title}`,
           isVideo,
           genre: t.genre,
           bpm: t.bpm,
@@ -3629,15 +3666,26 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         };
       });
 
+      const shouldAutoplay = custom.detail?.autoplay !== false;
+      ensureWebAudioGraph('A');
       setPlaylist(djTracks);
       setAutoAdvanceQueue(true);
-      loadTrackToDeck('A', djTracks[0], { autoplay: Boolean(custom.detail?.autoplay), startSec: 0 });
-      if (djTracks.length > 1) {
-        loadTrackToDeck('B', djTracks[1], { autoplay: false, startSec: 0 });
+      if (shouldAutoplay) {
+        setCrossfader(0);
+      }
+
+      const firstPlayableIdx = djTracks.findIndex((tr) => isTrackPlayableOnDeck(tr));
+      const startIdx = firstPlayableIdx >= 0 ? firstPlayableIdx : 0;
+      const firstTrack = djTracks[startIdx];
+      const secondTrack = djTracks[(startIdx + 1) % djTracks.length];
+
+      loadTrackToDeck('A', firstTrack, { autoplay: shouldAutoplay, startSec: 0 });
+      if (djTracks.length > 1 && secondTrack && secondTrack.id !== firstTrack.id) {
+        loadTrackToDeck('B', secondTrack, { autoplay: false, startSec: 0 });
       }
       setFadeBanner({
         type: 'success',
-        text: `AutoMix active: "${custom.detail?.name || 'AutoMix Playlist'}" (${djTracks.length} tracks · Auto-Advance ON)`,
+        text: `AutoMix playing: "${custom.detail?.name || 'AutoMix Playlist'}" (${djTracks.length} tracks · Auto-Advance ON)`,
       });
     };
 
@@ -3646,7 +3694,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       window.removeEventListener('showdrive:load-deck', handleDirectDeckLoad);
       window.removeEventListener('showdrive:load-automix-playlist', handleLoadAutoMixPlaylist);
     };
-  }, [loadTrackToDeck]);
+  }, [ensureWebAudioGraph, isTrackPlayableOnDeck, loadTrackToDeck]);
 
   // =========================================================================
   // HARDWARE WEB MIDI CONTROLLER BINDING (ACTIVE WHEN DJ STUDIO IS VISIBLE)
@@ -3800,6 +3848,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         if (item.relativePath) {
           localNameRegistryRef.current.set(item.relativePath.toLowerCase(), item.source);
         }
+        registerLocalMediaSource({ id, name: item.name, relativePath: item.relativePath }, item.source);
 
         const folderHint =
           item.relativePath && item.relativePath.includes('/')
@@ -5141,9 +5190,11 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           ))}
         </div>
 
-        {/* 5-Stem Real-Time Spectral STFT + Studio AI (HTDemucs v4) Isolator */}
+        {/* 5-Stem Real-Time Spectral STFT + Studio AI (HTDemucs v4) Isolator (Collapsible) */}
         <DeckStemMixer
           compact={true}
+          isCollapsed={stemsCollapsed}
+          onToggleCollapsed={() => setStemsCollapsed((v) => !v)}
           deck={deck}
           stems={isA ? deckAStems : deckBStems}
           onChangeStems={isA ? setDeckAStems : setDeckBStems}

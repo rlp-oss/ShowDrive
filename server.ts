@@ -5195,20 +5195,49 @@ app.get('/api/playlists', async (_req: Request, res: Response) => {
   res.json({ playlists });
 });
 
+function sanitizePlaylistTrackSnapshots(raw: unknown): MediaTrack[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  return raw
+    .filter((item): item is MediaTrack => Boolean(item && typeof item === 'object' && typeof (item as MediaTrack).id === 'string'))
+    .slice(0, 500)
+    .map((t) => ({
+      id: String(t.id),
+      title: String(t.title || 'Untitled Track'),
+      artist: String(t.artist || 'Unknown Artist'),
+      format: t.format || 'mp3',
+      folderUrl: String(t.folderUrl || ''),
+      filePath: String(t.filePath || ''),
+      key: t.key,
+      bpm: typeof t.bpm === 'number' ? t.bpm : undefined,
+      genre: String(t.genre || 'General'),
+      era: t.era,
+      durationSec: Number(t.durationSec) || 210,
+      source: t.source || 'local',
+      databaseId: String(t.databaseId || ''),
+      discId: t.discId,
+      streamUrl: t.streamUrl,
+      youtubeId: t.youtubeId,
+      spotifyUri: t.spotifyUri,
+      addedAt: Number(t.addedAt) || Date.now(),
+    }));
+}
+
 app.post('/api/playlists', async (req: Request, res: Response) => {
   if (!enforceLibraryWriteAccess(req, res, 'playlist')) return;
-  const { name, description, trackIds, targetDurationMin, tags, sortMode } = req.body;
+  const { name, description, trackIds, tracks, targetDurationMin, tags, sortMode } = req.body;
   if (!name || !String(name).trim()) {
     res.status(400).json({ error: 'Playlist name is required' });
     return;
   }
 
   const now = Date.now();
+  const trackSnapshots = sanitizePlaylistTrackSnapshots(tracks);
   const newPlaylist: Playlist = {
     id: 'pl_' + crypto.randomUUID().slice(0, 8),
     name: String(name).trim(),
     description: typeof description === 'string' ? description.trim() : '',
     trackIds: Array.from(new Set<string>(Array.isArray(trackIds) ? trackIds : [])),
+    tracks: trackSnapshots,
     createdAt: now,
     updatedAt: now,
     targetDurationMin,
@@ -5247,7 +5276,7 @@ app.put('/api/playlists/:id', async (req: Request, res: Response) => {
     return;
   }
 
-  const { name, description, trackIds, targetDurationMin, tags, sortMode } = req.body || {};
+  const { name, description, trackIds, tracks, targetDurationMin, tags, sortMode } = req.body || {};
   if (typeof name === 'string' && name.trim()) {
     pl.name = name.trim();
   }
@@ -5258,6 +5287,10 @@ app.put('/api/playlists/:id', async (req: Request, res: Response) => {
     pl.trackIds = Array.from(
       new Set<string>(trackIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0))
     );
+  }
+  const trackSnapshots = sanitizePlaylistTrackSnapshots(tracks);
+  if (trackSnapshots) {
+    pl.tracks = trackSnapshots;
   }
   if (targetDurationMin !== undefined) {
     pl.targetDurationMin = Number(targetDurationMin) || 0;

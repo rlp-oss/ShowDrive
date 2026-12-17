@@ -91,6 +91,33 @@ import {
   idbSavePlaylists,
   idbGetAllPlaylists,
 } from '../utils/localMediaVaultDb';
+import { registerLocalMediaSource } from '../utils/sharedLocalMediaRegistry';
+
+const SAVED_PLAYLIST_TRACKS_CACHE_KEY = 'showdrive_saved_playlist_tracks_v1';
+
+function readCachedPlaylistTracks(playlistId: string): MediaTrack[] {
+  if (typeof window === 'undefined' || !playlistId) return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
+    if (!raw) return [];
+    const map = JSON.parse(raw) as Record<string, MediaTrack[]>;
+    return Array.isArray(map?.[playlistId]) ? map[playlistId] : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedPlaylistTracks(playlistId: string, tracks: MediaTrack[]): void {
+  if (typeof window === 'undefined' || !playlistId) return;
+  try {
+    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, MediaTrack[]>) : {};
+    map[playlistId] = tracks.slice(0, 500);
+    window.localStorage.setItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota limits
+  }
+}
 
 interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
@@ -431,6 +458,7 @@ async function scanDirectoryHandleRecursively(
 
         if (entry.kind === 'file') {
           if (isSupportedMediaFileName(entry.name)) {
+            registerLocalMediaSource({ name: entry.name, relativePath: relPath }, entry);
             items.push({
               name: entry.name,
               relativePath: relPath,
@@ -483,6 +511,17 @@ async function scanEntryRecursively(
       visited += 1;
       if (isSupportedMediaFileName(entry.name)) {
         const relPath = path ? `${path}/${entry.name}` : entry.name;
+        if (typeof entry.file === 'function') {
+          const lazyHandle = {
+            kind: 'file',
+            name: entry.name,
+            getFile: () =>
+              new Promise<File>((resolve, reject) => {
+                entry.file(resolve, reject);
+              }),
+          } as unknown as FileSystemFileHandle;
+          registerLocalMediaSource({ name: entry.name, relativePath: relPath }, lazyHandle);
+        }
         items.push({
           name: entry.name,
           relativePath: relPath,
@@ -1271,6 +1310,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           name: trimmedName,
           description: `AutoMix playlist (${autoMixTracks.length} tracks · ${totalDurationMin}m)`,
           trackIds: autoMixTracks.map((t) => t.id),
+          tracks: autoMixTracks.slice(0, 500),
           targetDurationMin: totalDurationMin,
           tags: ['AutoMix'],
           sortMode: autoMixSortMode,
@@ -1286,15 +1326,22 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
         const saved = res.data?.playlist;
         if (saved) {
-          setAutoMixPlaylistId(saved.id);
+          const enrichedSaved: Playlist = {
+            ...saved,
+            tracks: saved.tracks && saved.tracks.length > 0 ? saved.tracks : autoMixTracks.slice(0, 500),
+          };
+          writeCachedPlaylistTracks(enrichedSaved.id, enrichedSaved.tracks || []);
+          setAutoMixPlaylistId(enrichedSaved.id);
           setAutoMixDirty(false);
           setPlaylists((prev) => {
-            const exists = prev.some((p) => p.id === saved.id);
-            const next = exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev];
+            const exists = prev.some((p) => p.id === enrichedSaved.id);
+            const next = exists
+              ? prev.map((p) => (p.id === enrichedSaved.id ? enrichedSaved : p))
+              : [enrichedSaved, ...prev];
             void idbSavePlaylists(next);
             return next;
           });
-          showAutoMixNotice(isUpdating ? `Updated "${saved.name}"` : `Saved "${saved.name}"`);
+          showAutoMixNotice(isUpdating ? `Updated "${enrichedSaved.name}"` : `Saved "${enrichedSaved.name}"`);
         } else {
           showAutoMixNotice(res.data?.error || 'Could not save playlist');
         }
@@ -1305,34 +1352,98 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     [autoMixName, autoMixPlaylistId, autoMixSortMode, autoMixTracks, showAutoMixNotice]
   );
 
+  const dispatchAutoMixPlayback = useCallback(
+    (name: string, queueTracks: MediaTrack[]) => {
+      if (queueTracks.length === 0) return;
+      window.dispatchEvent(
+        new CustomEvent('showdrive:load-automix-playlist', {
+          detail: {
+            name: name.trim() || 'AutoMix Playlist',
+            tracks: queueTracks,
+            autoplay: true,
+          },
+        })
+      );
+      showAutoMixNotice(`Playing "${name.trim() || 'AutoMix Playlist'}" (${queueTracks.length} tracks · AutoMix ON)`);
+    },
+    [showAutoMixNotice]
+  );
+
   const handleLoadSavedPlaylistIntoAutoMix = useCallback(
-    async (playlistId: string) => {
+    async (playlistId: string, autoPlay = false) => {
       const target = playlists.find((p) => p.id === playlistId);
-      if (!target) return;
+      if (!target) {
+        showAutoMixNotice('Saved playlist not found.');
+        return;
+      }
       setShowAutoMixWindow(true);
       setAutoMixDropBusy(true);
       try {
-        const res = await safeFetchJson<{ tracks: MediaTrack[] }>('/api/media/tracks/resolve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ trackIds: target.trackIds }),
-        });
-        let resolved = res.data?.tracks || [];
-        if (resolved.length === 0 && target.trackIds.length > 0) {
-          const localById = new Map(tracks.map((t) => [t.id, t]));
-          resolved = target.trackIds.map((id) => localById.get(id)).filter((t): t is MediaTrack => Boolean(t));
+        let resolved: MediaTrack[] = [];
+        if (target.trackIds && target.trackIds.length > 0) {
+          const res = await safeFetchJson<{ tracks: MediaTrack[] }>('/api/media/tracks/resolve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ trackIds: target.trackIds }),
+          });
+          if (Array.isArray(res.data?.tracks) && res.data.tracks.length > 0) {
+            resolved = res.data.tracks;
+          }
         }
+
+        // Merge fallback track snapshots (playlist.tracks, localStorage snapshot, and currently loaded tracks)
+        const cachedSnapshot = readCachedPlaylistTracks(target.id);
+        const embeddedSnapshot = Array.isArray(target.tracks) ? target.tracks : [];
+        const fallbackPool = new Map<string, MediaTrack>();
+        [...embeddedSnapshot, ...cachedSnapshot, ...tracks].forEach((t) => {
+          if (t?.id && !fallbackPool.has(t.id)) fallbackPool.set(t.id, t);
+        });
+
+        if (resolved.length < (target.trackIds?.length || 0)) {
+          const resolvedById = new Map(resolved.map((t) => [t.id, t]));
+          const merged: MediaTrack[] = [];
+          const seen = new Set<string>();
+          for (const id of target.trackIds || []) {
+            const match = resolvedById.get(id) || fallbackPool.get(id);
+            if (match && !seen.has(match.id)) {
+              seen.add(match.id);
+              merged.push(match);
+            }
+          }
+          if (merged.length > resolved.length) {
+            resolved = merged;
+          }
+        }
+
+        if (resolved.length === 0) {
+          resolved = embeddedSnapshot.length > 0 ? embeddedSnapshot : cachedSnapshot;
+        }
+
         setAutoMixPlaylistId(target.id);
         setAutoMixName(target.name);
         setAutoMixSortMode((target.sortMode as AutoMixSortMode) || 'custom');
         setAutoMixTracks(resolved);
         setAutoMixDirty(false);
-        showAutoMixNotice(`Loaded "${target.name}" (${resolved.length} tracks)`);
+
+        if (resolved.length === 0) {
+          showAutoMixNotice(
+            `Playlist "${target.name}" has no matching tracks in the current vault. Re-scan its folder or drag tracks in and click Save.`
+          );
+          return;
+        }
+
+        writeCachedPlaylistTracks(target.id, resolved);
+
+        if (autoPlay) {
+          dispatchAutoMixPlayback(target.name, resolved);
+        } else {
+          showAutoMixNotice(`Loaded "${target.name}" (${resolved.length} tracks)`);
+        }
       } finally {
         setAutoMixDropBusy(false);
       }
     },
-    [playlists, showAutoMixNotice, tracks]
+    [dispatchAutoMixPlayback, playlists, showAutoMixNotice, tracks]
   );
 
   const handleDeleteSavedPlaylist = useCallback(
@@ -1358,17 +1469,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
   const handleStartAutoMixOnDecks = useCallback(() => {
     if (autoMixTracks.length === 0) return;
-    window.dispatchEvent(
-      new CustomEvent('showdrive:load-automix-playlist', {
-        detail: {
-          name: autoMixName.trim() || 'AutoMix Playlist',
-          tracks: autoMixTracks,
-          autoplay: true,
-        },
-      })
-    );
-    showAutoMixNotice(`Loaded ${autoMixTracks.length} tracks onto DJ Decks (AutoMix ON)`);
-  }, [autoMixName, autoMixTracks, showAutoMixNotice]);
+    dispatchAutoMixPlayback(autoMixName, autoMixTracks);
+  }, [autoMixName, autoMixTracks, dispatchAutoMixPlayback]);
 
   // Multi-select helpers for Tracks list
   const selectedTrackIdSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
@@ -1683,6 +1785,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       }
       if (isSupportedMediaFileName(f.name)) {
         const relPath = f.webkitRelativePath || f.name;
+        registerLocalMediaSource({ name: f.name, relativePath: relPath }, f);
         items.push({
           name: f.name,
           relativePath: relPath,
@@ -1731,6 +1834,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       }
       if (isSupportedMediaFileName(f.name)) {
         const relPath = f.webkitRelativePath || f.name;
+        registerLocalMediaSource({ name: f.name, relativePath: relPath }, f);
         items.push({
           name: f.name,
           relativePath: relPath,
@@ -3147,7 +3251,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                     onClearAll={handleAutoMixClear}
                     onDropPayload={handleAutoMixDropPayload}
                     onSavePlaylist={handleSaveAutoMixPlaylist}
-                    onLoadSavedPlaylist={handleLoadSavedPlaylistIntoAutoMix}
+                    onLoadSavedPlaylist={(id) => handleLoadSavedPlaylistIntoAutoMix(id, false)}
+                    onLoadAndPlaySavedPlaylist={(id) => handleLoadSavedPlaylistIntoAutoMix(id, true)}
                     onNewPlaylist={handleAutoMixNew}
                     onDeleteSavedPlaylist={handleDeleteSavedPlaylist}
                     onStartAutoMixOnDecks={handleStartAutoMixOnDecks}
@@ -3592,18 +3697,31 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                       {isExpanded ? 'Hide Tracks' : 'View Playlist Songs'}
                     </button>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
                           setActiveTab('tracks');
-                          void handleLoadSavedPlaylistIntoAutoMix(pl.id);
+                          void handleLoadSavedPlaylistIntoAutoMix(pl.id, true);
+                        }}
+                        className="py-1 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition"
+                        title="Load this saved playlist into AutoMix and start playing immediately"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Load &amp; Play AutoMix</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('tracks');
+                          void handleLoadSavedPlaylistIntoAutoMix(pl.id, false);
                         }}
                         className="py-1 px-2.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-cyan-300 border border-cyan-500/40 text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                        title="Open this saved playlist in the AutoMix window to sort, rename, or launch on DJ Decks"
+                        title="Open this saved playlist in the AutoMix window to sort, rename, or edit"
                       >
                         <Disc3 className="w-3 h-3" />
-                        <span>Open in AutoMix</span>
+                        <span>Edit</span>
                       </button>
 
                       <button
@@ -3615,7 +3733,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                         }}
                         className="sd-chrome-btn sd-chrome-play py-1 px-3 rounded-lg text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
                       >
-                        <Play className="w-3 h-3 fill-current" /> Send All to Queue
+                        <Play className="w-3 h-3 fill-current" /> Queue
                       </button>
                     </div>
                   </div>

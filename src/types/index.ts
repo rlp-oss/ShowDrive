@@ -666,6 +666,7 @@ export interface Playlist {
   name: string;
   description: string;
   trackIds: string[];
+  tracks?: MediaTrack[];
   createdAt: number;
   updatedAt?: number;
   targetDurationMin?: number;

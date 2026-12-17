@@ -109,6 +109,7 @@ interface AutoMixPlaylistWindowProps {
   onDropPayload: (payload: AutoMixDragPayload) => void;
   onSavePlaylist: (mode: 'save' | 'save_as') => Promise<void>;
   onLoadSavedPlaylist: (playlistId: string) => Promise<void>;
+  onLoadAndPlaySavedPlaylist: (playlistId: string) => Promise<void>;
   onNewPlaylist: () => void;
   onDeleteSavedPlaylist?: (playlistId: string) => Promise<void>;
   onStartAutoMixOnDecks: () => void;
@@ -136,6 +137,7 @@ export const AutoMixPlaylistWindow: React.FC<AutoMixPlaylistWindowProps> = ({
   onDropPayload,
   onSavePlaylist,
   onLoadSavedPlaylist,
+  onLoadAndPlaySavedPlaylist,
   onNewPlaylist,
   onDeleteSavedPlaylist,
   onStartAutoMixOnDecks,
@@ -150,6 +152,9 @@ export const AutoMixPlaylistWindow: React.FC<AutoMixPlaylistWindowProps> = ({
   const [dragReorderIdx, setDragReorderIdx] = useState<number | null>(null);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pickedPlaylistId, setPickedPlaylistId] = useState<string>('');
+
+  const effectiveSelectedPlaylistId = activePlaylistId || pickedPlaylistId || savedPlaylists[0]?.id || '';
 
   const totalDurationSec = useMemo(
     () => tracks.reduce((sum, t) => sum + (t.durationSec || 0), 0),
@@ -267,12 +272,13 @@ export const AutoMixPlaylistWindow: React.FC<AutoMixPlaylistWindowProps> = ({
 
       {/* Playlist Name, Load Saved, & Save Controls */}
       <div className="p-2.5 border-b border-neutral-800 space-y-2 shrink-0">
-        {/* Load Existing or Start New */}
+        {/* Load Existing Saved Playlist + 1-Click Load & Play */}
         <div className="flex items-center gap-1.5">
           <select
-            value={activePlaylistId || ''}
+            value={activePlaylistId || pickedPlaylistId || ''}
             onChange={(e) => {
               const val = e.target.value;
+              setPickedPlaylistId(val);
               if (!val) {
                 onNewPlaylist();
               } else {
@@ -280,24 +286,49 @@ export const AutoMixPlaylistWindow: React.FC<AutoMixPlaylistWindowProps> = ({
               }
             }}
             className="flex-1 min-w-0 h-7 bg-neutral-900 border border-neutral-800 rounded-lg px-2 text-[11px] text-neutral-200 focus:outline-none focus:border-cyan-500"
-            title="Load a saved playlist into AutoMix"
+            title="Select a saved playlist to load into AutoMix"
           >
-            <option value="">New Unsaved AutoMix...</option>
+            <option value="">
+              {savedPlaylists.length > 0 ? 'Choose saved playlist...' : 'No saved playlists yet'}
+            </option>
             {savedPlaylists.map((pl) => (
               <option key={pl.id} value={pl.id}>
-                {pl.name} ({pl.trackIds.length})
+                {pl.name} ({pl.trackIds.length || pl.tracks?.length || 0})
               </option>
             ))}
           </select>
 
           <button
             type="button"
-            onClick={onNewPlaylist}
-            className="h-7 px-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-            title="Start a fresh AutoMix playlist"
+            disabled={!effectiveSelectedPlaylistId || isBusyDropping}
+            onClick={() => {
+              if (effectiveSelectedPlaylistId) {
+                setPickedPlaylistId(effectiveSelectedPlaylistId);
+                void onLoadAndPlaySavedPlaylist(effectiveSelectedPlaylistId);
+              }
+            }}
+            className="h-7 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-neutral-950 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
+            title="Load selected saved playlist into AutoMix and start playing immediately"
           >
-            <Plus className="w-3 h-3" />
-            <span>New</span>
+            {isBusyDropping ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Play className="w-3 h-3 fill-current" />
+            )}
+            <span>Load &amp; Play</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPickedPlaylistId('');
+              onNewPlaylist();
+            }}
+            className="h-7 w-7 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+            title="Start a fresh AutoMix playlist"
+            aria-label="New AutoMix playlist"
+          >
+            <Plus className="w-3.5 h-3.5" />
           </button>
 
           {activePlaylistId && onDeleteSavedPlaylist && !playlistsReadOnly && (

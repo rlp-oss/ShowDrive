@@ -54,6 +54,8 @@ interface DeckStemMixerProps {
   onLoadLocalForStems: () => void;
   onCloneToOppositeDeck: () => void;
   compact?: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 const QUICK_PRESETS: Array<{ id: StemPresetId; label: string }> = [
@@ -81,8 +83,16 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
   onLoadLocalForStems,
   onCloneToOppositeDeck,
   compact = false,
+  isCollapsed: controlledCollapsed,
+  onToggleCollapsed,
 }) => {
   const [showFaders, setShowFaders] = useState(false);
+  const [internalCollapsed, setInternalCollapsed] = useState(compact);
+  const isCollapsed = controlledCollapsed !== undefined ? controlledCollapsed : internalCollapsed;
+  const handleToggleCollapse = () => {
+    if (onToggleCollapsed) onToggleCollapsed();
+    else setInternalCollapsed((prev) => !prev);
+  };
   const isA = deck === 'A';
   const unity = isFullMixUnity(stems);
   const effectiveGains = getEffectiveStemGains(stems);
@@ -101,18 +111,23 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
   return (
     <div
       className={`bg-neutral-950/90 rounded-xl border border-neutral-800/80 ${
-        compact ? 'px-2 py-1.5 space-y-1' : 'px-2.5 py-2.5 space-y-2'
+        compact ? (isCollapsed ? 'px-2 py-1 space-y-1' : 'px-2 py-1.5 space-y-1') : 'px-2.5 py-2.5 space-y-2'
       }`}
     >
-      {/* Header Row */}
+      {/* Header Row (Click title or chevron to collapse/expand Stem Isolator) */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0">
+        <button
+          type="button"
+          onClick={handleToggleCollapse}
+          className="flex items-center gap-1.5 min-w-0 text-left cursor-pointer group"
+          title={isCollapsed ? 'Expand 5-Stem Isolator' : 'Collapse 5-Stem Isolator to save vertical space'}
+        >
           <Layers
             className={`w-3.5 h-3.5 shrink-0 ${
               isAiStemsActive
                 ? 'text-cyan-300'
                 : unity
-                  ? 'text-neutral-400'
+                  ? 'text-neutral-400 group-hover:text-white'
                   : isA
                     ? 'text-cyan-400'
                     : 'text-amber-300'
@@ -136,101 +151,115 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
             }`}
           >
             {!isLocalWebAudioTrack
-              ? 'Local audio required'
+              ? 'Local audio'
               : isAiStemsActive
                 ? `Studio AI · ${activeModeLabel}`
                 : `Live STFT · ${activeModeLabel}`}
           </span>
-        </div>
+        </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* 1-Click Neural HTDemucs Studio Split Trigger */}
-          {isLocalWebAudioTrack && hasTrackLoaded && onRunAiStemSplit && !isAiStemsActive && !isAiBusy && (
-            <button
-              type="button"
-              onClick={onRunAiStemSplit}
-              className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
-                isA ? 'sd-brand-cyan' : 'sd-brand-gold'
-              }`}
-              title="Run Meta HTDemucs v4 neural separation locally in your browser for studio-clean vocal, drum, bass & instrument isolation"
-            >
-              <Cpu className="w-3 h-3" />
-              <span>AI Studio Split</span>
-            </button>
-          )}
-
-          {isLocalWebAudioTrack && isAiStemsActive && (
-            <span
-              className="text-[10px] font-mono text-emerald-300 flex items-center gap-1 whitespace-nowrap shrink-0"
-              title="Playback is driven by 5 sample-locked Meta HTDemucs v4 neural stems"
-            >
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-              <span>HTDemucs {aiStemStatus?.backend ? aiStemStatus.backend.toUpperCase() : 'AI'}</span>
-            </span>
-          )}
-
-          {/* Save Separated Stems to Local Stem Vault / Show Cataloged Pack ID */}
-          {isLocalWebAudioTrack && isAiStemsActive && savedCatalogEntry && onOpenStemVault && (
-            <button
-              type="button"
-              onClick={onOpenStemVault}
-              className="px-2 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/45 text-[10px] font-mono font-bold text-emerald-300 flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
-              title={`Saved in Stem Vault as ${savedCatalogEntry.id}. Click to open Saved Stems Vault.`}
-            >
-              <BookmarkCheck className="w-3 h-3 text-emerald-400" />
-              <span>{savedCatalogEntry.id}</span>
-            </button>
-          )}
-
-          {isLocalWebAudioTrack && isAiStemsActive && !savedCatalogEntry && onSaveStemsToVault && (
-            <button
-              type="button"
-              disabled={isSavingStems}
-              onClick={onSaveStemsToVault}
-              className="px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/50 text-[10px] font-bold text-emerald-200 flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-              title="Save separated 5-stem audio into the searchable local Stem Vault linked to this track"
-            >
-              {isSavingStems ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <HardDriveDownload className="w-3 h-3" />
+          {!isCollapsed && (
+            <>
+              {/* 1-Click Neural HTDemucs Studio Split Trigger */}
+              {isLocalWebAudioTrack && hasTrackLoaded && onRunAiStemSplit && !isAiStemsActive && !isAiBusy && (
+                <button
+                  type="button"
+                  onClick={onRunAiStemSplit}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                    isA ? 'sd-brand-cyan' : 'sd-brand-gold'
+                  }`}
+                  title="Run Meta HTDemucs v4 neural separation locally in your browser for studio-clean vocal, drum, bass & instrument isolation"
+                >
+                  <Cpu className="w-3 h-3" />
+                  <span>AI Studio Split</span>
+                </button>
               )}
-              <span>{isSavingStems ? 'Saving...' : 'Save Stems'}</span>
-            </button>
-          )}
 
-          {isLocalWebAudioTrack && hasTrackLoaded && (
-            <button
-              type="button"
-              onClick={onCloneToOppositeDeck}
-              className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
-              title={`Duplicate this track to Deck ${oppositeDeck} (shares Studio AI stems instantly if separated)`}
-            >
-              <Copy className="w-2.5 h-2.5" />
-              <span>Clone → {oppositeDeck}</span>
-            </button>
+              {isLocalWebAudioTrack && isAiStemsActive && (
+                <span
+                  className="text-[10px] font-mono text-emerald-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+                  title="Playback is driven by 5 sample-locked Meta HTDemucs v4 neural stems"
+                >
+                  <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                  <span>HTDemucs {aiStemStatus?.backend ? aiStemStatus.backend.toUpperCase() : 'AI'}</span>
+                </span>
+              )}
+
+              {/* Save Separated Stems to Local Stem Vault / Show Cataloged Pack ID */}
+              {isLocalWebAudioTrack && isAiStemsActive && savedCatalogEntry && onOpenStemVault && (
+                <button
+                  type="button"
+                  onClick={onOpenStemVault}
+                  className="px-2 py-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/45 text-[10px] font-mono font-bold text-emerald-300 flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
+                  title={`Saved in Stem Vault as ${savedCatalogEntry.id}. Click to open Saved Stems Vault.`}
+                >
+                  <BookmarkCheck className="w-3 h-3 text-emerald-400" />
+                  <span>{savedCatalogEntry.id}</span>
+                </button>
+              )}
+
+              {isLocalWebAudioTrack && isAiStemsActive && !savedCatalogEntry && onSaveStemsToVault && (
+                <button
+                  type="button"
+                  disabled={isSavingStems}
+                  onClick={onSaveStemsToVault}
+                  className="px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/50 text-[10px] font-bold text-emerald-200 flex items-center gap-1 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  title="Save separated 5-stem audio into the searchable local Stem Vault linked to this track"
+                >
+                  {isSavingStems ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <HardDriveDownload className="w-3 h-3" />
+                  )}
+                  <span>{isSavingStems ? 'Saving...' : 'Save Stems'}</span>
+                </button>
+              )}
+
+              {isLocalWebAudioTrack && hasTrackLoaded && (
+                <button
+                  type="button"
+                  onClick={onCloneToOppositeDeck}
+                  className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
+                  title={`Duplicate this track to Deck ${oppositeDeck} (shares Studio AI stems instantly if separated)`}
+                >
+                  <Copy className="w-2.5 h-2.5" />
+                  <span>Clone → {oppositeDeck}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={!isLocalWebAudioTrack}
+                onClick={() => setShowFaders((prev) => !prev)}
+                className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white flex items-center gap-1 transition cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0"
+                title="Show or hide per-stem volume faders"
+              >
+                <Sliders className="w-2.5 h-2.5" />
+                <span>Levels</span>
+                {showFaders ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
+              </button>
+
+              <button
+                type="button"
+                disabled={!isLocalWebAudioTrack || unity}
+                onClick={() => onChangeStems(createDefaultDeckStems())}
+                className="p-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white transition cursor-pointer disabled:opacity-30 shrink-0"
+                title="Reset all 5 stems to Full Mix"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </>
           )}
 
           <button
             type="button"
-            disabled={!isLocalWebAudioTrack}
-            onClick={() => setShowFaders((prev) => !prev)}
-            className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white flex items-center gap-1 transition cursor-pointer disabled:opacity-35 whitespace-nowrap shrink-0"
-            title="Show or hide per-stem volume faders"
+            onClick={handleToggleCollapse}
+            className="px-2 py-0.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-300 hover:text-white flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
+            title={isCollapsed ? 'Expand 5-Stem Isolator' : 'Collapse 5-Stem Isolator'}
           >
-            <Sliders className="w-2.5 h-2.5" />
-            <span>Levels</span>
-            {showFaders ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
-          </button>
-
-          <button
-            type="button"
-            disabled={!isLocalWebAudioTrack || unity}
-            onClick={() => onChangeStems(createDefaultDeckStems())}
-            className="p-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white transition cursor-pointer disabled:opacity-30 shrink-0"
-            title="Reset all 5 stems to Full Mix"
-          >
-            <RotateCcw className="w-3 h-3" />
+            <span>{isCollapsed ? 'Stems' : 'Hide'}</span>
+            {isCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
           </button>
         </div>
       </div>
@@ -268,23 +297,26 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
         </div>
       )}
 
-      {isLocalWebAudioTrack && aiStemStatus?.phase === 'error' && aiStemStatus.error && (
-        <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/40 border border-rose-500/35 text-[10px] text-rose-200 flex items-center justify-between gap-2">
-          <span className="truncate">AI split unavailable: {aiStemStatus.error} (using Live STFT Spectral engine)</span>
-          {onRunAiStemSplit && (
-            <button
-              type="button"
-              onClick={onRunAiStemSplit}
-              className="text-rose-200 underline hover:text-white shrink-0 cursor-pointer"
-            >
-              Retry
-            </button>
+      {/* Collapsible Body (Hidden when collapsed to keep full studio viewport visible) */}
+      {!isCollapsed && (
+        <>
+          {isLocalWebAudioTrack && aiStemStatus?.phase === 'error' && aiStemStatus.error && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-rose-950/40 border border-rose-500/35 text-[10px] text-rose-200 flex items-center justify-between gap-2">
+              <span className="truncate">AI split unavailable: {aiStemStatus.error} (using Live STFT Spectral engine)</span>
+              {onRunAiStemSplit && (
+                <button
+                  type="button"
+                  onClick={onRunAiStemSplit}
+                  className="text-rose-200 underline hover:text-white shrink-0 cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
           )}
-        </div>
-      )}
 
-      {/* Helpful 1-click Local File loader when deck currently holds YouTube/streaming or is empty */}
-      {!isLocalWebAudioTrack ? (
+          {/* Helpful 1-click Local File loader when deck currently holds YouTube/streaming or is empty */}
+          {!isLocalWebAudioTrack ? (
         <div
           className={`flex flex-wrap items-center justify-between gap-2 rounded-lg bg-neutral-900/70 border border-neutral-800/80 ${
             compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-2 text-[11px]'
@@ -439,6 +471,8 @@ export const DeckStemMixer: React.FC<DeckStemMixerProps> = ({
               </span>
             )}
           </div>
+        </>
+      )}
         </>
       )}
     </div>
