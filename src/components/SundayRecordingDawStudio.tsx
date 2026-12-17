@@ -33,6 +33,7 @@ import {
   Guitar,
   Timer,
   Wallet,
+  Cable,
 } from 'lucide-react';
 import type {
   CopyrightScanReport,
@@ -60,6 +61,7 @@ import {
 } from '../utils/jamPatchbayEngine';
 import { JamStudioPatchbay, type PatchbayTab } from './JamStudioPatchbay';
 import { EngineerPayoutsPanel } from './EngineerPayoutsPanel';
+import { ExternalDawBridge } from './ExternalDawBridge';
 
 type RecordingPackageId = 'single_song' | 'jam_15' | 'half_show_30' | 'full_show_60' | 'custom';
 
@@ -157,7 +159,7 @@ function calcRecommendedSlots(durMin: number, slotMin: number, breakMin: number)
 export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> = ({
   onLoadTrackToDeckA,
 }) => {
-  const [viewMode, setViewMode] = useState<'queue' | 'daw' | 'video_studio' | 'pricing' | 'payouts'>(() => {
+  const [viewMode, setViewMode] = useState<'queue' | 'daw' | 'external_daw' | 'video_studio' | 'pricing' | 'payouts'>(() => {
     try {
       const p = new URLSearchParams(window.location.search);
       if (p.get('connect_return') === '1' || p.get('connect_refresh') === '1') return 'payouts';
@@ -683,10 +685,10 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
     [getAudioCtx, phoneVideoUrl, pendingApprovalUrl, stopLiveTake]
   );
 
-  // Auto-poll every 4s for singer's auto-uploaded phone video while Host is in Mini-DAW or Video Studio
+  // Auto-poll every 4s for singer's auto-uploaded phone video while Host is in Mini-DAW, External DAW Bridge, or Video Studio
   useEffect(() => {
     if (
-      (viewMode !== 'video_studio' && viewMode !== 'daw') ||
+      (viewMode !== 'video_studio' && viewMode !== 'daw' && viewMode !== 'external_daw') ||
       !selectedSession ||
       selectedSession.format !== 'audio_video' ||
       phoneVideoUrl
@@ -1921,6 +1923,24 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
           <button
             type="button"
             onClick={() => {
+              setViewMode('external_daw');
+              if (selectedSession && !jamModeActive && !backingBuffer) {
+                void loadSessionIntoDaw(selectedSession);
+              }
+            }}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider cursor-pointer transition flex items-center gap-1 whitespace-nowrap ${
+              viewMode === 'external_daw'
+                ? 'bg-indigo-500/25 border border-indigo-400/70 text-indigo-100'
+                : 'bg-slate-900 border border-slate-800 text-indigo-300/90 hover:text-white'
+            }`}
+            title="Link Ableton Live, Logic Pro, Pro Tools, REAPER, Studio One, FL Studio, or Cubase via MIDI Transport Sync, Loopback Bus & Master Re-Import"
+          >
+            <Cable className="w-3 h-3" />
+            External DAW Bridge
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setViewMode('video_studio');
               if (selectedSession && !backingBuffer && !phoneVideoUrl) {
                 void loadSessionIntoDaw(selectedSession);
@@ -3139,6 +3159,91 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
             </>
           )}
         </div>
+      )}
+
+      {/* VIEW 2B: EXTERNAL DAW BRIDGE (WEB MIDI TRANSPORT SYNC, LOOPBACK BUS ROUTER & MASTER RE-IMPORT) */}
+      {viewMode === 'external_daw' && (
+        <ExternalDawBridge
+          selectedSession={selectedSession}
+          jamModeActive={jamModeActive}
+          jamTitle={jamTitle}
+          backingBuffer={backingBuffer}
+          vocalBuffer={vocalBuffer}
+          extraStems={audioInputs
+            .filter((ch) => Boolean(ch.recordedBuffer))
+            .map((ch) => ({
+              id: ch.id,
+              label: `Track: ${ch.name}`,
+              buffer: ch.recordedBuffer!,
+              fileName: `${(jamModeActive || !selectedSession
+                ? jamTitle || 'ShowDrive-Jam'
+                : `${selectedSession.bandName}-${selectedSession.songTitle}`
+              )
+                .replace(/[^a-zA-Z0-9 _-]/g, '')
+                .trim()}-${ch.name.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || ch.id}.wav`,
+            }))}
+          hasPhoneVideo={Boolean(phoneVideoUrl || selectedSession?.hasPhoneVideo)}
+          videoOffsetMs={videoOffsetMs}
+          onUpdateVideoOffsetMs={(nextOffset) => setVideoOffsetMs(nextOffset)}
+          onStampDawSyncClock={async (dawTakeStartedAtMs) => {
+            if (!selectedSession) return;
+            const syncRes = await safeFetchJson<{ ok: boolean; submission: SundayRecordingSubmission }>(
+              `/api/recording-sessions/${encodeURIComponent(selectedSession.id)}/daw-sync`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dawTakeStartedAtMs }),
+              }
+            );
+            if (syncRes.ok && syncRes.data?.submission) {
+              const updated = syncRes.data.submission;
+              setSubmissions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+              if (typeof updated.autoSyncOffsetMs === 'number') {
+                setVideoOffsetMs(updated.autoSyncOffsetMs);
+              }
+              setBannerMsg({
+                type: 'ok',
+                text: `External DAW start clock stamped for ${updated.bandName} — phone video will auto-align automatically.`,
+              });
+            }
+          }}
+          onImportExternalMaster={({ blob, audioBuffer, fileName, latencyOffsetMs, targetView }) => {
+            stopLiveTake();
+            stopMixPlayback();
+            setBackingBuffer(audioBuffer);
+            setBackingPeaks(extractWaveformPeaks(audioBuffer, 240));
+            setVocalBuffer(null);
+            setVocalPeaks([]);
+            setBackingGain(1.0);
+            setTrimStartSec(0);
+            setTrimEndSec(audioBuffer.duration);
+            if (latencyOffsetMs !== 0) {
+              setVideoOffsetMs((prev) => prev + latencyOffsetMs);
+            }
+            if (targetView === 'video_studio') {
+              if (pendingApprovalUrl) URL.revokeObjectURL(pendingApprovalUrl);
+              setPendingApprovalBlob(blob);
+              setPendingApprovalUrl(URL.createObjectURL(blob));
+              setPendingApprovalFileName(fileName);
+              const mb = blob.size / (1024 * 1024);
+              if (mb > 38.5) setDeliveryMode('external_link');
+              setViewMode('video_studio');
+              setBannerMsg({
+                type: 'ok',
+                text: phoneVideoUrl
+                  ? `External DAW master "${fileName}" loaded into Video Studio! Inspect lip-sync and click "Combine & Preview" to merge with phone video.`
+                  : `External DAW master "${fileName}" (${mb.toFixed(1)} MB) staged in Video Studio — ready for Host Approval & Client Delivery!`,
+              });
+            } else {
+              setViewMode('daw');
+              setBannerMsg({
+                type: 'ok',
+                text: `External DAW master "${fileName}" loaded into Mini-DAW (${formatSec(audioBuffer.duration)}).`,
+              });
+            }
+          }}
+          onNotify={(msg) => setBannerMsg(msg)}
+        />
       )}
 
       {/* VIEW 3: VIDEO STUDIO (AUTO-SYNC, LIVE VIDEO FX PLUG-INS, COMBINE, HOST APPROVAL & LINK DELIVERY) */}
