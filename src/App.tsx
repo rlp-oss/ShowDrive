@@ -2462,7 +2462,7 @@ export default function App() {
         }}
         onQueueSong={(song) => {
           setPendingLibraryLoad({
-            librarySource: 'Global Search',
+            librarySource: song.youtubeId ? 'YouTube Search' : 'Global Search',
             defaultAction: 'queue',
             song: {
               singerName: song.singerName || '',
@@ -2471,7 +2471,12 @@ export default function App() {
               keyShift: 0,
               genre: song.genre || 'Karaoke',
               era: song.era || '2000s',
-              notes: song.notes || 'Loaded via Site-Wide Search',
+              notes: song.notes || 'Loaded via Top Search',
+              youtubeId: song.youtubeId,
+              streamUrl: song.streamUrl,
+              thumbnailUrl: song.thumbnailUrl,
+              durationSec: song.durationSec,
+              source: song.source,
             },
           });
           setCurrentView('host');

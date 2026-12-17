@@ -18,7 +18,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { CrowdPilotLogo } from './CrowdPilotLogo';
-import { SiteWideSearchBar } from './SiteWideSearchBar';
+import { SiteWideSearchBar, SiteWideQueuePayload } from './SiteWideSearchBar';
 
 interface NavbarProps {
   currentView: ClientConsoleView;
@@ -38,7 +38,7 @@ interface NavbarProps {
   onOpenSubscriptionModal?: () => void;
   onOpenLicensingGuide?: () => void;
   onNavigateToHostTab?: (tab: 'karaoke' | 'dj' | 'games' | 'library' | 'media' | 'sunday_studio') => void;
-  onQueueSong?: (song: { singerName?: string; songTitle: string; artist?: string; genre?: string; era?: string; notes?: string }) => void;
+  onQueueSong?: (song: SiteWideQueuePayload) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -151,18 +151,20 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Center: Site-Wide Search Bar */}
-          <div className="flex-1 max-w-xl mx-auto min-w-0">
+          {/* Center: Dual Library + YouTube Search Bars */}
+          <div className="flex-1 max-w-4xl mx-auto min-w-0">
             <SiteWideSearchBar
               onNavigateToView={(view) => onChangeView(view)}
               onNavigateToHostTab={onNavigateToHostTab}
               onQueueSong={onQueueSong}
+              onOpenAuthModal={onOpenAuthModal}
+              onOpenSubscriptionModal={onOpenSubscriptionModal}
               className="w-full"
             />
           </div>
 
-          {/* Right: Optical Balance Spacer on wider screens (keeps header strictly icon + search bar) */}
-          <div className="hidden sm:block w-[80px] shrink-0" aria-hidden="true" />
+          {/* Right: Optical Balance Spacer on wider screens */}
+          <div className="hidden lg:block w-[48px] shrink-0" aria-hidden="true" />
         </div>
       </header>
 

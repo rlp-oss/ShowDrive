@@ -568,6 +568,14 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
 
   const sharedAudioCtxRef = useRef<AudioContext | null>(null);
   const handleDeckTrackEndedRef = useRef<(deck: 'A' | 'B') => void>(() => {});
+  const runAutoCrossfadeRef = useRef<(target: 0 | 1) => void>(() => {});
+  const lastEndedGuardRef = useRef<{
+    A: { trackId: string; at: number };
+    B: { trackId: string; at: number };
+  }>({
+    A: { trackId: '', at: 0 },
+    B: { trackId: '', at: 0 },
+  });
   const pendingStemUploadDeckRef = useRef<'A' | 'B' | null>(null);
   const [crossfader, setCrossfader] = useState(init.crossfader); // 0 = A, 0.5 = Center, 1 = B
   const [masterVolume, setMasterVolume] = useState(init.masterVolume);
@@ -1444,7 +1452,10 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     (track: DjDeckTrack | null): boolean => {
       if (!track) return false;
       if (track.source === 'youtube' && Boolean(track.youtubeId)) return true;
-      if (track.source === 'local_file') return hasLocalMediaSource(track);
+      if (track.source === 'local_file') {
+        if (hasLocalMediaSource(track)) return true;
+        if (track.streamUrl && /^(https?:\/\/|\/api\/|blob:)/i.test(track.streamUrl)) return true;
+      }
       return false;
     },
     [hasLocalMediaSource]
@@ -1464,7 +1475,12 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         title: track.title,
         artist: track.artist,
       });
-    if (!source) return null;
+    if (!source) {
+      if (track.streamUrl && /^(https?:\/\/|\/api\/|blob:)/i.test(track.streamUrl)) {
+        return track.streamUrl;
+      }
+      return null;
+    }
 
     try {
       const file = await resolveLocalMediaFile(source);
@@ -1626,15 +1642,44 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               nodes.ctx.resume().catch(() => {});
             }
             applyLiveAudioGains();
-            currentAudio
-              .play()
-              .then(() => {
-                if (loadTokenRef.current === myLoadToken) setPlaying(true);
-              })
-              .catch(() => {
-                if (loadTokenRef.current === myLoadToken) setPlaying(false);
-              });
+            const markPlaying = (isNowPlaying: boolean) => {
+              if (loadTokenRef.current !== myLoadToken) return;
+              if (deck === 'A') stateRef.current.deckAPlaying = isNowPlaying;
+              else stateRef.current.deckBPlaying = isNowPlaying;
+              setPlaying(isNowPlaying);
+            };
+            const attemptPlay = (allowCanPlayRetry: boolean) => {
+              if (loadTokenRef.current !== myLoadToken) return;
+              if (nodes && nodes.ctx.state === 'suspended') {
+                nodes.ctx.resume().catch(() => {});
+              }
+              currentAudio
+                .play()
+                .then(() => {
+                  markPlaying(true);
+                })
+                .catch(() => {
+                  if (loadTokenRef.current !== myLoadToken) return;
+                  if (allowCanPlayRetry) {
+                    const retryOnReady = () => {
+                      if (loadTokenRef.current !== myLoadToken) return;
+                      attemptPlay(false);
+                    };
+                    currentAudio.addEventListener('canplay', retryOnReady, { once: true });
+                    window.setTimeout(() => {
+                      if (loadTokenRef.current === myLoadToken && currentAudio.paused) {
+                        attemptPlay(false);
+                      }
+                    }, 350);
+                  } else {
+                    markPlaying(false);
+                  }
+                });
+            };
+            attemptPlay(true);
           } else {
+            if (deck === 'A') stateRef.current.deckAPlaying = false;
+            else stateRef.current.deckBPlaying = false;
             setPlaying(false);
           }
         };
@@ -1730,11 +1775,20 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
           void resolveLocalTrackBlobUrl(deck, track).then((blobUrl) => {
             if (loadTokenRef.current !== myLoadToken) return;
             if (!blobUrl) {
+              if (deck === 'A') stateRef.current.deckAPlaying = false;
+              else stateRef.current.deckBPlaying = false;
               setPlaying(false);
               setFadeBanner({
                 type: 'warn',
                 text: `Could not open "${track.localFileName || track.title}". Re-mount your music folder or re-select the file.`,
               });
+              if (autoplay && stateRef.current.autoAdvanceQueue && stateRef.current.playlist.length > 1) {
+                window.setTimeout(() => {
+                  if (loadTokenRef.current === myLoadToken) {
+                    handleDeckTrackEndedRef.current(deck);
+                  }
+                }, 200);
+              }
               return;
             }
             attachLocalUrl(blobUrl, { ...track, localObjectUrl: blobUrl });
@@ -1781,20 +1835,38 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   // Ref hook for hybrid Karaoke -> Auto-DJ Deck B handoff
   const handleFadeKaraokeToMusicRef = useRef<(markComplete?: boolean) => void>(() => {});
 
-  // Auto-advance helper when a deck finishes a track (Workflow-aware: zero deck conflicts)
+  // Auto-advance helper when a deck finishes a track (Workflow-aware: continuous multi-track AutoMix + zero deck conflicts)
   const handleDeckTrackEnded = useCallback(
     (deck: 'A' | 'B') => {
       const s = stateRef.current;
       const mode = workflowModeRef.current;
-      if (deck === 'A') setDeckAPlaying(false);
-      else setDeckBPlaying(false);
+      const finishedTrack = deck === 'A' ? s.deckATrack : s.deckBTrack;
+      const finishedId = finishedTrack?.id || '__none__';
 
-      // 1. HYBRID MODE (Both): Deck A is Karaoke Stage, Deck B is Auto-DJ Music
-      if (mode === 'both' && deck === 'A') {
+      // Guard against duplicate ENDED events firing within 900ms for the exact same deck + track
+      const now = Date.now();
+      const prevGuard = lastEndedGuardRef.current[deck];
+      if (prevGuard.trackId === finishedId && now - prevGuard.at < 900) {
+        return;
+      }
+      lastEndedGuardRef.current[deck] = { trackId: finishedId, at: now };
+
+      if (deck === 'A') {
+        stateRef.current.deckAPlaying = false;
+        setDeckAPlaying(false);
+      } else {
+        stateRef.current.deckBPlaying = false;
+        setDeckBPlaying(false);
+      }
+
+      // 1. HYBRID MODE (Both): Only treat Deck A as Karaoke when an actual Karaoke Singer song is loaded on Deck A!
+      // If Deck A is playing a DJ / AutoMix track (no active deckAKaraokeSong), allow continuous Auto-Advance below.
+      if (mode === 'both' && deck === 'A' && Boolean(deckAKaraokeSongRef.current)) {
         const finishedSinger = deckAKaraokeSongRef.current || roomState.currentSong;
         if (finishedSinger && onUpdateSongStatus) {
           onUpdateSongStatus(finishedSinger.id, 'completed');
         }
+        deckAKaraokeSongRef.current = null;
         setDeckAKaraokeSong(null);
         if (onUpdateVdjStage) {
           onUpdateVdjStage({ active: false, isPlaying: false, updatedAt: Date.now() });
@@ -1812,26 +1884,120 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         if (finishedSinger && onUpdateSongStatus) {
           onUpdateSongStatus(finishedSinger.id, 'completed');
         }
-        if (deck === 'A') setDeckAKaraokeSong(null);
-        else setDeckBKaraokeSong(null);
+        if (deck === 'A') {
+          deckAKaraokeSongRef.current = null;
+          setDeckAKaraokeSong(null);
+        } else {
+          deckBKaraokeSongRef.current = null;
+          setDeckBKaraokeSong(null);
+        }
         if (onUpdateVdjStage) {
           onUpdateVdjStage({ active: false, isPlaying: false, updatedAt: Date.now() });
         }
         return;
       }
 
-      // 3. DJ MODE (A or B) OR HYBRID MUSIC DECK (B): Continuous Auto-Advance from assigned DJ Crate
+      // 3. CONTINUOUS AUTO-ADVANCE (DJ Mode, AutoMix Playlist, or Hybrid Music Deck):
       if (!s.autoAdvanceQueue || s.playlist.length === 0) return;
-      const finishedTrack = deck === 'A' ? s.deckATrack : s.deckBTrack;
-      const currentIdx = finishedTrack ? s.playlist.findIndex((t) => t.id === finishedTrack.id) : -1;
-      const maxSearch = Math.min(s.playlist.length, 200);
+
+      const findPlaylistIndex = (tr: DjDeckTrack | null): number => {
+        if (!tr) return -1;
+        const exact = s.playlist.findIndex((p) => p.id === tr.id);
+        if (exact >= 0) return exact;
+        if (tr.youtubeId) {
+          const byYt = s.playlist.findIndex((p) => p.youtubeId === tr.youtubeId);
+          if (byYt >= 0) return byYt;
+        }
+        if (tr.localFileName) {
+          const byFile = s.playlist.findIndex((p) => p.localFileName === tr.localFileName);
+          if (byFile >= 0) return byFile;
+        }
+        return -1;
+      };
+
+      const currentIdx = findPlaylistIndex(finishedTrack);
+      const playlistLen = s.playlist.length;
+      const maxSearch = Math.min(playlistLen, 500);
+
+      let nextCandidate: DjDeckTrack | null = null;
+      let nextIdx = -1;
       for (let offset = 1; offset <= maxSearch; offset += 1) {
-        const candidate = s.playlist[(currentIdx + offset) % s.playlist.length];
+        const idx = (currentIdx + offset + playlistLen) % playlistLen;
+        const candidate = s.playlist[idx];
         if (candidate && isTrackPlayableOnDeck(candidate)) {
-          loadTrackToDeck(deck, candidate, { autoplay: true, startSec: 0 });
-          return;
+          nextCandidate = candidate;
+          nextIdx = idx;
+          break;
         }
       }
+
+      if (!nextCandidate) return;
+
+      // Dual-Deck Seamless Alternating AutoMix:
+      // If the opposite deck already holds the next song (pre-cued & idle & not hosting a karaoke singer),
+      // play it immediately, glide the crossfader to it, and pre-cue the FOLLOWING song on the finished deck!
+      const otherDeck: 'A' | 'B' = deck === 'A' ? 'B' : 'A';
+      const otherTrack = otherDeck === 'A' ? s.deckATrack : s.deckBTrack;
+      const otherPlaying = otherDeck === 'A' ? s.deckAPlaying : s.deckBPlaying;
+      const otherIsKaraoke =
+        otherDeck === 'A' ? Boolean(deckAKaraokeSongRef.current) : Boolean(deckBKaraokeSongRef.current);
+
+      const canAlternateToOtherDeck =
+        playlistLen > 1 &&
+        !otherIsKaraoke &&
+        !otherPlaying &&
+        Boolean(otherTrack && otherTrack.id === nextCandidate.id && isTrackPlayableOnDeck(otherTrack));
+
+      if (canAlternateToOtherDeck && otherTrack) {
+        // Start next song on opposite deck (using its already-resolved blob URL if present) and glide crossfader
+        loadTrackToDeck(otherDeck, otherTrack, { autoplay: true, startSec: 0 });
+        runAutoCrossfadeRef.current(otherDeck === 'A' ? 0 : 1);
+
+        // Pre-cue the track AFTER nextCandidate on the deck that just finished so the cycle continues endlessly
+        let afterNext: DjDeckTrack | null = null;
+        for (let offset = 1; offset <= maxSearch; offset += 1) {
+          const idx = (nextIdx + offset) % playlistLen;
+          const cand = s.playlist[idx];
+          if (cand && cand.id !== nextCandidate.id && isTrackPlayableOnDeck(cand)) {
+            afterNext = cand;
+            break;
+          }
+        }
+        if (afterNext) {
+          loadTrackToDeck(deck, afterNext, { autoplay: false, startSec: 0 });
+        }
+
+        setFadeBanner({
+          type: 'success',
+          text: `Auto-Play → Deck ${otherDeck}: "${nextCandidate.title}" (${nextIdx + 1}/${playlistLen})`,
+        });
+        return;
+      }
+
+      // Single-deck continuous advance (e.g., Hybrid Deck B while Deck A holds Karaoke, or un-cued opposite deck)
+      loadTrackToDeck(deck, nextCandidate, { autoplay: true, startSec: 0 });
+      if (deck === 'A' && s.crossfader > 0.85) {
+        runAutoCrossfadeRef.current(0);
+      } else if (deck === 'B' && s.crossfader < 0.15) {
+        runAutoCrossfadeRef.current(1);
+      }
+
+      // If opposite deck is free (not playing & not karaoke), keep it pre-cued with the following track too
+      if (playlistLen > 1 && !otherIsKaraoke && !otherPlaying) {
+        for (let offset = 1; offset <= maxSearch; offset += 1) {
+          const idx = (nextIdx + offset) % playlistLen;
+          const cand = s.playlist[idx];
+          if (cand && cand.id !== nextCandidate.id && isTrackPlayableOnDeck(cand)) {
+            loadTrackToDeck(otherDeck, cand, { autoplay: false, startSec: 0 });
+            break;
+          }
+        }
+      }
+
+      setFadeBanner({
+        type: 'success',
+        text: `Auto-Play → Deck ${deck}: "${nextCandidate.title}" (${nextIdx + 1}/${playlistLen})`,
+      });
     },
     [isTrackPlayableOnDeck, loadTrackToDeck, onUpdateSongStatus, onUpdateVdjStage, roomState.currentSong]
   );
@@ -2234,14 +2400,25 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               const YTState = window.YT?.PlayerState;
               if (!YTState) return;
               if (ev.data === YTState.PLAYING) {
+                stateRef.current.deckAPlaying = true;
                 setDeckAPlaying(true);
                 applyLiveAudioGains();
                 const dur = ev.target.getDuration();
                 if (Number.isFinite(dur) && dur > 0) setDeckADuration(Math.floor(dur));
               } else if (ev.data === YTState.PAUSED) {
+                stateRef.current.deckAPlaying = false;
                 setDeckAPlaying(false);
               } else if (ev.data === YTState.ENDED) {
-                handleDeckTrackEnded('A');
+                handleDeckTrackEndedRef.current('A');
+              }
+            },
+            onError: () => {
+              if (stateRef.current.autoAdvanceQueue && stateRef.current.deckAPlaying && stateRef.current.playlist.length > 1) {
+                setFadeBanner({
+                  type: 'warn',
+                  text: 'YouTube video unavailable for embed — skipping to next track...',
+                });
+                handleDeckTrackEndedRef.current('A');
               }
             },
           },
@@ -2252,7 +2429,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [deckATrack?.id, deckATrack?.source, deckATrack?.youtubeId, applyLiveAudioGains, handleDeckTrackEnded]);
+  }, [deckATrack?.id, deckATrack?.source, deckATrack?.youtubeId, applyLiveAudioGains]);
 
   // Initialize YouTube Player for Deck B when Deck B holds a YouTube track
   useEffect(() => {
@@ -2325,14 +2502,25 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
               const YTState = window.YT?.PlayerState;
               if (!YTState) return;
               if (ev.data === YTState.PLAYING) {
+                stateRef.current.deckBPlaying = true;
                 setDeckBPlaying(true);
                 applyLiveAudioGains();
                 const dur = ev.target.getDuration();
                 if (Number.isFinite(dur) && dur > 0) setDeckBDuration(Math.floor(dur));
               } else if (ev.data === YTState.PAUSED) {
+                stateRef.current.deckBPlaying = false;
                 setDeckBPlaying(false);
               } else if (ev.data === YTState.ENDED) {
-                handleDeckTrackEnded('B');
+                handleDeckTrackEndedRef.current('B');
+              }
+            },
+            onError: () => {
+              if (stateRef.current.autoAdvanceQueue && stateRef.current.deckBPlaying && stateRef.current.playlist.length > 1) {
+                setFadeBanner({
+                  type: 'warn',
+                  text: 'YouTube video unavailable for embed — skipping to next track...',
+                });
+                handleDeckTrackEndedRef.current('B');
               }
             },
           },
@@ -2343,7 +2531,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [deckBTrack?.id, deckBTrack?.source, deckBTrack?.youtubeId, applyLiveAudioGains, handleDeckTrackEnded]);
+  }, [deckBTrack?.id, deckBTrack?.source, deckBTrack?.youtubeId, applyLiveAudioGains]);
 
   // Cleanup on true unmount only
   useEffect(() => {
@@ -2394,12 +2582,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         try {
           const t = ytPlayerARef.current.getCurrentTime();
           const d = ytPlayerARef.current.getDuration();
+          const ytState = ytPlayerARef.current.getPlayerState?.();
           if (Number.isFinite(t) && t >= 0) {
             const rounded = Math.round(t * 10) / 10;
             setDeckATime(rounded);
             if (s.deckAPlaying && shouldBookmark) recordCueBookmark('A', s.deckATrack, rounded);
           }
           if (Number.isFinite(d) && d > 0) setDeckADuration(Math.floor(d));
+          if (s.deckAPlaying && ytState === 0) {
+            handleDeckTrackEndedRef.current('A');
+          }
         } catch {}
       } else if (s.deckATrack?.source === 'local_file' && webAudioARef.current?.aiStemPlayer.hasStems()) {
         const ai = webAudioARef.current.aiStemPlayer;
@@ -2422,6 +2614,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             if (s.deckAPlaying && shouldBookmark) recordCueBookmark('A', s.deckATrack, rounded);
           }
           if (Number.isFinite(d) && d > 0) setDeckADuration(Math.floor(d));
+          if (s.deckAPlaying && audio.ended) {
+            handleDeckTrackEndedRef.current('A');
+          }
         }
       }
 
@@ -2429,12 +2624,16 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
         try {
           const t = ytPlayerBRef.current.getCurrentTime();
           const d = ytPlayerBRef.current.getDuration();
+          const ytState = ytPlayerBRef.current.getPlayerState?.();
           if (Number.isFinite(t) && t >= 0) {
             const rounded = Math.round(t * 10) / 10;
             setDeckBTime(rounded);
             if (s.deckBPlaying && shouldBookmark) recordCueBookmark('B', s.deckBTrack, rounded);
           }
           if (Number.isFinite(d) && d > 0) setDeckBDuration(Math.floor(d));
+          if (s.deckBPlaying && ytState === 0) {
+            handleDeckTrackEndedRef.current('B');
+          }
         } catch {}
       } else if (s.deckBTrack?.source === 'local_file' && webAudioBRef.current?.aiStemPlayer.hasStems()) {
         const ai = webAudioBRef.current.aiStemPlayer;
@@ -2457,6 +2656,9 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
             if (s.deckBPlaying && shouldBookmark) recordCueBookmark('B', s.deckBTrack, rounded);
           }
           if (Number.isFinite(d) && d > 0) setDeckBDuration(Math.floor(d));
+          if (s.deckBPlaying && audio.ended) {
+            handleDeckTrackEndedRef.current('B');
+          }
         }
       }
     }, 150);
@@ -3128,6 +3330,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       }
     }, stepMs);
   }, []);
+  runAutoCrossfadeRef.current = runAutoCrossfade;
 
   // =========================================================================
   // KARAOKE -> DUAL-DECK AUTO-FADE IN (RESUME EXACT SAVED CUE & AUTO-PLAY)
@@ -3593,7 +3796,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     ]
   );
 
-  // Listen for direct deck loads from Media Library dock or HostTrackLoadModal
+  // Listen for direct deck loads, crate additions, and AutoMix playlists from Top Search & Media Library
   useEffect(() => {
     const handleDirectDeckLoad = (ev: Event) => {
       const custom = ev as CustomEvent<{
@@ -3604,14 +3807,53 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const track = custom.detail?.track;
       if (!track) return;
       const targetDeck: 'A' | 'B' = custom.detail?.deck || 'A';
-      setPlaylist((prev) => (prev.some((p) => p.id === track.id) ? prev : [track, ...prev]));
-      loadTrackToDeck(targetDeck, track, { autoplay: Boolean(custom.detail?.autoplay), startSec: 0 });
+      const shouldAutoplay = Boolean(custom.detail?.autoplay);
+
+      // Unlock both Web Audio graphs on user click so seamless handoffs never suspend
+      ensureWebAudioGraph('A');
+      ensureWebAudioGraph('B');
+
+      if (targetDeck === 'A') {
+        deckAKaraokeSongRef.current = null;
+        setDeckAKaraokeSong(null);
+      }
+
+      setPlaylist((prev) => {
+        const next = prev.some((p) => p.id === track.id) ? prev : [track, ...prev];
+        stateRef.current.playlist = next;
+        return next;
+      });
+
+      if (shouldAutoplay) {
+        const targetXf = targetDeck === 'A' ? 0 : 1;
+        stateRef.current.crossfader = targetXf;
+        setCrossfader(targetXf);
+      }
+
+      loadTrackToDeck(targetDeck, track, { autoplay: shouldAutoplay, startSec: 0 });
       setFadeBanner({
         type: 'success',
-        text: `Loaded "${track.title}" onto Deck ${targetDeck}`,
+        text: `${shouldAutoplay ? 'Playing' : 'Loaded'} "${track.title}" on Deck ${targetDeck}`,
       });
     };
     window.addEventListener('showdrive:load-deck', handleDirectDeckLoad);
+
+    const handleAddToCrate = (ev: Event) => {
+      const custom = ev as CustomEvent<{ track?: DjDeckTrack }>;
+      const track = custom.detail?.track;
+      if (!track) return;
+      setPlaylist((prev) => {
+        if (prev.some((p) => p.id === track.id)) return prev;
+        const next = [...prev, track];
+        stateRef.current.playlist = next;
+        return next;
+      });
+      setFadeBanner({
+        type: 'success',
+        text: `Added "${track.title}" to DJ Crate / AutoMix queue`,
+      });
+    };
+    window.addEventListener('showdrive:add-to-crate', handleAddToCrate);
 
     const handleLoadAutoMixPlaylist = (ev: Event) => {
       const custom = ev as CustomEvent<{
@@ -3667,20 +3909,41 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       });
 
       const shouldAutoplay = custom.detail?.autoplay !== false;
+
+      // Unlock BOTH Deck A and Deck B Web Audio graphs synchronously inside the user click gesture!
       ensureWebAudioGraph('A');
+      ensureWebAudioGraph('B');
+
+      // Explicitly mark Deck A as DJ/AutoMix (not Karaoke singer) so Hybrid Mode never halts Auto-Play
+      deckAKaraokeSongRef.current = null;
+      setDeckAKaraokeSong(null);
+
+      // Sync stateRef immediately so auto-advance always sees the full playlist & flag
+      stateRef.current.playlist = djTracks;
+      stateRef.current.autoAdvanceQueue = true;
       setPlaylist(djTracks);
       setAutoAdvanceQueue(true);
       if (shouldAutoplay) {
+        stateRef.current.crossfader = 0;
         setCrossfader(0);
       }
 
       const firstPlayableIdx = djTracks.findIndex((tr) => isTrackPlayableOnDeck(tr));
       const startIdx = firstPlayableIdx >= 0 ? firstPlayableIdx : 0;
       const firstTrack = djTracks[startIdx];
-      const secondTrack = djTracks[(startIdx + 1) % djTracks.length];
+
+      // Find the next playable track after startIdx to pre-cue on Deck B
+      let secondTrack: DjDeckTrack | null = null;
+      for (let offset = 1; offset < djTracks.length; offset += 1) {
+        const cand = djTracks[(startIdx + offset) % djTracks.length];
+        if (cand && cand.id !== firstTrack.id && isTrackPlayableOnDeck(cand)) {
+          secondTrack = cand;
+          break;
+        }
+      }
 
       loadTrackToDeck('A', firstTrack, { autoplay: shouldAutoplay, startSec: 0 });
-      if (djTracks.length > 1 && secondTrack && secondTrack.id !== firstTrack.id) {
+      if (secondTrack) {
         loadTrackToDeck('B', secondTrack, { autoplay: false, startSec: 0 });
       }
       setFadeBanner({
@@ -3692,6 +3955,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     window.addEventListener('showdrive:load-automix-playlist', handleLoadAutoMixPlaylist);
     return () => {
       window.removeEventListener('showdrive:load-deck', handleDirectDeckLoad);
+      window.removeEventListener('showdrive:add-to-crate', handleAddToCrate);
       window.removeEventListener('showdrive:load-automix-playlist', handleLoadAutoMixPlaylist);
     };
   }, [ensureWebAudioGraph, isTrackPlayableOnDeck, loadTrackToDeck]);
