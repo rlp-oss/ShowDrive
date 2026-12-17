@@ -58,6 +58,7 @@ import { MonthlyPrizeModal } from './components/MonthlyPrizeModal';
 import type { SettingsAdminTab } from './components/SettingsAdminModal';
 import type { ShowDriveWorkflowMode } from './components/DjDualDeckStudio';
 import { VideoSettingsModal } from './components/VideoSettingsModal';
+import { LocalBridgeSetupModal } from './components/LocalBridgeNotice';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import {
   OutputFallbackTab,
@@ -3843,6 +3844,9 @@ export default function App() {
         onClose={() => setIsVideoSettingsOpen(false)}
         roomCode={roomState.roomCode}
       />
+
+      {/* ShowDrive Local Bridge Setup & Download Modal */}
+      <LocalBridgeSetupModal />
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { ShowDriveLogo } from './ShowDriveLogo';
 import { SiteWideSearchBar, SiteWideQueuePayload } from './SiteWideSearchBar';
+import { LocalBridgeStatusPill } from './LocalBridgeNotice';
 
 interface NavbarProps {
   currentView: ClientConsoleView;
@@ -145,11 +146,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      {/* Minimal Clean Header: Menu Toggle + Return to Landing Page Icon + Top Search Bar */}
+      {/* Minimal Clean Header: Menu Toggle + Brand + Top Search Bar + Local Bridge Status Pill */}
       <header className="sticky top-0 z-40 bg-neutral-950/90 backdrop-blur-md border-b border-neutral-800/90">
-        <div className="max-w-[1920px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3 sm:gap-6">
+        <div className="max-w-[1920px] mx-auto px-2.5 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4 min-w-0">
           {/* Left: Master Side Menu Toggle + Return to Landing Page Icon */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleMenu}
@@ -177,8 +178,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Center: Library Search + YouTube Search + Saved Playlists Dropdown */}
-          <div className="flex-1 max-w-6xl mx-auto min-w-0">
+          {/* Center: Unified Quick-Search + Saved Playlists Dropdown */}
+          <div className="flex-1 max-w-5xl mx-auto min-w-0">
             <SiteWideSearchBar
               onNavigateToView={(view) => onChangeView(view)}
               onNavigateToHostTab={onNavigateToHostTab}
@@ -189,8 +190,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             />
           </div>
 
-          {/* Right: Optical Balance Spacer on wider screens */}
-          <div className="hidden xl:block w-[28px] shrink-0" aria-hidden="true" />
+          {/* Right: Local Bridge Connection Status Indicator */}
+          <div className="flex items-center shrink-0">
+            <LocalBridgeStatusPill variant="header" />
+          </div>
         </div>
       </header>
 

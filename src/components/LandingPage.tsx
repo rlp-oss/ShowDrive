@@ -1500,21 +1500,38 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3.5">
-            <button
-              type="button"
-              onClick={() => onOpenComplianceModal?.('terms')}
+            <a
+              href="/contact"
+              className="hover:text-neutral-200 transition whitespace-nowrap"
+            >
+              Contact &amp; Support
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/terms-of-service"
+              onClick={(e) => {
+                if (onOpenComplianceModal) {
+                  e.preventDefault();
+                  onOpenComplianceModal('terms');
+                }
+              }}
               className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
             >
-              Terms
-            </button>
+              Terms of Service
+            </a>
             <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onOpenComplianceModal?.('privacy')}
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                if (onOpenComplianceModal) {
+                  e.preventDefault();
+                  onOpenComplianceModal('privacy');
+                }
+              }}
               className="hover:text-neutral-200 transition cursor-pointer whitespace-nowrap"
             >
               Privacy (PIPEDA &amp; Law 25)
-            </button>
+            </a>
             <span aria-hidden="true">·</span>
             <button
               type="button"
@@ -1558,7 +1575,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 border-t border-neutral-900/80 pt-4 text-[11px] text-neutral-500 leading-relaxed text-center md:text-left">
-          ShowDrive&trade; and the ShowDrive logo are trademarks of ShowDrive. YouTube&reg;, Google&reg;, Google Drive&reg;, Spotify&reg;, Apple Music&reg;, Amazon Music&reg;, Stripe&reg;, TikTok&reg;, Twitch&reg;, Pioneer DJ&reg;, rekordbox&reg;, Numark&reg;, Denon DJ&reg;, Hercules&reg;, KaraFun&reg;, VirtualDJ&reg;, CompuHost&reg;, Singa&reg;, Sunfly&reg;, Sound Choice&reg;, SOCAN&reg;, Re:Sound&reg;, and Entandem&reg; are registered trademarks of their respective owners. ShowDrive is an independent platform and is not affiliated with, sponsored by, or endorsed by any third-party brand.
+          ShowDrive&trade; and the ShowDrive logo are trademarks of ShowDrive. Ableton Live&reg;, Logic Pro&reg;, Pro Tools&reg;, REAPER&reg;, Studio One&reg;, FL Studio&reg;, Cubase&reg;, YouTube&reg;, Google&reg;, Google Drive&reg;, Spotify&reg;, Apple Music&reg;, Amazon Music&reg;, Stripe&reg;, TikTok&reg;, Twitch&reg;, Pioneer DJ&reg;, rekordbox&reg;, Numark&reg;, Denon DJ&reg;, Hercules&reg;, KaraFun&reg;, VirtualDJ&reg;, CompuHost&reg;, Singa&reg;, Sunfly&reg;, Sound Choice&reg;, SOCAN&reg;, Re:Sound&reg;, and Entandem&reg; are registered trademarks of their respective owners. ShowDrive is an independent platform and is not affiliated with, sponsored by, or endorsed by any third-party brand.
         </div>
       </footer>
     </div>

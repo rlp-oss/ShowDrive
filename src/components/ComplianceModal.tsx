@@ -290,9 +290,14 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 </p>
               </div>
 
-              <h4 className="text-xs font-bold text-white pt-1">4. Third-Party Hardware, Software &amp; Registered Trademarks</h4>
+              <h4 className="text-xs font-bold text-white pt-1">4. Contractor Engineer Marketplace, Stripe Connect Express &amp; CRA T2125</h4>
               <p>
-                ShowDrive supports standard class-compliant USB MIDI controllers via the W3C Web MIDI API, CSV/history migration from third-party karaoke/DJ software, and official embedded media players. All third-party brand names, product names, and controller models are registered trademarks or trademarks of their respective owners. ShowDrive is not affiliated with, sponsored by, or endorsed by any third-party brand. See the{' '}
+                Hosts and audio/video engineers who offer paid Sunday Original Sessions or live band recordings act as <strong>independent contractors</strong>, setting custom engineering fees above ShowDrive&rsquo;s studio base. Artist funds are held in escrow through copyright screening and live capture, transferring 100% of the engineer&rsquo;s fee via <strong>Stripe Connect Express</strong> upon approved master delivery (with deposit forfeiture rules on overdue post-delivery balances). Engineers are solely responsible for Canadian income and GST/HST/QST filings using ShowDrive&rsquo;s CRA Form T2125 CSV payout exports.
+              </p>
+
+              <h4 className="text-xs font-bold text-white pt-1">5. External DAW Bridge, Hardware &amp; Registered Trademarks</h4>
+              <p>
+                ShowDrive supports class-compliant USB MIDI controllers via the W3C Web MIDI API, External DAW transport/loopback bridging (Ableton Live&reg;, Logic Pro&reg;, Pro Tools&reg;, REAPER&reg;, Studio One&reg;, FL Studio&reg;, Cubase&reg;), CSV/history migration from third-party karaoke/DJ software, and official embedded media players. All third-party brand names, product names, and controller models are registered trademarks or trademarks of their respective owners. ShowDrive is not affiliated with, sponsored by, or endorsed by any third-party brand. See the{' '}
                 <button
                   type="button"
                   onClick={() => setActiveTab('trademarks')}
@@ -303,9 +308,9 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 tab for complete trademark attributions.
               </p>
 
-              <h4 className="text-xs font-bold text-white pt-1">5. Billing &amp; Legal Contact</h4>
+              <h4 className="text-xs font-bold text-white pt-1">6. Billing &amp; Legal Contact</h4>
               <p className="flex flex-wrap items-center gap-2">
-                <span>Payments are processed securely via Stripe. For billing support, refund requests, or legal notices, use our</span>
+                <span>Payments are processed securely via Stripe. For billing support, refund requests, or legal notices, visit our <a href="/contact" className="text-emerald-400 underline">Contact &amp; Support</a> page or use</span>
                 <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Billing & Refund Support" currentUser={currentUser} />
               </p>
             </div>
@@ -326,27 +331,30 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                 <PrivacyContactButton variant="inline" label="Privacy Contact" topic="Privacy & Data Request" currentUser={currentUser} />
               </p>
 
-              <h4 className="text-xs font-bold text-white pt-1">2. Personal Information Collected &amp; Purpose Limitation</h4>
+              <h4 className="text-xs font-bold text-white pt-1">2. Personal Information Collected &amp; Local-First Processing</h4>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li>
-                  <strong>Registered Accounts (Hosts &amp; Players):</strong> Display name/stage alias, email address, hashed password (bcrypt), consent timestamps, and optional gameplay stats—used solely to operate your account, verify paid host access, and run live room sessions.
+                  <strong>Registered Accounts (Hosts &amp; Players):</strong> Display name/stage alias, email address, salted cryptographic password hash (<code>scrypt</code>), consent timestamps, and optional gameplay stats—used solely to operate your account, verify paid host access, and run live room sessions.
                 </li>
                 <li>
-                  <strong>Anonymous Crowd Voting:</strong> All 1–10 karaoke crowd ratings are anonymized using salted one-way hashes to prevent duplicate voting without exposing individual voter identities.
+                  <strong>Local Media Vaults &amp; External DAW Bridge:</strong> Mounted local drives, Web MIDI transport signals, local audio loopback buses, and real-time 5-stem AI processing remain strictly on your local computer and browser IndexedDB cache; ShowDrive never uploads or harvests your raw local library files.
                 </li>
                 <li>
-                  <strong>No Data Selling:</strong> We never sell, rent, or trade personal information to data brokers or third-party ad networks.
+                  <strong>Contractor Engineer Payouts (Stripe Connect Express):</strong> Bank account and Canadian KYC onboarding information is collected directly by Stripe Connect Express; ShowDrive stores only Stripe Connect account IDs and payout ledger records for CRA T2125 exports.
+                </li>
+                <li>
+                  <strong>Anonymous Crowd Voting &amp; No Data Selling:</strong> All 1–10 karaoke crowd ratings are anonymized using salted one-way hashes, and we never sell, rent, or trade personal information to data brokers or third-party ad networks.
                 </li>
               </ul>
 
               <h4 className="text-xs font-bold text-white pt-1">3. Canadian Hosting &amp; Cross-Border Transfer Disclosure</h4>
               <p>
-                Core ShowDrive application hosting and PostgreSQL storage are provisioned on Canadian cloud infrastructure (<strong>Canner&reg; / canner.ca</strong>). Certain optional third-party processors—specifically <strong>Stripe&reg;</strong> (payment processing) and <strong>YouTube&reg; / Google&reg; / Google Drive&reg;</strong> (optional Google Sign-In, embedded media playback, optional read-only folder scanning, and YouTube Data API search)—may process technical, authentication, or billing data outside Canada or Quebec, where it may be subject to foreign laws.
+                Core ShowDrive application hosting and PostgreSQL storage are provisioned on Canadian cloud infrastructure (<strong>Canner&reg; / canner.ca</strong>). Certain optional third-party processors—specifically <strong>Stripe&reg;</strong> (payment processing and Stripe Connect Express payouts) and <strong>YouTube&reg; / Google&reg; / Google Drive&reg;</strong> (optional Google Sign-In, embedded media playback, optional read-only Host folder scanning, and YouTube Data API search)—may process technical, authentication, or billing data outside Canada or Quebec, where it may be subject to foreign laws.
               </p>
 
               <h4 className="text-xs font-bold text-white pt-1">4. Security Safeguards, Retention &amp; Breach Reporting</h4>
               <p>
-                Passwords are salted and hashed with bcrypt and user profile records are encrypted at rest with AES-256-GCM. Personal data is retained only as long as your account remains active (or as required by CRA tax/accounting retention rules for paid invoices, typically 6 years). In the event of a breach of security safeguards posing a <strong>real risk of significant harm (RROSH)</strong>, we follow PIPEDA and Quebec Law 25 mandatory notification rules by notifying affected individuals and the Office of the Privacy Commissioner of Canada (OPC) / Commission d&rsquo;accès à l&rsquo;information (CAI) as soon as feasible and maintaining a breach register.
+                Passwords are salted and hashed with <code>scrypt</code> and user profile records are encrypted at rest with AES-256-GCM. Personal data is retained only as long as your account remains active (or as required by CRA tax/accounting retention rules for paid invoices and engineer payout ledgers, typically 6 years). In the event of a breach of security safeguards posing a <strong>real risk of significant harm (RROSH)</strong>, we follow PIPEDA and Quebec Law 25 mandatory notification rules by notifying affected individuals and the Office of the Privacy Commissioner of Canada (OPC) / Commission d&rsquo;accès à l&rsquo;information (CAI) as soon as feasible and maintaining a breach register.
               </p>
             </div>
           )}
@@ -478,6 +486,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
                     <li><strong>Sunfly&reg;</strong> — Sunfly Music Ltd.</li>
                     <li><strong>Sound Choice&reg;</strong> — Phoenix Entertainment Partners, LLC</li>
                     <li><strong>SongbookDB&trade;</strong> — SongbookDB; <strong>OpenKJ</strong> — OpenKJ Project</li>
+                    <li><strong>Ableton Live&reg;</strong> — Ableton AG; <strong>Logic Pro&reg;</strong> — Apple Inc.; <strong>Pro Tools&reg;</strong> — Avid Technology, Inc.; <strong>REAPER&reg;</strong> — Cockos Incorporated; <strong>Studio One&reg;</strong> — PreSonus Audio Electronics; <strong>FL Studio&reg;</strong> — Image-Line; <strong>Cubase&reg; / Nuendo&reg;</strong> — Steinberg Media Technologies GmbH</li>
                     <li><strong>SOCAN&reg;, Re:Sound&reg;, Entandem&reg;, ASCAP&reg;, BMI&reg;, SESAC&reg;, PPL&reg;, PRS&reg;, OneMusic&reg;</strong> — Respective performing rights organizations</li>
                   </ul>
                 </div>
@@ -679,9 +688,14 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
 
         {/* MODAL FOOTER */}
         <div className="px-6 py-4 border-t border-neutral-800 bg-neutral-950 flex flex-wrap items-center justify-between text-xs text-neutral-500 shrink-0 gap-2">
-          <div className="flex items-center gap-2">
-            <span>Privacy Officer &amp; Legal Contact:</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span>ShowDrive Legal &amp; Contact:</span>
             <PrivacyContactButton variant="footer" label="Privacy Contact" currentUser={currentUser} />
+            <a href="/contact" className="text-neutral-400 hover:text-white underline">Contact Page</a>
+            <span aria-hidden="true">·</span>
+            <a href="/privacy-policy" className="text-neutral-400 hover:text-white underline">Privacy Page</a>
+            <span aria-hidden="true">·</span>
+            <a href="/terms-of-service" className="text-neutral-400 hover:text-white underline">Terms Page</a>
           </div>
 
           <a

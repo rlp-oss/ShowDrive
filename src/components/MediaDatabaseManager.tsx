@@ -15,6 +15,7 @@ import {
   subscribeToStemCatalog,
 } from '../utils/stemCatalogDb';
 import { TrackStatusPills } from './TrackStatusPill';
+import { LocalBridgeCalloutBanner } from './LocalBridgeNotice';
 import {
   initGoogleDriveAuth,
   signInWithGoogleDrive,
@@ -2587,6 +2588,15 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           </div>
         </div>
       )}
+
+      {/* LOCAL INSTALLATION NOTICE BANNER FOR LOCAL MEDIA VAULT */}
+      {(activeTab === 'tracks' || activeTab === 'databases') &&
+        !(dockMode && !embeddedInTab && dockSize === 'collapsed') && (
+          <LocalBridgeCalloutBanner
+            context="vault"
+            compact={dockMode && !embeddedInTab}
+          />
+        )}
 
       {/* UNIFIED LIBRARY FILE DISPLAY HEADER BAR */}
       <div

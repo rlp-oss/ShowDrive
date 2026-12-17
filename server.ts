@@ -12743,7 +12743,7 @@ app.get('/sitemap.xml', (_req: Request, res: Response): void => {
     return;
   }
   res.status(200).send(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://showdrive.ca/</loc></url>\n  <url><loc>https://showdrive.ca/support</loc></url>\n  <url><loc>https://showdrive.ca/privacy-policy</loc></url>\n  <url><loc>https://showdrive.ca/terms-of-service</loc></url>\n</urlset>\n`
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://showdrive.ca/</loc></url>\n  <url><loc>https://showdrive.ca/contact</loc></url>\n  <url><loc>https://showdrive.ca/support</loc></url>\n  <url><loc>https://showdrive.ca/privacy-policy</loc></url>\n  <url><loc>https://showdrive.ca/terms-of-service</loc></url>\n</urlset>\n`
   );
 });
 
@@ -12762,10 +12762,10 @@ app.get('/robots.txt', (_req: Request, res: Response): void => {
   res.status(200).send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /assets/aistudio/\n\nSitemap: https://showdrive.ca/sitemap.xml\n`);
 });
 
-app.get(['/support', '/contact'], (_req: Request, res: Response): void => {
+app.get(['/support', '/contact'], (req: Request, res: Response): void => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=300');
-  res.status(200).send(renderSupportPageHtml());
+  res.status(200).send(renderSupportPageHtml(req.path === '/support' ? '/support' : '/contact'));
 });
 
 app.get(['/privacy-policy', '/privacy'], (_req: Request, res: Response): void => {

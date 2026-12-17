@@ -37,6 +37,7 @@ import {
   playLiveSyncClapPulse,
   saveExternalDawConfig,
 } from '../utils/externalDawBridge';
+import { LocalBridgeCalloutBanner, LocalBridgeStatusPill } from './LocalBridgeNotice';
 
 export interface ExternalDawStemEntry {
   id: string;
@@ -638,29 +639,33 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-cyan-400" />
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <LocalBridgeStatusPill variant="toolbar" />
+          <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 flex items-center gap-1.5 whitespace-nowrap">
+            <Clock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <span>
               Video Offset:{' '}
-              <strong className="text-cyan-300">
+              <strong className="text-cyan-300 tabular-nums">
                 {videoOffsetMs >= 0 ? '+' : ''}
                 {videoOffsetMs}ms
               </strong>
             </span>
           </div>
           {hasPhoneVideo ? (
-            <span className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-[10px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3" />
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-[10px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1 whitespace-nowrap">
+              <CheckCircle2 className="w-3 h-3 shrink-0" />
               Phone Video Ready
             </span>
           ) : (
-            <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[10px] font-bold text-slate-400">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[10px] font-bold text-slate-400 whitespace-nowrap">
               Audio-Only / Waiting for Phone Video
             </span>
           )}
         </div>
       </div>
+
+      {/* DISMISSIBLE LOCAL INSTALLATION NOTICE BANNER (WHEN BRIDGE NOT DETECTED) */}
+      <LocalBridgeCalloutBanner context="daw" />
 
       {/* MAIN 2x2 BRIDGE GRID */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
