@@ -51,6 +51,11 @@ import {
   type TroubleshooterDiagnosis,
 } from './src/server/troubleshooterAgent.js';
 import {
+  runShowDriveHelpAgent,
+  type HelpAgentTurn,
+  type HelpAgentContext,
+} from './src/server/helpGuideAgent.js';
+import {
   generateFactCheckedGameShowQuestions,
   type GameShowDifficulty,
 } from './src/server/gameShowEngine.js';
@@ -2044,6 +2049,7 @@ app.use('/api/auth/puzzle/verify', checkPuzzleVerifyRateLimit);
 app.use('/api/gameshow/generate-questions', checkAiRateLimit);
 app.use('/api/lyria/generate-sfx', checkAiRateLimit);
 app.use('/api/ai/expert-chat', checkAiRateLimit);
+app.use('/api/ai/help-agent', checkAiRateLimit);
 app.use('/api/queue/smart-autofill', checkAiRateLimit);
 app.use('/api/support/troubleshoot', checkAiRateLimit);
 
@@ -6724,6 +6730,72 @@ app.post('/api/venues/:id/singers', (req: Request, res: Response) => {
   broadcastRoomState();
 
   res.json({ success: true, singers: venue.singerList });
+});
+
+// --- SHOWDRIVE LIVE HELP & SETUP GUIDE AGENT (GEMINI INTERACTIONS API) ---
+app.post('/api/ai/help-agent', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!rawMessage) {
+      res.status(400).json({ error: 'Please enter a question for the ShowDrive Help Agent.' });
+      return;
+    }
+
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+    const history: HelpAgentTurn[] = rawHistory
+      .filter(
+        (item: unknown): item is { role: 'user' | 'assistant'; content: string } =>
+          Boolean(
+            item &&
+              typeof item === 'object' &&
+              ((item as Record<string, unknown>).role === 'user' ||
+                (item as Record<string, unknown>).role === 'assistant') &&
+              typeof (item as Record<string, unknown>).content === 'string'
+          )
+      )
+      .slice(-10);
+
+    const rawCtx = (req.body?.context && typeof req.body.context === 'object' ? req.body.context : {}) as Record<
+      string,
+      unknown
+    >;
+    const context: HelpAgentContext = {
+      currentView:
+        typeof rawCtx.currentView === 'string'
+          ? (rawCtx.currentView as HelpAgentContext['currentView'])
+          : 'landing',
+      userRole: typeof rawCtx.userRole === 'string' ? rawCtx.userRole : 'visitor',
+      venueName:
+        typeof rawCtx.venueName === 'string'
+          ? rawCtx.venueName
+          : currentRoomState.activeVenue?.name || undefined,
+      roomCode:
+        typeof rawCtx.roomCode === 'string' ? rawCtx.roomCode : currentRoomState.roomCode || undefined,
+      obsConnected: typeof rawCtx.obsConnected === 'boolean' ? rawCtx.obsConnected : undefined,
+      subscriptionTier:
+        typeof rawCtx.subscriptionTier === 'string' ? rawCtx.subscriptionTier : undefined,
+    };
+
+    const result = await runShowDriveHelpAgent({
+      message: rawMessage,
+      history,
+      context,
+    });
+
+    res.json(result);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg === 'GEMINI_NOT_CONFIGURED') {
+      res.status(503).json({
+        error: 'The live Help Agent is not configured yet because no Gemini API key is active on the server.',
+      });
+      return;
+    }
+    console.error('[ShowDrive Help Agent] Gemini interaction failed:', msg);
+    res.status(502).json({
+      error: 'The Help Agent could not complete your request right now. Please try again in a moment.',
+    });
+  }
 });
 
 // --- AI SYSTEM EXPERT COPILOT REST ENDPOINT ---

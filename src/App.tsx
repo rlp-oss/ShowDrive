@@ -72,7 +72,10 @@ import { LibrarySeparationSettings } from './types';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from './data/librarySeparationConfig';
 import { useStreamingPlayback } from './hooks/useStreamingPlayback';
 import { obsBridgeEngine } from './utils/obsBridgeEngine';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, Video, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal, Wrench, ChevronDown, ChevronRight, CalendarDays, CreditCard, Terminal } from 'lucide-react';
+import { openLocalBridgeSetupGuide } from './utils/localBridgeStatus';
+import { ShowDriveHelpAgent } from './components/ShowDriveHelpAgent';
+import type { InstructionalCategoryId, InstructionalQuickAction } from './data/instructionalGuides';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, Video, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal, Wrench, ChevronDown, ChevronRight, CalendarDays, CreditCard, Terminal, BookOpen } from 'lucide-react';
 
 // Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
 const DjDualDeckStudio = lazy(() =>
@@ -98,6 +101,9 @@ const SundayRecordingDawStudio = lazy(() =>
 );
 const ObsStudioPanel = lazy(() =>
   import('./components/ObsStudioPanel').then((m) => ({ default: m.ObsStudioPanel }))
+);
+const InstructionalHubModal = lazy(() =>
+  import('./components/InstructionalHubModal').then((m) => ({ default: m.InstructionalHubModal }))
 );
 const SongWishlistManager = lazy(() =>
   import('./components/SongWishlistManager').then((m) => ({ default: m.SongWishlistManager }))
@@ -664,9 +670,11 @@ export default function App() {
   const [activeSingerProfile, setActiveSingerProfile] = useState<SingerProfile | null>(null);
   const [isSingerModalOpen, setIsSingerModalOpen] = useState(false);
 
-  // Venue Manager & AI Expert Modal state
+  // Venue Manager, AI Expert, Instructional Hub & Help Agent state
   const [isVenueModalOpen, setIsVenueModalOpen] = useState(false);
   const [isAiExpertModalOpen, setIsAiExpertModalOpen] = useState(false);
+  const [tutorialsModalCategory, setTutorialsModalCategory] = useState<InstructionalCategoryId | null>(null);
+  const [helpAgentOpenRequest, setHelpAgentOpenRequest] = useState<{ nonce: number; prompt?: string } | null>(null);
   const [hostConsoleTab, setHostConsoleTab] = useState<string>('karaoke');
   const [dualDeckTabRequest, setDualDeckTabRequest] = useState<{
     tab: 'rotation' | 'queue' | 'stems_vault' | 'library' | 'url_import' | 'search' | 'sunday_studio' | 'games';
@@ -2535,6 +2543,8 @@ export default function App() {
           onStartHostCheckoutAuth={handleStartHostCheckoutFlow}
           onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
           onOpenComplianceModal={(tab) => setComplianceModalTab(tab || 'terms')}
+          onOpenTutorials={(cat) => setTutorialsModalCategory(cat || 'all')}
+          onOpenHelpAgent={(prompt) => setHelpAgentOpenRequest({ nonce: Date.now(), prompt })}
         />
         <AuthModal
           isOpen={isAuthModalOpen}
@@ -2582,7 +2592,26 @@ export default function App() {
               onAccountDeleted={handleLogout}
             />
           )}
+          {tutorialsModalCategory !== null && (
+            <InstructionalHubModal
+              isOpen={tutorialsModalCategory !== null}
+              initialCategory={tutorialsModalCategory || 'all'}
+              onClose={() => setTutorialsModalCategory(null)}
+              isHostView={false}
+              onOpenHelpAgent={(prompt) => setHelpAgentOpenRequest({ nonce: Date.now(), prompt })}
+            />
+          )}
         </Suspense>
+        <ShowDriveHelpAgent
+          currentView="landing"
+          userRole={currentUser?.role || 'visitor'}
+          venueName={roomState.activeVenue?.name}
+          roomCode={roomState.roomCode}
+          obsConnected={obsLiveConnected}
+          subscriptionTier={currentSubscription?.tier}
+          externalOpenRequest={helpAgentOpenRequest}
+          onOpenTutorials={(cat) => setTutorialsModalCategory(cat || 'all')}
+        />
       </>
     );
   }
@@ -3095,6 +3124,15 @@ export default function App() {
                   >
                     <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                     <span>AI Copilot</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTutorialsModalCategory('all')}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-emerald-500/35 text-emerald-200 hover:bg-emerald-950/40 hover:text-white"
+                    title="OBS Setup, Plugin & DAW Video Tutorials + Complete ShowDrive Feature Instructions"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Tutorials</span>
                   </button>
 
                   {/* Visual Divider Separating Live Show Controls from Setup & Admin */}
@@ -3895,7 +3933,50 @@ export default function App() {
             onSwitchToDjMode={() => handleSetMasterStreamMode('dj')}
           />
         )}
+        {tutorialsModalCategory !== null && (
+          <InstructionalHubModal
+            isOpen={tutorialsModalCategory !== null}
+            initialCategory={tutorialsModalCategory || 'all'}
+            onClose={() => setTutorialsModalCategory(null)}
+            isHostView={currentView === 'host'}
+            onQuickAction={(action: InstructionalQuickAction) => {
+              if (action === 'open_obs') {
+                setActiveUtilityModal('obs');
+              } else if (action === 'open_local_bridge') {
+                openLocalBridgeSetupGuide('download');
+              } else if (action === 'open_recording_studio') {
+                handleNavigateHostTab('sunday_studio');
+              }
+            }}
+            onOpenHelpAgent={(prompt) => setHelpAgentOpenRequest({ nonce: Date.now(), prompt })}
+          />
+        )}
       </Suspense>
+
+      {/* ShowDrive Live Help & Setup Guide Agent (Hidden on HDMI Stage Displays & Kiosks) */}
+      <ShowDriveHelpAgent
+        currentView={currentView}
+        userRole={currentUser?.role || (currentView === 'host' ? 'host' : 'singer')}
+        venueName={roomState.activeVenue?.name}
+        roomCode={roomState.roomCode}
+        obsConnected={obsLiveConnected}
+        subscriptionTier={currentSubscription?.tier}
+        externalOpenRequest={helpAgentOpenRequest}
+        onOpenTutorials={(cat) => setTutorialsModalCategory(cat || 'all')}
+        onQuickAction={
+          currentView === 'host'
+            ? (action: InstructionalQuickAction) => {
+                if (action === 'open_obs') {
+                  setActiveUtilityModal('obs');
+                } else if (action === 'open_local_bridge') {
+                  openLocalBridgeSetupGuide('download');
+                } else if (action === 'open_recording_studio') {
+                  handleNavigateHostTab('sunday_studio');
+                }
+              }
+            : undefined
+        }
+      />
 
       {/* Venue Promotions, Monthly Bonus & Tax Audit Receipts Modal */}
       <PromotionsReceiptModal

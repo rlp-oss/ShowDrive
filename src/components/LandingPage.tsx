@@ -21,7 +21,12 @@ import {
   ExternalLink,
   QrCode,
   ShieldCheck,
+  BookOpen,
+  Video,
+  Plug,
+  MessageSquare,
 } from 'lucide-react';
+import type { InstructionalCategoryId } from '../data/instructionalGuides';
 import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
@@ -45,6 +50,8 @@ interface LandingPageProps {
   onStartHostCheckoutAuth?: (mode?: 'login' | 'signup') => void;
   onOpenLicensingGuide?: () => void;
   onOpenComplianceModal?: (tab?: ComplianceModalTab) => void;
+  onOpenTutorials?: (category?: InstructionalCategoryId) => void;
+  onOpenHelpAgent?: (prompt?: string) => void;
 }
 
 interface InlineAuthCardProps {
@@ -593,6 +600,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onStartHostCheckoutAuth,
   onOpenLicensingGuide,
   onOpenComplianceModal,
+  onOpenTutorials,
+  onOpenHelpAgent,
 }) => {
   const [guestNickname, setGuestNickname] = useState('');
   const [venueRoomCode, setVenueRoomCode] = useState('');
@@ -666,6 +675,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Engineer Payouts
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('tutorials')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Tutorials
             </button>
             <button
               type="button"
@@ -1349,6 +1365,114 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
             <ArrowRight className="w-4 h-4 text-neutral-500 group-hover:text-white shrink-0 transition" />
           </button>
+        </section>
+
+        {/* 4B. INSTRUCTIONAL HUB, OBS & DAW VIDEO TUTORIALS + LIVE HELP AGENT */}
+        <section id="tutorials" className="scroll-mt-24 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-medium text-cyan-400">
+                Setup Manuals · OBS Plugins · DAW Video Tutorials · Live Help Agent
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white" style={{ textWrap: 'balance' }}>
+                Learn every setup step—from OBS multi-cam &amp; DAW routing to live show nights
+              </h2>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Explore step-by-step instructions and direct tutorial links for OBS Studio, pro OBS plugins, 7 major DAWs, virtual MIDI &amp; audio drivers, dual-deck DJing, 5-stem AI, HDMI TV routing, game shows, and engineer contracting—or ask our live Help Agent anything.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto shrink-0">
+              {onOpenTutorials && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTutorials('all')}
+                  className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>Open Tutorials &amp; Setup Hub</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onOpenHelpAgent && (
+                <button
+                  type="button"
+                  onClick={() => onOpenHelpAgent()}
+                  className="px-4 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 hover:border-cyan-500/40 text-xs font-semibold text-neutral-200 hover:text-white flex items-center gap-2 transition whitespace-nowrap cursor-pointer"
+                >
+                  <MessageSquare className="w-4 h-4 text-cyan-400" />
+                  <span>Ask Live Help Agent</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <button
+              type="button"
+              onClick={() => onOpenTutorials?.('obs')}
+              className="text-left p-6 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-cyan-500/45 transition flex flex-col justify-between gap-4 cursor-pointer group"
+            >
+              <div className="space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-neutral-950 border border-neutral-800 text-cyan-400 flex items-center justify-center">
+                  <Video className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-white group-hover:text-cyan-300 transition">
+                  OBS Studio &amp; Plugin Tutorials
+                </h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  WebSocket v5 setup (Port 4455), Auto-Scene Switching, DAW Recording Sync, 1920×1080 Browser Overlays, plus links to Move Transition, Source Record &amp; multi-cam video guides.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-cyan-400 inline-flex items-center gap-1.5">
+                <span>View OBS Guides &amp; Links</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenTutorials?.('daw')}
+              className="text-left p-6 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-emerald-500/45 transition flex flex-col justify-between gap-4 cursor-pointer group"
+            >
+              <div className="space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-neutral-950 border border-neutral-800 text-emerald-400 flex items-center justify-center">
+                  <Plug className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-white group-hover:text-emerald-300 transition">
+                  DAW Video Guides &amp; Drivers
+                </h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Instructional videos and MIDI/loopback routing for REAPER, Ableton Live, Logic Pro, Pro Tools, FL Studio, Studio One &amp; Cubase—plus VB-Cable, loopMIDI &amp; BlackHole links.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1.5">
+                <span>Browse 7 DAW Tutorials</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenTutorials?.('all')}
+              className="text-left p-6 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-fuchsia-500/45 transition flex flex-col justify-between gap-4 cursor-pointer group"
+            >
+              <div className="space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-neutral-950 border border-neutral-800 text-fuchsia-400 flex items-center justify-center">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-white group-hover:text-fuchsia-300 transition">
+                  All ShowDrive Feature Manuals
+                </h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Step-by-step walkthroughs for Dual-Deck DJ &amp; 5-Stem AI, Auto Room EQ, 250k Media Vault, Identify Screens HDMI routing, Crowd Game Shows, Live Contracting &amp; Stripe payouts.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-fuchsia-400 inline-flex items-center gap-1.5">
+                <span>Explore Full Manual</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          </div>
         </section>
 
         {/* 5. HOST PLANS & FREE PLAYER POLICY */}
