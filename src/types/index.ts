@@ -23,6 +23,9 @@ export interface HostPlanAccessLimits {
   maxYoutubeUrlImports?: number | null;
   maxYoutubeSearches?: number | null;
   maxAiTroubleshootMessages?: number | null;
+  maxSongVideoRecordings?: number | null;
+  maxAiTriviaGenerations?: number | null;
+  maxAiCopyrightScans?: number | null;
   hostDeckAccess: boolean;
   youtubeSearch: boolean;
   multiVenue: boolean;
@@ -33,10 +36,32 @@ export interface HostPlanAccessLimits {
   liveStreamingMode?: boolean;
 }
 
+export type TrialMeteredMetric =
+  | 'songVideoRecordingsUsed'
+  | 'youtubeUrlImportsUsed'
+  | 'youtubeSearchesUsed'
+  | 'aiTriviaGenerationsUsed'
+  | 'aiCopyrightScansUsed'
+  | 'aiTroubleshootCallsUsed';
+
 export interface TrialUsageCounters {
+  songVideoRecordingsUsed?: number;
   youtubeUrlImportsUsed: number;
   youtubeSearchesUsed: number;
+  aiTriviaGenerationsUsed?: number;
+  aiCopyrightScansUsed?: number;
   aiTroubleshootCallsUsed: number;
+}
+
+export interface TrialPayPerUsePack {
+  metric: TrialMeteredMetric;
+  label: string;
+  shortLabel: string;
+  freeTrialLimit: number;
+  topUpQuantity: number;
+  priceCents: number;
+  priceStr: string;
+  costReason: string;
 }
 
 export interface HostSubscriptionStatus {
@@ -55,6 +80,7 @@ export interface HostSubscriptionStatus {
   trialEndsAt?: number;
   trialEverClaimed?: boolean;
   trialUsage?: TrialUsageCounters;
+  trialPayPerUseCredits?: Partial<Record<TrialMeteredMetric, number>>;
   postTrialHalfOffEligible?: boolean;
   postTrialHalfOffRedeemed?: boolean;
   stripeEmail?: string;
@@ -1501,6 +1527,7 @@ export interface RoomState {
   playedGamesToday?: string[];
   liveStreamStudio?: LiveStreamStudioState;
   vdjStageState?: VdjStageState;
+  liveEngineerOffer?: EngineerLiveOfferBroadcast | null;
 }
 
 export type ClientConsoleView = 'landing' | 'host' | 'stage' | 'guest' | 'social' | 'kiosk';
@@ -1839,6 +1866,57 @@ export interface EngineerMarketplaceConfig {
   paymentStructure: PaymentStructureMode;
   depositPercent: number; // 20–90%, server enforces floor >= ShowDrive Base
   balanceDeadlineHours: number; // Hours after master delivery before unpaid deposit forfeits or full payment auto-releases
+  /** When true, this engineer's live custom rates appear as a scrolling offer banner + pricing sheet in the Singer App */
+  liveForContracting?: boolean;
+  /** Custom scrolling promo line shown at the top of the Singer App when liveForContracting is true */
+  tickerPromoText?: string;
+  /** Turnaround commitment in days for delivering finished audio/video masters */
+  turnaroundDays?: number;
+  /** Optional custom studio clauses added to the two-party Recording Services Agreement */
+  customContractTerms?: string;
+  wentLiveAt?: number;
+}
+
+export interface EngineerLiveOfferBroadcast {
+  live: boolean;
+  engineerId?: string;
+  engineerDisplayName: string;
+  engineerBio: string;
+  currency: string;
+  startingAudioPriceCents: number;
+  startingAudioVideoPriceCents: number;
+  tickerMessage: string;
+  turnaroundDays: number;
+  customContractTerms?: string;
+  depositPercent: number;
+  balanceDeadlineHours: number;
+  updatedAt: number;
+}
+
+export interface ServiceContractAgreement {
+  agreementVersion: string;
+  agreementHash: string;
+  engineerDisplayName: string;
+  engineerId?: string;
+  performerLegalName: string;
+  bandOrActName: string;
+  songTitle: string;
+  sessionDate: string;
+  packageTier: RecordingPackageTierId;
+  packageLabel: string;
+  format: RecordingSessionFormat;
+  agreedTotalCents: number;
+  depositCents: number;
+  balanceCents: number;
+  currency: string;
+  turnaroundDays: number;
+  customEngineerTerms?: string;
+  clauses: string[];
+  performerSignedName: string;
+  performerSignedAt: number;
+  engineerCountersignedName?: string;
+  engineerCountersignedAt?: number;
+  status: 'awaiting_engineer_countersign' | 'fully_executed';
 }
 
 export interface SessionPriceBreakdown {
@@ -1958,6 +2036,7 @@ export interface SundayRecordingSubmission {
   singerOptInConfirmed: boolean;
   singerOptInTimestamp: number;
   ownershipAttestationConfirmed: boolean;
+  serviceAgreement?: ServiceContractAgreement;
   status: RecordingSubmissionStatus;
   checkInCode?: string;
   hostNote?: string;

@@ -38,10 +38,12 @@ import {
 import type {
   CopyrightScanReport,
   EventSlotSummary,
+  HostSubscriptionStatus,
   RecordingSessionPricing,
   SundayRecordingSubmission,
 } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
+import { obsBridgeEngine } from '../utils/obsBridgeEngine';
 import {
   blobToDataUrl,
   createStudioReverbImpulse,
@@ -105,6 +107,8 @@ function loadSavedShowPackages(): ShowPackagePricing {
 
 interface SundayRecordingDawStudioProps {
   onLoadTrackToDeckA?: (track: { title: string; artist: string; streamUrl: string; lyrics?: string }) => void;
+  currentSubscription?: HostSubscriptionStatus | null;
+  onOpenSubscriptionModal?: () => void;
 }
 
 function getAuthHeader(): Record<string, string> {
@@ -158,7 +162,13 @@ function calcRecommendedSlots(durMin: number, slotMin: number, breakMin: number)
 
 export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> = ({
   onLoadTrackToDeckA,
+  currentSubscription,
+  onOpenSubscriptionModal,
 }) => {
+  const [trialRecordingLockMsg, setTrialRecordingLockMsg] = useState<string | null>(null);
+  const [countersigningId, setCountersigningId] = useState<string | null>(null);
+  const [engineerSignName, setEngineerSignName] = useState<string>('');
+  const [showAgreementClauses, setShowAgreementClauses] = useState(false);
   const [viewMode, setViewMode] = useState<'queue' | 'daw' | 'external_daw' | 'video_studio' | 'pricing' | 'payouts'>(() => {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -522,6 +532,7 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
       } catch {}
     }
     setIsRecordingTake(false);
+    void obsBridgeEngine.notifyDawRecordingState(false);
   }, [stopMixPlayback]);
 
   // Activate a hardware USB camera or screen capture video input from the Jam Patchbay
@@ -1107,6 +1118,7 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
       const dawTakeStartedAtMs = Date.now();
       captures.forEach((cap) => cap.recorder.start(250));
       setIsRecordingTake(true);
+      void obsBridgeEngine.notifyDawRecordingState(true);
 
       // Live Recording Time Limit Enforcement & Countdown
       const startedAt = Date.now();
@@ -1257,6 +1269,29 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
         text: 'Nothing to render yet. Load a .wav backing track or record a live stage/jam take first.',
       });
       return null;
+    }
+
+    // During 14-day Free Trial, Song & Video recording exports are metered (live MIDI/VB-Cable routing stays free)
+    if (currentSubscription?.tier === 'free_trial') {
+      try {
+        const quotaRes = await fetch('/api/trial/usage/consume', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+          body: JSON.stringify({ metric: 'songVideoRecordingsUsed' }),
+        });
+        const quotaData = await quotaRes.json().catch(() => ({}));
+        if (quotaRes.status === 402 || quotaData?.trialQuotaExceeded) {
+          const msg =
+            quotaData?.error ||
+            'Free Trial Song & Video recording limit reached. Pay cost-of-use ($4.99) or subscribe (50% off Month 1) to export more songs & videos — live MIDI/VB-Cable routing and free booth tools remain unlocked.';
+          setTrialRecordingLockMsg(msg);
+          setBannerMsg({ type: 'err', text: msg });
+          return null;
+        }
+        setTrialRecordingLockMsg(null);
+      } catch {
+        // Proceed if offline local render
+      }
     }
 
     const projectBaseName = jamModeActive
@@ -1600,6 +1635,77 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
   };
 
   // Host triggers Copyright Infringement Scan + Auto-Approve / Auto-Deny + Auto-Email via sales@showdrive.ca
+  const handleCountersignAgreement = async (session: SundayRecordingSubmission) => {
+    setCountersigningId(session.id);
+    setBannerMsg(null);
+    const signer =
+      engineerSignName.trim() ||
+      pricing.engineerAccount?.engineerDisplayName ||
+      'ShowDrive House Engineer';
+    const res = await safeFetchJson<{ ok: boolean; submission: SundayRecordingSubmission }>(
+      `/api/recording-sessions/${encodeURIComponent(session.id)}/countersign`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engineerSignedName: signer }),
+      }
+    );
+    setCountersigningId(null);
+    if (!res.ok || !res.data?.submission) {
+      setBannerMsg({ type: 'err', text: res.error || 'Could not countersign agreement.' });
+      return;
+    }
+    const updated = res.data.submission;
+    setSubmissions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    setBannerMsg({
+      type: 'ok',
+      text: `Agreement #${updated.serviceAgreement?.agreementHash || ''} countersigned by ${signer} — fully executed by both parties!`,
+    });
+  };
+
+  const handleDownloadSignedAgreement = (session: SundayRecordingSubmission) => {
+    const ag = session.serviceAgreement;
+    if (!ag) return;
+    const lines = [
+      'SHOWDRIVE RECORDING SERVICES AGREEMENT',
+      '======================================',
+      `Agreement ID / Hash : ${ag.agreementHash} (v${ag.agreementVersion})`,
+      `Status              : ${ag.status === 'fully_executed' ? 'FULLY EXECUTED (BOTH PARTIES SIGNED)' : 'SIGNED BY PERFORMER — AWAITING ENGINEER COUNTERSIGN'}`,
+      '',
+      `Independent Engineer: ${ag.engineerDisplayName}`,
+      `Performer / Band    : ${ag.bandOrActName} (${ag.performerLegalName})`,
+      `Song Title          : ${ag.songTitle}`,
+      `Target Session Date : ${ag.sessionDate}`,
+      `Package             : ${ag.packageLabel} (${ag.format === 'audio_video' ? 'Audio + Synced Video' : 'Audio Only'})`,
+      `Agreed Total        : ${formatMoney(ag.agreedTotalCents, ag.currency)}`,
+      `Stage 1 Deposit     : ${formatMoney(ag.depositCents, ag.currency)}`,
+      `Final Balance       : ${formatMoney(ag.balanceCents, ag.currency)}`,
+      `Delivery Turnaround : ${ag.turnaroundDays} day(s)`,
+      '',
+      'AGREED TERMS & CLAUSES',
+      '----------------------',
+      ...ag.clauses.map((c, idx) => `${idx + 1}. ${c}`),
+      '',
+      'DIGITAL SIGNATURES',
+      '------------------',
+      `Performer/Band Signed : ${ag.performerSignedName} on ${new Date(ag.performerSignedAt).toLocaleString()}`,
+      `Engineer Countersigned: ${
+        ag.engineerCountersignedName && ag.engineerCountersignedAt
+          ? `${ag.engineerCountersignedName} on ${new Date(ag.engineerCountersignedAt).toLocaleString()}`
+          : 'Pending Engineer Countersign'
+      }`,
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ShowDrive-Agreement-${ag.agreementHash}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const handleRunCopyrightScan = async (session: SundayRecordingSubmission, applyAutoDecision: boolean) => {
     setScanningId(session.id);
     setBannerMsg(null);
@@ -1993,6 +2099,30 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
         </div>
       </div>
 
+      {trialRecordingLockMsg && (
+        <div className="shrink-0 mx-3 mt-2 px-3 py-2 rounded-xl bg-amber-950/55 border border-amber-500/45 text-amber-100 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <span className="leading-snug">{trialRecordingLockMsg}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenSubscriptionModal && (
+              <button
+                type="button"
+                onClick={onOpenSubscriptionModal}
+                className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+              >
+                Pay Cost of Use or Subscribe
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTrialRecordingLockMsg(null)}
+              className="px-2 py-1 rounded-lg bg-neutral-900/70 hover:bg-neutral-800 text-neutral-300 text-[11px] cursor-pointer"
+            >
+              Keep Locked
+            </button>
+          </div>
+        </div>
+      )}
+
       {bannerMsg && (
         <div
           className={`shrink-0 mx-3 mt-2 px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-between gap-2 ${
@@ -2197,6 +2327,121 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
                       </button>
                     </div>
                   </div>
+
+                  {/* TWO-PARTY RECORDING SERVICES AGREEMENT (PERFORMER + ENGINEER SIGN-OFF) */}
+                  {selectedSession.serviceAgreement && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs space-y-2 ${
+                        selectedSession.serviceAgreement.status === 'fully_executed'
+                          ? 'bg-emerald-950/30 border-emerald-500/40'
+                          : 'bg-amber-950/30 border-amber-500/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-white flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>Two-Party Recording Agreement</span>
+                          <span className="font-mono text-[10px] text-slate-400">
+                            #{selectedSession.serviceAgreement.agreementHash}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold uppercase ${
+                            selectedSession.serviceAgreement.status === 'fully_executed'
+                              ? 'text-emerald-300'
+                              : 'text-amber-300'
+                          }`}
+                        >
+                          {selectedSession.serviceAgreement.status === 'fully_executed'
+                            ? 'Fully Executed (Both Signed)'
+                            : 'Awaiting Engineer Countersign'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+                          <span className="text-[10px] text-slate-400 block">Performer / Band Signed</span>
+                          <span className="font-semibold text-white block">
+                            {selectedSession.serviceAgreement.performerSignedName}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {new Date(selectedSession.serviceAgreement.performerSignedAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+                          <span className="text-[10px] text-slate-400 block">Engineer Countersignature</span>
+                          {selectedSession.serviceAgreement.engineerCountersignedName ? (
+                            <>
+                              <span className="font-semibold text-emerald-300 block">
+                                {selectedSession.serviceAgreement.engineerCountersignedName}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {selectedSession.serviceAgreement.engineerCountersignedAt
+                                  ? new Date(selectedSession.serviceAgreement.engineerCountersignedAt).toLocaleString()
+                                  : ''}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-amber-300 font-medium">Pending your sign-off</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {selectedSession.serviceAgreement.status !== 'fully_executed' && (
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-0.5">
+                          <input
+                            type="text"
+                            value={
+                              engineerSignName ||
+                              pricing.engineerAccount?.engineerDisplayName ||
+                              ''
+                            }
+                            onChange={(e) => setEngineerSignName(e.target.value)}
+                            placeholder="Type your legal / engineer name to countersign"
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={countersigningId === selectedSession.id}
+                            onClick={() => void handleCountersignAgreement(selectedSession)}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          >
+                            {countersigningId === selectedSession.id
+                              ? 'Signing…'
+                              : 'Countersign Agreement'}
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowAgreementClauses((v) => !v)}
+                          className="text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
+                        >
+                          {showAgreementClauses ? 'Hide Contract Clauses' : 'View Full Signed Clauses'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSignedAgreement(selectedSession)}
+                          className="text-[11px] text-slate-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Download Copy</span>
+                        </button>
+                      </div>
+
+                      {showAgreementClauses && (
+                        <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-300 bg-slate-950/70 p-2.5 rounded-lg border border-slate-800">
+                          {selectedSession.serviceAgreement.clauses.map((clause, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              {clause}
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  )}
 
                   {selectedSession.copyrightScan ? (
                     <div

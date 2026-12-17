@@ -21,6 +21,7 @@ import {
   verifyRecordingSessionCheckout,
 } from './stripeConnectService.js';
 import type {
+  EngineerLiveOfferBroadcast,
   EngineerPayoutAccountStatus,
   EventSlotSummary,
   RecordingEventSchedule,
@@ -28,12 +29,27 @@ import type {
   RecordingSessionFormat,
   RecordingSessionPricing,
   RecordingSubmissionStatus,
+  ServiceContractAgreement,
   SundayRecordingSubmission,
+  TrialMeteredMetric,
 } from '../types/index.js';
+
+export interface TrialQuotaCheckResult {
+  allowed: boolean;
+  isTrial: boolean;
+  used: number;
+  limit: number | null;
+  metric?: TrialMeteredMetric;
+  payPerUsePriceStr?: string;
+  topUpQuantity?: number;
+  error?: string;
+}
 
 interface RecordingSessionsRouterDeps {
   requireHostMutationAuth: (req: Request, res: Response, next: () => void) => void;
   isRequestFromHost: (req: Request) => boolean;
+  checkTrialQuota?: (req: Request, metric: TrialMeteredMetric) => TrialQuotaCheckResult;
+  onLiveOfferChanged?: (offer: EngineerLiveOfferBroadcast | null) => void;
 }
 
 interface StoredSubmissionRecord extends SundayRecordingSubmission {
@@ -863,6 +879,7 @@ function toPublicSubmission(
     singerOptInConfirmed: rec.singerOptInConfirmed,
     singerOptInTimestamp: rec.singerOptInTimestamp,
     ownershipAttestationConfirmed: rec.ownershipAttestationConfirmed,
+    serviceAgreement: rec.serviceAgreement,
     status: rec.status,
     checkInCode: includePrivateDownloadToken ? rec.checkInCode : undefined,
     hostNote: rec.hostNote,
@@ -1062,8 +1079,159 @@ async function applyDecisionAndNotify(
   return { emailResult, slotWarning };
 }
 
+export function buildLiveEngineerOfferBroadcast(
+  pricing: RecordingSessionPricing,
+  engineerAccount: EngineerPayoutAccountStatus
+): EngineerLiveOfferBroadcast {
+  const mkt = pricing.engineerMarketplace;
+  const audioSingle = computeSessionPriceBreakdown({
+    packageTier: 'single_song',
+    format: 'audio_only',
+    config: mkt,
+    currency: pricing.currency,
+  });
+  const videoSingle = computeSessionPriceBreakdown({
+    packageTier: 'single_song',
+    format: 'audio_video',
+    config: mkt,
+    currency: pricing.currency,
+  });
+  const isLive = Boolean(mkt.enabled && mkt.liveForContracting);
+
+  return {
+    live: isLive,
+    engineerId: engineerAccount.stripeAccountId || 'house_engineer',
+    engineerDisplayName: engineerAccount.engineerDisplayName || 'ShowDrive House Engineer',
+    engineerBio:
+      engineerAccount.engineerBio ||
+      'Live multi-input board capture, vocal/band mixing, and synced stage video production.',
+    currency: pricing.currency || 'CAD',
+    startingAudioPriceCents: audioSingle.artistTotalCents,
+    startingAudioVideoPriceCents: videoSingle.artistTotalCents,
+    tickerMessage:
+      (mkt.tickerPromoText || '').trim() ||
+      'Get your song recorded & on video live tonight!',
+    turnaroundDays: mkt.turnaroundDays ?? 5,
+    customContractTerms: (mkt.customContractTerms || '').trim() || undefined,
+    depositPercent: mkt.depositPercent ?? 50,
+    balanceDeadlineHours: mkt.balanceDeadlineHours ?? 72,
+    updatedAt: Date.now(),
+  };
+}
+
+export function getCurrentLiveEngineerOffer(): EngineerLiveOfferBroadcast | null {
+  try {
+    const db = loadDb();
+    const offer = buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount);
+    return offer.live ? offer : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildAllTierPriceBreakdowns(pricing: RecordingSessionPricing) {
+  const tiers: RecordingPackageTierId[] = ['single_song', 'jam_set', 'half_show', 'full_show'];
+  return tiers.map((tierId) => {
+    const meta = PACKAGE_TIER_META[tierId];
+    return {
+      packageTier: tierId,
+      label: meta.label,
+      durationMinutes: meta.durationMinutes,
+      audioOnly: computeSessionPriceBreakdown({
+        packageTier: tierId,
+        format: 'audio_only',
+        config: pricing.engineerMarketplace,
+        currency: pricing.currency,
+      }),
+      audioVideo: computeSessionPriceBreakdown({
+        packageTier: tierId,
+        format: 'audio_video',
+        config: pricing.engineerMarketplace,
+        currency: pricing.currency,
+      }),
+    };
+  });
+}
+
+function buildServiceAgreementRecord(params: {
+  engineerDisplayName: string;
+  engineerId?: string;
+  performerLegalName: string;
+  bandOrActName: string;
+  songTitle: string;
+  sessionDate: string;
+  packageTier: RecordingPackageTierId;
+  format: RecordingSessionFormat;
+  agreedTotalCents: number;
+  depositCents: number;
+  balanceCents: number;
+  currency: string;
+  turnaroundDays: number;
+  balanceDeadlineHours: number;
+  customEngineerTerms?: string;
+  signedAt: number;
+}): ServiceContractAgreement {
+  const meta = PACKAGE_TIER_META[params.packageTier];
+  const fmtMoney = (cents: number) => `$${(cents / 100).toFixed(2)} ${params.currency}`;
+  const formatLabel = params.format === 'audio_video' ? 'Audio + Synced Stage Video' : 'Audio Master Only (.WAV)';
+  const clauses: string[] = [
+    `Scope of Work: Independent Engineer "${params.engineerDisplayName}" agrees to record, mix, and deliver "${params.songTitle}" for "${params.bandOrActName}" under the ${meta.label} (${formatLabel}) package on or around ${params.sessionDate}.`,
+    `Agreed Pricing & Escrow: Total fee is ${fmtMoney(params.agreedTotalCents)} (Stage 1 Deposit: ${fmtMoney(params.depositCents)}; Remaining Balance upon delivery: ${fmtMoney(params.balanceCents)}). Funds are processed via ShowDrive escrow; the engineer receives 100% of their set engineering fee upon master delivery and release/balance settlement.`,
+    `Delivery & Final Balance Window: Engineer commits to deliver the reviewed master link within ${params.turnaroundDays} day(s) of the live capture. Performer agrees to review and settle any remaining balance within ${params.balanceDeadlineHours} hours of master delivery.`,
+    `100% Artist Copyright Ownership: Performer/Band warrants that the song and backing tracks are 100% original or properly licensed and retains full copyright and master ownership upon payment. Engineer acts solely as an independent audio/video contractor.`,
+  ];
+  if (params.customEngineerTerms && params.customEngineerTerms.trim()) {
+    clauses.push(`Engineer Studio Terms: ${params.customEngineerTerms.trim()}`);
+  }
+
+  const hashPayload = JSON.stringify({
+    v: '2026-01',
+    engineer: params.engineerDisplayName,
+    performer: params.performerLegalName,
+    band: params.bandOrActName,
+    song: params.songTitle,
+    date: params.sessionDate,
+    tier: params.packageTier,
+    format: params.format,
+    total: params.agreedTotalCents,
+    clauses,
+    signedAt: params.signedAt,
+  });
+  const agreementHash = crypto.createHash('sha256').update(hashPayload).digest('hex').slice(0, 16).toUpperCase();
+
+  return {
+    agreementVersion: '2026.1',
+    agreementHash,
+    engineerDisplayName: params.engineerDisplayName,
+    engineerId: params.engineerId,
+    performerLegalName: params.performerLegalName,
+    bandOrActName: params.bandOrActName,
+    songTitle: params.songTitle,
+    sessionDate: params.sessionDate,
+    packageTier: params.packageTier,
+    packageLabel: meta.label,
+    format: params.format,
+    agreedTotalCents: params.agreedTotalCents,
+    depositCents: params.depositCents,
+    balanceCents: params.balanceCents,
+    currency: params.currency,
+    turnaroundDays: params.turnaroundDays,
+    customEngineerTerms: params.customEngineerTerms?.trim() || undefined,
+    clauses,
+    performerSignedName: params.performerLegalName,
+    performerSignedAt: params.signedAt,
+    status: 'awaiting_engineer_countersign',
+  };
+}
+
 export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps): Router {
   const router = express.Router();
+
+  const emitLiveOfferUpdate = (db: ReturnType<typeof loadDb>) => {
+    if (!deps.onLiveOfferChanged) return;
+    const offer = buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount);
+    deps.onLiveOfferChanged(offer.live ? offer : null);
+  };
 
   // Periodic background sweep (every 5 minutes) to settle expired deposit deadlines or auto-release review holds
   const sweepTimer = setInterval(() => {
@@ -1073,11 +1241,57 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   }, 5 * 60 * 1000);
   if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
 
+  // Public live engineer offer + per-tier pricing sheet for the Singer App scrolling ticker & pricing modal
+  router.get('/live-offer', (_req: Request, res: Response) => {
+    const db = loadDb();
+    const liveOffer = buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount);
+    res.json({
+      liveOffer,
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      tierBreakdowns: buildAllTierPriceBreakdowns(db.pricing),
+      stripeConfigured: isStripeConfigured(),
+    });
+  });
+
+  // Host toggles "Go Live for Contracting" & custom scrolling singer ticker / contract terms
+  router.post('/contracting/toggle-live', deps.requireHostMutationAuth, (req: Request, res: Response) => {
+    const body = req.body || {};
+    const db = loadDb();
+    const nextLive = typeof body.liveForContracting === 'boolean' ? body.liveForContracting : !db.pricing.engineerMarketplace.liveForContracting;
+
+    const nextMkt = normalizeEngineerMarketplace({
+      ...db.pricing.engineerMarketplace,
+      enabled: nextLive ? true : db.pricing.engineerMarketplace.enabled,
+      liveForContracting: nextLive,
+      ...(typeof body.tickerPromoText === 'string' ? { tickerPromoText: body.tickerPromoText } : {}),
+      ...(body.turnaroundDays !== undefined ? { turnaroundDays: Number(body.turnaroundDays) } : {}),
+      ...(typeof body.customContractTerms === 'string' ? { customContractTerms: body.customContractTerms } : {}),
+      wentLiveAt: nextLive ? Date.now() : db.pricing.engineerMarketplace.wentLiveAt,
+    });
+
+    db.pricing = normalizePricing({
+      ...db.pricing,
+      engineerMarketplace: nextMkt,
+    });
+    saveDb(db);
+    emitLiveOfferUpdate(db);
+
+    const liveOffer = buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount);
+    res.json({
+      ok: true,
+      liveOffer,
+      engineerMarketplace: db.pricing.engineerMarketplace,
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+    });
+  });
+
   // Public pricing, schedule, take-tier & engineer marketplace info
   router.get('/pricing', (_req: Request, res: Response) => {
     const db = loadDb();
     res.json({
       pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      liveOffer: buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount),
+      tierBreakdowns: buildAllTierPriceBreakdowns(db.pricing),
       stripeConfigured: isStripeConfigured(),
     });
   });
@@ -1172,8 +1386,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
 
     db.pricing = nextPricing;
     saveDb(db);
+    emitLiveOfferUpdate(db);
     res.json({
       ok: true,
+      liveOffer: buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount),
       pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
     });
   });
@@ -1257,7 +1473,12 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
           : db.engineerAccount.contractorAgreementAcceptedAt,
     };
     saveDb(db);
-    res.json({ ok: true, engineerAccount: db.engineerAccount });
+    emitLiveOfferUpdate(db);
+    res.json({
+      ok: true,
+      engineerAccount: db.engineerAccount,
+      liveOffer: buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount),
+    });
   });
 
   // Host starts or resumes Stripe Connect Express onboarding (Canadian bank + ID verification)
@@ -1508,6 +1729,28 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         proofMimeType = mimeForExt(ext);
       }
 
+      const performerSignedName =
+        sanitizeText(body.performerSignedName, 120) || singerName || bandName;
+
+      const serviceAgreement = buildServiceAgreementRecord({
+        engineerDisplayName: db.engineerAccount.engineerDisplayName || 'ShowDrive House Engineer',
+        engineerId: db.engineerAccount.stripeAccountId || 'house_engineer',
+        performerLegalName: performerSignedName,
+        bandOrActName: bandName,
+        songTitle,
+        sessionDate,
+        packageTier,
+        format,
+        agreedTotalCents: baseFeeCents,
+        depositCents: priceBreakdown ? priceBreakdown.depositDueCents : baseFeeCents,
+        balanceCents: priceBreakdown ? priceBreakdown.remainingBalanceDueCents : 0,
+        currency: db.pricing.currency,
+        turnaroundDays: db.pricing.engineerMarketplace.turnaroundDays ?? 5,
+        balanceDeadlineHours: db.pricing.engineerMarketplace.balanceDeadlineHours ?? 72,
+        customEngineerTerms: db.pricing.engineerMarketplace.customContractTerms,
+        signedAt: now,
+      });
+
       const record: StoredSubmissionRecord = {
         id,
         singerId,
@@ -1530,6 +1773,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         singerOptInConfirmed: true,
         singerOptInTimestamp: now,
         ownershipAttestationConfirmed: true,
+        serviceAgreement,
         status: 'pending_review',
         hasWavFile: Boolean(wavStoredFile),
         wavStoredFile,
@@ -1834,6 +2078,26 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         return;
       }
 
+      if (deps.checkTrialQuota) {
+        const quota = deps.checkTrialQuota(req, 'aiCopyrightScansUsed');
+        if (!quota.allowed) {
+          res.status(402).json({
+            trialQuotaExceeded: true,
+            requiresUpgrade: true,
+            payPerUseAvailable: true,
+            metric: 'aiCopyrightScansUsed',
+            used: quota.used,
+            limit: quota.limit,
+            payPerUsePriceStr: quota.payPerUsePriceStr,
+            topUpQuantity: quota.topUpQuantity,
+            error:
+              quota.error ||
+              `Free Trial AI Copyright Scan limit reached (${quota.used}/${quota.limit}). Pay cost-of-use (${quota.payPerUsePriceStr || '$2.99'}) for more scans or subscribe to unlock unlimited scans. Free booth tools remain unlocked.`,
+          });
+          return;
+        }
+      }
+
       const report = await runCopyrightInfringementScan({
         bandName: rec.bandName,
         songTitle: rec.songTitle,
@@ -1886,6 +2150,59 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       const status = /API_KEY_INVALID|PERMISSION_DENIED|not configured/i.test(msg) ? 503 : 500;
       res.status(status).json({ error: msg });
     }
+  });
+
+  // Host / Engineer countersigns the two-party Recording Services Agreement with the performer/band
+  router.post('/:id/countersign', deps.requireHostMutationAuth, (req: Request, res: Response) => {
+    const id = sanitizeText(req.params.id, 64);
+    const body = req.body || {};
+    const db = loadDb();
+    const rec = db.submissions.find((s) => s.id === id);
+    if (!rec) {
+      res.status(404).json({ error: 'Submission not found.' });
+      return;
+    }
+
+    const now = Date.now();
+    const engineerSignedName =
+      sanitizeText(body.engineerSignedName, 120) ||
+      db.engineerAccount.engineerDisplayName ||
+      'ShowDrive House Engineer';
+
+    if (!rec.serviceAgreement) {
+      rec.serviceAgreement = buildServiceAgreementRecord({
+        engineerDisplayName: engineerSignedName,
+        engineerId: db.engineerAccount.stripeAccountId || 'house_engineer',
+        performerLegalName: rec.singerName || rec.bandName,
+        bandOrActName: rec.bandName,
+        songTitle: rec.songTitle,
+        sessionDate: rec.sessionDate,
+        packageTier: rec.packageTier || 'single_song',
+        format: rec.format,
+        agreedTotalCents: rec.totalBilledCents ?? rec.feeCents,
+        depositCents: rec.priceBreakdown?.depositDueCents ?? rec.feeCents,
+        balanceCents: rec.priceBreakdown?.remainingBalanceDueCents ?? 0,
+        currency: rec.currency,
+        turnaroundDays: db.pricing.engineerMarketplace.turnaroundDays ?? 5,
+        balanceDeadlineHours: db.pricing.engineerMarketplace.balanceDeadlineHours ?? 72,
+        customEngineerTerms: db.pricing.engineerMarketplace.customContractTerms,
+        signedAt: rec.singerOptInTimestamp || rec.createdAt || now,
+      });
+    }
+
+    rec.serviceAgreement = {
+      ...rec.serviceAgreement,
+      engineerCountersignedName: engineerSignedName,
+      engineerCountersignedAt: now,
+      status: 'fully_executed',
+    };
+    rec.updatedAt = now;
+    saveDb(db);
+
+    res.json({
+      ok: true,
+      submission: toPublicSubmission(rec, true, true),
+    });
   });
 
   // Host logs Live Takes / Retakes ($20 One-Shot -> +$10 Retake #2 -> +$30 per Take 3+)
@@ -2041,6 +2358,26 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       if (!rec) {
         res.status(404).json({ error: 'Session not found.' });
         return;
+      }
+
+      if (deps.checkTrialQuota) {
+        const quota = deps.checkTrialQuota(req, 'songVideoRecordingsUsed');
+        if (!quota.allowed) {
+          res.status(402).json({
+            trialQuotaExceeded: true,
+            requiresUpgrade: true,
+            payPerUseAvailable: true,
+            metric: 'songVideoRecordingsUsed',
+            used: quota.used,
+            limit: quota.limit,
+            payPerUsePriceStr: quota.payPerUsePriceStr,
+            topUpQuantity: quota.topUpQuantity,
+            error:
+              quota.error ||
+              `Free Trial Song & Video recording limit reached (${quota.used}/${quota.limit}). Pay cost-of-use (${quota.payPerUsePriceStr || '$4.99'}) for additional recordings or subscribe to unlock unlimited recording exports. Live MIDI/VB-Cable routing and free booth tools stay unlocked.`,
+          });
+          return;
+        }
       }
 
       const now = Date.now();

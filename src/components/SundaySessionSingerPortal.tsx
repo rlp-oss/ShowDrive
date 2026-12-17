@@ -39,6 +39,8 @@ interface SundaySessionSingerPortalProps {
   singerId: string;
   singerName: string;
   singerEmail?: string;
+  preselectedTier?: RecordingPackageTierId | null;
+  preselectedFormat?: RecordingSessionFormat | null;
 }
 
 function getNextWeekSundayIso(): string {
@@ -219,6 +221,8 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
   singerId,
   singerName,
   singerEmail: initialEmail,
+  preselectedTier,
+  preselectedFormat,
 }) => {
   const [subTab, setSubTab] = useState<'submit' | 'sessions' | 'downloads'>('submit');
   const [pricing, setPricing] = useState<RecordingSessionPricing>({
@@ -255,7 +259,7 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
   const [loadingList, setLoadingList] = useState(false);
 
   // Submission Form State
-  const [packageTier, setPackageTier] = useState<RecordingPackageTierId>('single_song');
+  const [packageTier, setPackageTier] = useState<RecordingPackageTierId>(preselectedTier || 'single_song');
   const [checkoutBusyId, setCheckoutBusyId] = useState<string | null>(null);
   const [releasingId, setReleasingId] = useState<string | null>(null);
   const [termsAcceptedBySub, setTermsAcceptedBySub] = useState<Record<string, boolean>>({});
@@ -266,7 +270,9 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
   } | null>(null);
   const [singerOptInConfirmed, setSingerOptInConfirmed] = useState(false);
   const [ownershipAttestationConfirmed, setOwnershipAttestationConfirmed] = useState(false);
-  const [format, setFormat] = useState<RecordingSessionFormat>('audio_only');
+  const [performerSignedName, setPerformerSignedName] = useState(singerName || '');
+  const [serviceAgreementAccepted, setServiceAgreementAccepted] = useState(false);
+  const [format, setFormat] = useState<RecordingSessionFormat>(preselectedFormat || 'audio_only');
   const [bandName, setBandName] = useState('');
   const [songTitle, setSongTitle] = useState('');
   const [email, setEmail] = useState(initialEmail || '');
@@ -281,6 +287,59 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (preselectedTier) {
+      setPackageTier(preselectedTier);
+      setSubTab('submit');
+    }
+  }, [preselectedTier]);
+
+  useEffect(() => {
+    if (preselectedFormat) {
+      setFormat(preselectedFormat);
+      setSubTab('submit');
+    }
+  }, [preselectedFormat]);
+
+  const downloadAgreementCopy = (sub: SundayRecordingSubmission) => {
+    const ag = sub.serviceAgreement;
+    if (!ag) return;
+    const lines = [
+      'SHOWDRIVE RECORDING SERVICES AGREEMENT',
+      `Version: ${ag.agreementVersion}`,
+      `Agreement Hash: ${ag.agreementHash}`,
+      `Status: ${ag.status === 'fully_executed' ? 'FULLY EXECUTED (BOTH PARTIES SIGNED)' : 'SIGNED BY PERFORMER — AWAITING ENGINEER COUNTERSIGN'}`,
+      '',
+      `Engineer / Studio: ${ag.engineerDisplayName}`,
+      `Performer / Band Legal Signer: ${ag.performerLegalName}`,
+      `Band / Act: ${ag.bandOrActName}`,
+      `Song Title: ${ag.songTitle}`,
+      `Session Date: ${ag.sessionDate}`,
+      `Package: ${ag.packageLabel} (${ag.format === 'audio_video' ? 'Audio + Synced Stage Video' : 'Audio Master .WAV'})`,
+      `Agreed Total: ${formatMoney(ag.agreedTotalCents, ag.currency)}`,
+      `Deposit Due at Booking: ${formatMoney(ag.depositCents, ag.currency)} | Remaining Balance: ${formatMoney(ag.balanceCents, ag.currency)}`,
+      `Target Turnaround: ${ag.turnaroundDays} days`,
+      '',
+      'AGREED TERMS & CLAUSES:',
+      ...ag.clauses.map((c, idx) => `${idx + 1}. ${c}`),
+      ...(ag.customEngineerTerms ? ['', `ENGINEER CUSTOM STUDIO TERMS: ${ag.customEngineerTerms}`] : []),
+      '',
+      `Performer Signature: ${ag.performerSignedName} (${new Date(ag.performerSignedAt).toISOString()})`,
+      ag.engineerCountersignedName
+        ? `Engineer Countersignature: ${ag.engineerCountersignedName} (${new Date(ag.engineerCountersignedAt || Date.now()).toISOString()})`
+        : 'Engineer Countersignature: Pending',
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ShowDrive-Agreement-${sub.songTitle.replace(/[^a-z0-9]+/gi, '-')}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   // Phone Video Recorder State
   const [recordingForSessionId, setRecordingForSessionId] = useState<string | null>(null);
@@ -516,6 +575,14 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       setSubmitError('Please confirm 100% original song ownership and master backing track rights.');
       return;
     }
+    if (!performerSignedName.trim() || performerSignedName.trim().length < 2) {
+      setSubmitError('Please type your full legal name to sign the Two-Party Recording Services Agreement.');
+      return;
+    }
+    if (!serviceAgreementAccepted) {
+      setSubmitError('Please review and accept the Two-Party Recording Services Agreement with the session engineer.');
+      return;
+    }
     if (!wavFile) {
       setSubmitError('Please attach your original .wav backing track file for host review.');
       return;
@@ -555,6 +622,8 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
           proofOfOwnershipText: proofOfOwnershipText.trim(),
           singerOptInConfirmed: true,
           ownershipAttestationConfirmed: true,
+          performerSignedName: performerSignedName.trim(),
+          serviceAgreementAccepted: true,
           wavFileBase64,
           wavFileName: wavFile.name,
           proofFileBase64,
@@ -595,6 +664,7 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       setProofFile(null);
       setSingerOptInConfirmed(false);
       setOwnershipAttestationConfirmed(false);
+      setServiceAgreementAccepted(false);
       setSubTab('sessions');
     } catch (err: any) {
       setSubmitError(err?.message || 'Submission failed.');
@@ -1268,6 +1338,69 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
             </label>
           </div>
 
+          {/* TWO-PARTY RECORDING SERVICES AGREEMENT SIGN-OFF */}
+          <div className="p-3.5 rounded-2xl bg-slate-950/95 border border-emerald-500/40 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="text-[11px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Two-Party Recording Services Agreement</span>
+              </div>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
+                {activeMarketplace.turnaroundDays || 5}-Day Delivery
+              </span>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 text-[11px] text-slate-300 space-y-1 leading-relaxed">
+              <div>
+                <strong className="text-white">Contracting Engineer:</strong>{' '}
+                {pricing.engineerAccount?.engineerDisplayName || 'ShowDrive House Engineer'}
+              </div>
+              <div>
+                <strong className="text-white">Agreed Package &amp; Rate:</strong>{' '}
+                {PACKAGE_TIER_LABELS[packageTier]} ({format === 'audio_video' ? 'Audio + Synced Stage Video' : 'Audio Master .WAV'}) —{' '}
+                <span className="font-mono font-bold text-amber-300">
+                  {formatMoney(activeBreakdown.artistTotalCents, pricing.currency)}
+                </span>
+              </div>
+              <div>
+                <strong className="text-white">Rights &amp; Countersignature:</strong> You retain 100% copyright ownership of your composition and masters. Submitting attaches your digital signature; your engineer countersigns prior to capture to execute the agreement.
+              </div>
+              {activeMarketplace.customContractTerms && (
+                <div className="pt-1 border-t border-neutral-800 text-amber-200">
+                  <strong className="text-amber-300">Engineer Custom Terms:</strong>{' '}
+                  {activeMarketplace.customContractTerms}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                Performer / Band Representative Digital Signature (Full Legal Name) *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={120}
+                value={performerSignedName}
+                onChange={(e) => setPerformerSignedName(e.target.value)}
+                placeholder="Type your full legal name to sign"
+                className="w-full px-3 py-2 rounded-xl bg-neutral-950 border border-emerald-500/40 text-xs text-white font-semibold focus:outline-none focus:border-emerald-400"
+              />
+            </div>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={serviceAgreementAccepted}
+                onChange={(e) => setServiceAgreementAccepted(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-emerald-400 rounded cursor-pointer shrink-0"
+              />
+              <span className="text-[11px] text-slate-200 leading-snug">
+                I agree to the engineer&apos;s quoted rate (<strong>{formatMoney(activeBreakdown.artistTotalCents, pricing.currency)}</strong>), turnaround schedule, and escrow release terms, and sign this Recording Services Agreement electronically.
+              </span>
+            </label>
+          </div>
+
           {submitError && (
             <div className="p-3 rounded-xl bg-red-950/70 border border-red-500/40 text-red-200 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
@@ -1434,6 +1567,42 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                     </span>
                   </div>
                 </div>
+
+                {/* TWO-PARTY AGREEMENT EXECUTION STATUS & DOWNLOAD */}
+                {sub.serviceAgreement && (
+                  <div className="p-2.5 rounded-2xl bg-neutral-950/90 border border-neutral-800 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <FileText
+                        className={`w-4 h-4 shrink-0 ${
+                          sub.serviceAgreement.status === 'fully_executed'
+                            ? 'text-emerald-400'
+                            : 'text-amber-400'
+                        }`}
+                      />
+                      <div className="text-[11px] min-w-0">
+                        <div className="font-bold text-white">
+                          {sub.serviceAgreement.status === 'fully_executed'
+                            ? 'Agreement Fully Executed (Both Parties Signed)'
+                            : 'Agreement Signed by You · Awaiting Engineer Countersign'}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          Performer: {sub.serviceAgreement.performerSignedName}
+                          {sub.serviceAgreement.engineerCountersignedName
+                            ? ` · Engineer: ${sub.serviceAgreement.engineerCountersignedName}`
+                            : ` · Engineer: ${sub.serviceAgreement.engineerDisplayName}`}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => downloadAgreementCopy(sub)}
+                      className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-slate-200 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer shrink-0"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Agreement .txt</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* STAGE 1: INITIAL STRIPE CHECKOUT (DEPOSIT OR FULL) */}
                 {canInitialCheckout && (

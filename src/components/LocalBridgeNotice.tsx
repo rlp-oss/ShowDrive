@@ -13,12 +13,15 @@ import {
   Copy,
   Check,
   MonitorDown,
+  FolderPlus,
 } from 'lucide-react';
 import {
   subscribeToOpenLocalBridgeGuide,
   useLocalBridgeStatus,
 } from '../utils/localBridgeStatus';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { hasDawBridgeAccess } from '../data/subscriptionPlans';
+import type { HostSubscriptionStatus } from '../types';
 
 interface LocalBridgeStatusPillProps {
   /** 'header' keeps ultra-compact mobile styling for <400px viewports; 'toolbar' fits inside DAW Bridge header */
@@ -173,48 +176,201 @@ export const LocalBridgeCalloutBanner: React.FC<LocalBridgeCalloutBannerProps> =
   );
 };
 
-function downloadBridgeLauncherScript(os: 'mac' | 'win') {
-  const isMac = os === 'mac';
-  const filename = isMac ? 'showdrive-local-bridge.command' : 'showdrive-local-bridge.bat';
-  const content = isMac
-    ? [
-        '#!/bin/bash',
-        'echo "=========================================="',
-        'echo " ShowDrive Local Bridge Setup (macOS)"',
-        'echo "=========================================="',
-        'echo ""',
-        'echo "1. Ensure Node.js 20+ is installed (https://nodejs.org)"',
-        'echo "2. In your ShowDrive project folder, run: npm install && npm run dev"',
-        'echo "3. Enable macOS Audio MIDI Setup -> IAC Driver Bus 1 for DAW MIDI sync"',
-        'echo "4. Install BlackHole 2ch (https://existential.audio/blackhole) for loopback audio"',
-        'echo ""',
-        'if [ -f "./package.json" ]; then',
-        '  echo "Detected ShowDrive workspace — starting local booth server on http://localhost:3000..."',
-        '  npm run dev',
-        'else',
-        '  echo "Place this launcher inside your cloned ShowDrive directory and double-click to start."',
-        '  read -p "Press Enter to close..."',
-        'fi',
-      ].join('\n')
-    : [
-        '@echo off',
-        'echo ==========================================',
-        'echo  ShowDrive Local Bridge Setup (Windows)',
-        'echo ==========================================',
-        'echo.',
-        'echo 1. Ensure Node.js 20+ is installed (https://nodejs.org)',
-        'echo 2. Install loopMIDI (virtual MIDI) and VB-Cable / VoiceMeeter (audio loopback)',
-        'echo 3. Place this launcher in your ShowDrive folder and double-click to start',
-        'echo.',
-        'if exist "package.json" (',
-        '  echo Starting local ShowDrive booth server on http://localhost:3000...',
-        '  npm run dev',
-        ') else (',
-        '  echo Clone ShowDrive locally, then run: npm install && npm run dev',
-        '  pause',
-        ')',
-      ].join('\r\n');
+interface BridgeInstallerOptions {
+  createDocumentsFolder: boolean;
+  installDawDrivers: boolean;
+}
 
+const SHOWDRIVE_DOCUMENTS_SUBFOLDERS = [
+  'Local Media',
+  'Karaoke',
+  'DJ Crates',
+  'Saved Stems',
+  'DAW Masters',
+  'Sunday Recordings',
+] as const;
+
+function downloadBridgeLauncherScript(os: 'mac' | 'win', options: BridgeInstallerOptions): string {
+  const isMac = os === 'mac';
+  const filename = isMac
+    ? 'ShowDrive-Local-Installer-macOS.command'
+    : 'ShowDrive-Local-Installer-Windows.bat';
+
+  const macLines: string[] = [
+    '#!/bin/bash',
+    'set -u',
+    'echo "===================================================="',
+    'echo "  ShowDrive Local Booth Installer (macOS)"',
+    'echo "===================================================="',
+    'echo ""',
+  ];
+
+  if (options.createDocumentsFolder) {
+    macLines.push(
+      'SHOWDRIVE_DIR="$HOME/Documents/ShowDrive"',
+      'echo "[1/3] Creating ShowDrive workspace in $SHOWDRIVE_DIR..."',
+      'mkdir -p "$SHOWDRIVE_DIR" \\',
+      ...SHOWDRIVE_DOCUMENTS_SUBFOLDERS.map((sub, idx) =>
+        `  "$SHOWDRIVE_DIR/${sub}"${idx < SHOWDRIVE_DOCUMENTS_SUBFOLDERS.length - 1 ? ' \\' : ''}`
+      ),
+      'cat << \'EOF\' > "$SHOWDRIVE_DIR/README.txt"',
+      'ShowDrive Local Booth Workspace',
+      '===============================',
+      'Organized folders created by the ShowDrive installer:',
+      '  - Local Media        : General audio/video media files',
+      '  - Karaoke            : MP3+CDG / MP4 karaoke tracks',
+      '  - DJ Crates          : DJ sets and crate folders',
+      '  - Saved Stems        : 5-stem vocal/instrumental reductions',
+      '  - DAW Masters        : Re-imported External DAW mixes',
+      '  - Sunday Recordings  : Session multitracks and singer deliverables',
+      '',
+      'In ShowDrive, open Local Media Vault and select this Documents/ShowDrive folder.',
+      'EOF',
+      'echo "  -> Created $SHOWDRIVE_DIR and booth subfolders."',
+      'echo ""'
+    );
+  } else {
+    macLines.push(
+      'echo "[1/3] Skipped Documents/ShowDrive folder creation (unchecked)."',
+      'echo ""'
+    );
+  }
+
+  if (options.installDawDrivers) {
+    macLines.push(
+      'echo "[2/3] Installing External DAW Bridge drivers (BlackHole 2ch + IAC MIDI)..."',
+      'if command -v brew >/dev/null 2>&1; then',
+      '  echo "  -> Installing BlackHole 2ch virtual audio loopback via Homebrew..."',
+      '  brew list blackhole-2ch >/dev/null 2>&1 || brew install blackhole-2ch',
+      'else',
+      '  echo "  -> Homebrew not detected. Opening official BlackHole 2ch download page..."',
+      '  open "https://existential.audio/blackhole/"',
+      'fi',
+      'echo "  -> Opening Audio MIDI Setup so you can enable IAC Driver -> Device is online (Bus 1)..."',
+      'open -a "Audio MIDI Setup"',
+      'if [ -d "$HOME/Documents/ShowDrive" ]; then',
+      '  cat << \'EOF\' > "$HOME/Documents/ShowDrive/DAW-Bridge-Setup.txt"',
+      'ShowDrive External DAW Bridge Quick Setup (macOS)',
+      '=================================================',
+      '1. Virtual MIDI: In Audio MIDI Setup -> Window -> Show MIDI Studio -> double-click IAC Driver -> check "Device is online".',
+      '2. Virtual Audio: Select BlackHole 2ch as your DAW output or aggregate device, then pick BlackHole 2ch inside ShowDrive DAW Bridge.',
+      'EOF',
+      'fi',
+      'echo ""'
+    );
+  } else {
+    macLines.push(
+      'echo "[2/3] Skipped External DAW Bridge drivers (not selected / not included in current plan)."',
+      'echo ""'
+    );
+  }
+
+  macLines.push(
+    'echo "[3/3] Checking local ShowDrive booth runner..."',
+    'if [ -f "./package.json" ]; then',
+    '  echo "Detected ShowDrive workspace — starting local booth server on http://localhost:3000..."',
+    '  npm run dev',
+    'else',
+    '  echo "Setup complete! To run the local booth bridge, ensure Node.js 20+ is installed,"',
+    '  echo "then place this script in your ShowDrive folder and double-click to launch."',
+    '  read -p "Press Enter to close..."',
+    'fi'
+  );
+
+  const winLines: string[] = [
+    '@echo off',
+    'setlocal EnableDelayedExpansion',
+    'title ShowDrive Local Booth Installer (Windows)',
+    'echo ====================================================',
+    'echo   ShowDrive Local Booth Installer (Windows)',
+    'echo ====================================================',
+    'echo.',
+  ];
+
+  if (options.createDocumentsFolder) {
+    winLines.push(
+      'set "SHOWDRIVE_DIR=%USERPROFILE%\\Documents\\ShowDrive"',
+      'echo [1/3] Creating ShowDrive workspace in "%SHOWDRIVE_DIR%"...',
+      'if not exist "%SHOWDRIVE_DIR%" mkdir "%SHOWDRIVE_DIR%"',
+      ...SHOWDRIVE_DOCUMENTS_SUBFOLDERS.map(
+        (sub) => `if not exist "%SHOWDRIVE_DIR%\\${sub}" mkdir "%SHOWDRIVE_DIR%\\${sub}"`
+      ),
+      '(',
+      '  echo ShowDrive Local Booth Workspace',
+      '  echo ===============================',
+      '  echo Organized folders created by the ShowDrive installer:',
+      '  echo   - Local Media        : General audio/video media files',
+      '  echo   - Karaoke            : MP3+CDG / MP4 karaoke tracks',
+      '  echo   - DJ Crates          : DJ sets and crate folders',
+      '  echo   - Saved Stems        : 5-stem vocal/instrumental reductions',
+      '  echo   - DAW Masters        : Re-imported External DAW mixes',
+      '  echo   - Sunday Recordings  : Session multitracks and singer deliverables',
+      '  echo.',
+      '  echo In ShowDrive, open Local Media Vault and select your Documents\\ShowDrive folder.',
+      ') > "%SHOWDRIVE_DIR%\\README.txt"',
+      'echo   -^> Created "%SHOWDRIVE_DIR%" and booth subfolders.',
+      'echo.'
+    );
+  } else {
+    winLines.push(
+      'echo [1/3] Skipped Documents\\ShowDrive folder creation (unchecked).',
+      'echo.'
+    );
+  }
+
+  if (options.installDawDrivers) {
+    winLines.push(
+      'echo [2/3] Installing External DAW Bridge drivers (VB-Cable + loopMIDI)...',
+      'where winget >nul 2>nul',
+      'if %errorlevel%==0 (',
+      '  echo   -^> Installing VB-Audio Virtual Cable via winget...',
+      '  winget install --id VB-Audio.VBCable -e --accept-package-agreements --accept-source-agreements',
+      '  if !errorlevel! neq 0 (',
+      '    echo   -^> Opening official VB-Cable download page for manual setup...',
+      '    start "" "https://vb-audio.com/Cable/"',
+      '  )',
+      '  echo   -^> Installing loopMIDI virtual MIDI port driver via winget...',
+      '  winget install --id TobiasErichsen.loopMIDI -e --accept-package-agreements --accept-source-agreements',
+      '  if !errorlevel! neq 0 (',
+      '    echo   -^> Opening official loopMIDI download page for manual setup...',
+      '    start "" "https://www.tobias-erichsen.de/software/loopmidi.html"',
+      '  )',
+      ') else (',
+      '  echo   -^> winget not found. Opening official VB-Cable and loopMIDI download pages...',
+      '  start "" "https://vb-audio.com/Cable/"',
+      '  start "" "https://www.tobias-erichsen.de/software/loopmidi.html"',
+      ')',
+      'if exist "%USERPROFILE%\\Documents\\ShowDrive" (',
+      '  (',
+      '    echo ShowDrive External DAW Bridge Quick Setup (Windows)',
+      '    echo ===================================================',
+      '    echo 1. Open loopMIDI and create a virtual port named "ShowDrive Transport".',
+      '    echo 2. Reboot once if prompted by VB-Cable so "CABLE Input / CABLE Output" appears in Windows Audio.',
+      '    echo 3. Select those MIDI and Audio loopback devices in ShowDrive DAW Bridge and your DAW.',
+      '  ) > "%USERPROFILE%\\Documents\\ShowDrive\\DAW-Bridge-Setup.txt"',
+      ')',
+      'echo.'
+    );
+  } else {
+    winLines.push(
+      'echo [2/3] Skipped External DAW Bridge drivers (not selected / not included in current plan).',
+      'echo.'
+    );
+  }
+
+  winLines.push(
+    'echo [3/3] Checking local ShowDrive booth runner...',
+    'if exist "package.json" (',
+    '  echo Starting local ShowDrive booth server on http://localhost:3000...',
+    '  npm run dev',
+    ') else (',
+    '  echo Setup complete! Ensure Node.js 20+ is installed, then place this installer in your',
+    '  echo ShowDrive folder and double-click to start the local booth server.',
+    '  pause',
+    ')'
+  );
+
+  const content = isMac ? macLines.join('\n') : winLines.join('\r\n');
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -224,9 +380,20 @@ function downloadBridgeLauncherScript(os: 'mac' | 'win') {
   a.click();
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
 }
 
-export const LocalBridgeSetupModal: React.FC = () => {
+interface LocalBridgeSetupModalProps {
+  currentSubscription?: HostSubscriptionStatus | null;
+  userEmail?: string | null;
+  onOpenSubscriptionModal?: () => void;
+}
+
+export const LocalBridgeSetupModal: React.FC<LocalBridgeSetupModalProps> = ({
+  currentSubscription,
+  userEmail,
+  onOpenSubscriptionModal,
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeOs, setActiveOs] = useState<'mac' | 'win'>(() => {
     if (typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent)) {
@@ -234,6 +401,12 @@ export const LocalBridgeSetupModal: React.FC = () => {
     }
     return 'mac';
   });
+  const isFreeTrial =
+    Boolean(currentSubscription?.active && !currentSubscription?.isExpired && currentSubscription?.tier === 'free_trial');
+  const hasFullPaidPlan = hasDawBridgeAccess(currentSubscription, userEmail) && !isFreeTrial;
+  const [createDocumentsFolder, setCreateDocumentsFolder] = useState(true);
+  const [installDawDrivers, setInstallDawDrivers] = useState<boolean>(true);
+  const [lastDownloadedSummary, setLastDownloadedSummary] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [lastProbeMessage, setLastProbeMessage] = useState<string | null>(null);
   const { isConnected, isChecking, dismissed, bridgeVersion, recheck, restoreNotice } =
@@ -243,6 +416,7 @@ export const LocalBridgeSetupModal: React.FC = () => {
   useEffect(() => {
     return subscribeToOpenLocalBridgeGuide(() => {
       setLastProbeMessage(null);
+      setLastDownloadedSummary(null);
       setIsOpen(true);
     });
   }, []);
@@ -259,6 +433,23 @@ export const LocalBridgeSetupModal: React.FC = () => {
   if (!isOpen) return null;
 
   const localRunCommand = 'npm install && npm run dev';
+
+  const handleDownloadInstaller = () => {
+    const filename = downloadBridgeLauncherScript(activeOs, {
+      createDocumentsFolder,
+      installDawDrivers,
+    });
+    const parts: string[] = [];
+    if (createDocumentsFolder) {
+      parts.push(activeOs === 'mac' ? '~/Documents/ShowDrive folder' : 'Documents\\ShowDrive folder');
+    }
+    if (installDawDrivers) {
+      parts.push(activeOs === 'mac' ? 'BlackHole 2ch & IAC MIDI' : 'VB-Cable & loopMIDI');
+    }
+    setLastDownloadedSummary(
+      `Downloaded ${filename}${parts.length > 0 ? ` — configured to install: ${parts.join(' + ')}.` : '.'}`
+    );
+  };
 
   const handleCopyCommand = () => {
     if (navigator.clipboard?.writeText) {
@@ -300,7 +491,7 @@ export const LocalBridgeSetupModal: React.FC = () => {
                 id="local-bridge-modal-title"
                 className="text-base sm:text-lg font-bold text-white leading-tight"
               >
-                ShowDrive Local Bridge &amp; Desktop Setup
+                ShowDrive Local Bridge &amp; Desktop Installer
               </h2>
               <span
                 className={`text-xs font-semibold ${
@@ -311,7 +502,7 @@ export const LocalBridgeSetupModal: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-neutral-400 mt-1">
-              Unlock low-latency ASIO/CoreAudio interfaces, External DAW MIDI &amp; loopback routing, and full local drive library access.
+              Automatically creates your Documents\ShowDrive workspace and installs virtual MIDI &amp; audio loopback drivers (included in the 14-day free trial).
             </p>
           </div>
           <button
@@ -350,7 +541,7 @@ export const LocalBridgeSetupModal: React.FC = () => {
                   {lastProbeMessage ||
                     (isConnected
                       ? 'Low-latency local audio routing, MIDI clock sync, and drive vaults are ready.'
-                      : 'Currently running in browser-only preview mode. Install the desktop bridge to route external DAWs and local drives.')}
+                      : 'Currently running in browser-only preview mode. Run the local installer below to set up folders and drivers.')}
                 </p>
               </div>
             </div>
@@ -365,25 +556,14 @@ export const LocalBridgeSetupModal: React.FC = () => {
             </button>
           </div>
 
-          {/* OS Selector + Download Actions */}
+          {/* OS Selector + Install Components + Download Actions */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-neutral-200 flex items-center gap-1.5">
                 <Laptop className="w-3.5 h-3.5 text-cyan-400" />
-                <span>1. Choose Your Booth Operating System</span>
+                <span>1. Choose OS &amp; Automatic Install Components</span>
               </h3>
               <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-neutral-900 border border-neutral-800">
-                <button
-                  type="button"
-                  onClick={() => setActiveOs('mac')}
-                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                    activeOs === 'mac'
-                      ? 'bg-neutral-800 text-white'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                >
-                  macOS
-                </button>
                 <button
                   type="button"
                   onClick={() => setActiveOs('win')}
@@ -395,18 +575,108 @@ export const LocalBridgeSetupModal: React.FC = () => {
                 >
                   Windows
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveOs('mac')}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    activeOs === 'mac'
+                      ? 'bg-neutral-800 text-white'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  macOS
+                </button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Installer Checkboxes — Both Automatic & Unlocked for All Users (Including 14-Day Free Trial) */}
+            <div className="rounded-xl border border-neutral-800 bg-neutral-900/45 divide-y divide-neutral-800/80 overflow-hidden">
+              {/* Checkbox 1: Documents/ShowDrive folder */}
+              <label className="flex items-start gap-3 p-3.5 cursor-pointer hover:bg-neutral-900/70 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={createDocumentsFolder}
+                  onChange={(e) => setCreateDocumentsFolder(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-neutral-600 bg-neutral-950 text-cyan-400 accent-cyan-400 cursor-pointer shrink-0"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                      <FolderPlus className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      Create ShowDrive Documents Folder
+                    </span>
+                    <code className="text-[11px] font-mono text-cyan-300/90 bg-neutral-950 px-1.5 py-0.5 rounded border border-neutral-800">
+                      {activeOs === 'mac' ? '~/Documents/ShowDrive' : '%USERPROFILE%\\Documents\\ShowDrive'}
+                    </code>
+                  </div>
+                  <p className="text-[11px] text-neutral-400 leading-relaxed">
+                    Automatically creates organized local folders on install: Local Media, Karaoke, DJ Crates, Saved Stems, DAW Masters, and Sunday Recordings.
+                  </p>
+                </div>
+              </label>
+
+              {/* Checkbox 2: Automatic DAW Bridge MIDI + VB-Cable / BlackHole drivers */}
+              <div className="p-3.5 hover:bg-neutral-900/70 transition-colors">
+                <label className="flex items-start gap-3 min-w-0 flex-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={installDawDrivers}
+                    onChange={(e) => setInstallDawDrivers(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-neutral-600 bg-neutral-950 accent-amber-400 cursor-pointer shrink-0"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                        <Cable className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>
+                          {activeOs === 'win'
+                            ? 'Install DAW Bridge Drivers (loopMIDI Virtual MIDI + VB-Cable)'
+                            : 'Install DAW Bridge Drivers (BlackHole 2ch + IAC MIDI Setup)'}
+                        </span>
+                      </span>
+                      <span className="text-[11px] font-medium text-emerald-300">
+                        · Included Automatically in 14-Day Trial
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-neutral-400 leading-relaxed">
+                      {activeOs === 'win'
+                        ? 'Automatically installs loopMIDI for virtual MIDI transport sync and VB-Audio Virtual Cable for low-latency DAW loopback audio.'
+                        : 'Automatically installs BlackHole 2ch audio loopback via Homebrew and launches Audio MIDI Setup to enable IAC Driver Bus 1.'}
+                    </p>
+                  </div>
+                </label>
+
+                {!hasFullPaidPlan && (
+                  <div className="mt-2.5 pl-7 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-neutral-400">
+                    <span>
+                      Live MIDI/VB-Cable routing &amp; free booth tools stay unlocked for your full 2-week trial. Song &amp; video recording exports include free trial limits—pay cost-of-use or subscribe when the limit is up, or leave just that part locked.
+                    </span>
+                    {onOpenSubscriptionModal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          onOpenSubscriptionModal();
+                        }}
+                        className="text-amber-300 hover:text-amber-200 font-semibold underline underline-offset-2 whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer"
+                      >
+                        View Trial Limits &amp; Plans
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => downloadBridgeLauncherScript(activeOs)}
+                onClick={handleDownloadInstaller}
                 className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4 shrink-0" />
                 <span>
-                  Download {activeOs === 'mac' ? 'macOS (.command)' : 'Windows (.bat)'} Launcher
+                  Download {activeOs === 'mac' ? 'macOS Installer (.command)' : 'Windows Installer (.bat)'}
                 </span>
               </button>
 
@@ -416,17 +686,24 @@ export const LocalBridgeSetupModal: React.FC = () => {
                   onClick={() => void install()}
                   className="min-h-[40px] px-3.5 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-semibold text-white inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <MonitorDown className="w-4 h-4 text-cyan-400" />
+                  <MonitorDown className="w-4 h-4 text-cyan-400 shrink-0" />
                   <span>Install Desktop App (Chrome/Edge)</span>
                 </button>
               )}
             </div>
+
+            {lastDownloadedSummary && (
+              <div className="rounded-lg border border-emerald-500/35 bg-emerald-950/25 px-3 py-2 text-[11px] text-emerald-200 flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                <span>{lastDownloadedSummary}</span>
+              </div>
+            )}
           </div>
 
           {/* Setup Steps */}
           <div className="space-y-2.5 pt-2 border-t border-neutral-800">
             <h3 className="text-xs font-bold text-neutral-200">
-              2. Booth Audio, DAW &amp; Local Drive Checklist ({activeOs === 'mac' ? 'macOS' : 'Windows'})
+              2. Booth Audio, DAW &amp; Local Drive Reference ({activeOs === 'mac' ? 'macOS' : 'Windows'})
             </h3>
 
             <div className="divide-y divide-neutral-800/80 rounded-xl border border-neutral-800 bg-neutral-900/40">
@@ -447,7 +724,7 @@ export const LocalBridgeSetupModal: React.FC = () => {
                 <div className="min-w-0 text-xs space-y-0.5">
                   <div className="font-semibold text-white">Local Drive Media Vaults (50,000+ Tracks)</div>
                   <p className="text-neutral-400 leading-relaxed">
-                    Run ShowDrive in desktop Chrome/Edge or via the local host runner to mount external USB/SSD karaoke and DJ folders via the File System Access API with persistent offline caching.
+                    Point Local Media Vault to your newly created <code className="text-neutral-300 font-mono">Documents/ShowDrive</code> workspace or any external USB/SSD karaoke drive via desktop Chrome/Edge.
                   </p>
                 </div>
               </div>

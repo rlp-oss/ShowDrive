@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RoomState, User, SongStatus, SingerSavedSong } from '../types';
+import {
+  RoomState,
+  User,
+  SongStatus,
+  SingerSavedSong,
+  EngineerLiveOfferBroadcast,
+  RecordingPackageTierId,
+  RecordingSessionFormat,
+  SessionPriceBreakdown,
+  RecordingSessionPricing,
+} from '../types';
+import { safeFetchJson } from '../utils/apiHelper';
 import { SongQueueList } from './SongQueueList';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
@@ -12,7 +23,7 @@ import { MusicBingoGuest } from './MusicBingoGuest';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { SingerYouTubeSongbook } from './SingerYouTubeSongbook';
 import { SundaySessionSingerPortal } from './SundaySessionSingerPortal';
-import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video, Youtube, Disc3 } from 'lucide-react';
+import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video, Youtube, Disc3, Mic2, Clock } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
 
@@ -138,6 +149,44 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
   const [scoreViewMode, setScoreViewMode] = useState<'tonight' | 'monthly'>('tonight');
+
+  // Per-Engineer Live Contracting Offer & Pricing Modal State
+  interface LiveOfferApiPayload {
+    liveOffer: EngineerLiveOfferBroadcast;
+    pricing: RecordingSessionPricing;
+    tierBreakdowns: Array<{
+      packageTier: RecordingPackageTierId;
+      label: string;
+      durationMinutes: number;
+      audioOnly: SessionPriceBreakdown;
+      audioVideo: SessionPriceBreakdown;
+    }>;
+  }
+  const [liveOfferData, setLiveOfferData] = useState<LiveOfferApiPayload | null>(null);
+  const [isEngineerPricingModalOpen, setIsEngineerPricingModalOpen] = useState(false);
+  const [preselectedRecordingTier, setPreselectedRecordingTier] = useState<RecordingPackageTierId | null>(null);
+  const [preselectedRecordingFormat, setPreselectedRecordingFormat] = useState<RecordingSessionFormat | null>(null);
+
+  const fetchLiveEngineerOffer = useCallback(async () => {
+    const res = await safeFetchJson<LiveOfferApiPayload>('/api/recording-sessions/live-offer');
+    if (res.ok && res.data) {
+      setLiveOfferData(res.data);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchLiveEngineerOffer();
+  }, [fetchLiveEngineerOffer, roomState.liveEngineerOffer?.updatedAt]);
+
+  const activeLiveOffer: EngineerLiveOfferBroadcast | null =
+    roomState.liveEngineerOffer && roomState.liveEngineerOffer.live
+      ? roomState.liveEngineerOffer
+      : liveOfferData?.liveOffer?.live
+      ? liveOfferData.liveOffer
+      : null;
+
+  const formatOfferPrice = (cents: number, currency: string) =>
+    `$${(cents / 100).toFixed(2)} ${currency || 'CAD'}`;
 
   const { triviaState, currentSong, songQueue, leaderboard, activeAnnouncement, singerProfiles, activePoll, songWishlist = [] } = roomState;
   const currentQuestion = triviaState.currentQuestion;
@@ -321,6 +370,59 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
 
   return (
     <div className="max-w-xl mx-auto w-full space-y-4 pb-20">
+      {/* LIVE ENGINEER CONTRACTING SCROLLING TICKER BANNER */}
+      {activeLiveOffer && (
+        <div className="rounded-2xl bg-gradient-to-r from-cyan-950/95 via-neutral-900 to-amber-950/90 border border-cyan-500/45 shadow-lg shadow-cyan-950/40 overflow-hidden">
+          <div className="flex items-center gap-2 px-2.5 py-2">
+            <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              REC LIVE
+            </span>
+
+            <div className="showdrive-ticker-wrap flex-1 min-w-0 overflow-hidden">
+              <div className="animate-showdrive-ticker text-[11px] font-semibold text-slate-100">
+                <span className="pr-10">
+                  🎙️ {activeLiveOffer.tickerMessage || 'Get your song recorded & on video live tonight!'} —{' '}
+                  <strong className="text-cyan-300">{activeLiveOffer.engineerDisplayName}</strong> • Audio from{' '}
+                  <strong className="text-amber-300 font-mono">
+                    {formatOfferPrice(activeLiveOffer.startingAudioPriceCents, activeLiveOffer.currency)}
+                  </strong>{' '}
+                  · Audio + Video from{' '}
+                  <strong className="text-amber-300 font-mono">
+                    {formatOfferPrice(activeLiveOffer.startingAudioVideoPriceCents, activeLiveOffer.currency)}
+                  </strong>{' '}
+                  • {activeLiveOffer.turnaroundDays}-day turnaround
+                </span>
+                <span className="pr-10" aria-hidden="true">
+                  🎙️ {activeLiveOffer.tickerMessage || 'Get your song recorded & on video live tonight!'} —{' '}
+                  <strong className="text-cyan-300">{activeLiveOffer.engineerDisplayName}</strong> • Audio from{' '}
+                  <strong className="text-amber-300 font-mono">
+                    {formatOfferPrice(activeLiveOffer.startingAudioPriceCents, activeLiveOffer.currency)}
+                  </strong>{' '}
+                  · Audio + Video from{' '}
+                  <strong className="text-amber-300 font-mono">
+                    {formatOfferPrice(activeLiveOffer.startingAudioVideoPriceCents, activeLiveOffer.currency)}
+                  </strong>{' '}
+                  • {activeLiveOffer.turnaroundDays}-day turnaround
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                void fetchLiveEngineerOffer();
+                setIsEngineerPricingModalOpen(true);
+              }}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] font-black tracking-tight transition cursor-pointer flex items-center gap-1 shadow-sm"
+            >
+              <span>Pricing</span>
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* SINGER FORTUNE WHEEL SPINNER NOTIFICATION ALERT (VISUAL & AUDIO) */}
       {isChosenWheelSpinner && (
         <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/30 via-neutral-900 to-purple-600/30 border-2 border-amber-400 shadow-2xl shadow-amber-500/40 space-y-3 animate-bounce">
@@ -1772,6 +1874,8 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           singerId={activeSingerId}
           singerName={activeSingerName}
           singerEmail={currentUser?.email}
+          preselectedTier={preselectedRecordingTier}
+          preselectedFormat={preselectedRecordingFormat}
         />
       )}
 
@@ -2064,6 +2168,189 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
                 className="py-1.5 px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition cursor-pointer"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PER-ENGINEER LIVE RECORDING & VIDEO PRICING SHEET MODAL */}
+      {isEngineerPricingModalOpen && activeLiveOffer && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setIsEngineerPricingModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[90vh] bg-neutral-900 border border-cyan-500/40 rounded-3xl shadow-2xl overflow-hidden flex flex-col animate-fadeIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-cyan-950/90 via-neutral-900 to-amber-950/70 border-b border-neutral-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider mb-1.5">
+                  <Mic2 className="w-3 h-3" />
+                  Live On-Site Recording &amp; Video Rates
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-white font-display leading-tight">
+                  {activeLiveOffer.engineerDisplayName}
+                </h3>
+                {activeLiveOffer.engineerBio && (
+                  <p className="text-xs text-slate-300 mt-1 leading-snug">
+                    {activeLiveOffer.engineerBio}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEngineerPricingModalOpen(false)}
+                className="p-1.5 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer shrink-0"
+                aria-label="Close engineer pricing sheet"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+              {/* Quick Highlights */}
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <Clock className="w-3.5 h-3.5 text-cyan-400 mx-auto mb-1" />
+                  <div className="text-xs font-black text-white">{activeLiveOffer.turnaroundDays} Days</div>
+                  <div className="text-[10px] text-neutral-400">Master Delivery</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 mx-auto mb-1" />
+                  <div className="text-xs font-black text-white">Escrow Held</div>
+                  <div className="text-[10px] text-neutral-400">{activeLiveOffer.depositPercent}% Deposit Opt.</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                  <FileText className="w-3.5 h-3.5 text-amber-400 mx-auto mb-1" />
+                  <div className="text-xs font-black text-white">2-Party Sign</div>
+                  <div className="text-[10px] text-neutral-400">100% Your Rights</div>
+                </div>
+              </div>
+
+              {/* Dynamic Per-Engineer Tier Rate Cards */}
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-black uppercase tracking-wider text-neutral-400">
+                  Tonight&apos;s Engineer Rate Card ({activeLiveOffer.currency})
+                </div>
+
+                {(liveOfferData?.tierBreakdowns || []).map((tier) => (
+                  <div
+                    key={tier.packageTier}
+                    className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800 hover:border-cyan-500/40 transition space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-black text-white">{tier.label}</h4>
+                        <p className="text-[11px] text-neutral-400">
+                          Up to {tier.durationMinutes} min live capture · Includes ShowDrive cloud + engineer mix
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreselectedRecordingTier(tier.packageTier);
+                          setPreselectedRecordingFormat('audio_only');
+                          setIsEngineerPricingModalOpen(false);
+                          setActiveTab('sunday_studio');
+                        }}
+                        className="p-2.5 rounded-xl bg-neutral-900 hover:bg-cyan-950/60 border border-neutral-800 hover:border-cyan-400/60 text-left transition cursor-pointer group"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-cyan-300">Audio Master (.WAV)</span>
+                          <span className="text-xs font-mono font-black text-white">
+                            {formatOfferPrice(tier.audioOnly.artistTotalCents, activeLiveOffer.currency)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-neutral-400 mt-1">
+                          <span>Deposit {formatOfferPrice(tier.audioOnly.depositDueCents, activeLiveOffer.currency)}</span>
+                          <span className="text-cyan-400 font-bold group-hover:underline">Book &amp; Sign →</span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreselectedRecordingTier(tier.packageTier);
+                          setPreselectedRecordingFormat('audio_video');
+                          setIsEngineerPricingModalOpen(false);
+                          setActiveTab('sunday_studio');
+                        }}
+                        className="p-2.5 rounded-xl bg-neutral-900 hover:bg-amber-950/50 border border-amber-500/30 hover:border-amber-400 text-left transition cursor-pointer group"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-amber-300">Audio + Video Sync</span>
+                          <span className="text-xs font-mono font-black text-white">
+                            {formatOfferPrice(tier.audioVideo.artistTotalCents, activeLiveOffer.currency)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-neutral-400 mt-1">
+                          <span>Deposit {formatOfferPrice(tier.audioVideo.depositDueCents, activeLiveOffer.currency)}</span>
+                          <span className="text-amber-300 font-bold group-hover:underline">Book &amp; Sign →</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {(!liveOfferData?.tierBreakdowns || liveOfferData.tierBreakdowns.length === 0) && (
+                  <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-300 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span>Single Song Audio Master</span>
+                      <strong className="font-mono text-cyan-300">
+                        {formatOfferPrice(activeLiveOffer.startingAudioPriceCents, activeLiveOffer.currency)}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Single Song Audio + Video Sync</span>
+                      <strong className="font-mono text-amber-300">
+                        {formatOfferPrice(activeLiveOffer.startingAudioVideoPriceCents, activeLiveOffer.currency)}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Engineer Studio Terms & Two-Party Sign-Off Summary */}
+              <div className="p-3.5 rounded-2xl bg-neutral-950 border border-emerald-500/30 space-y-1.5 text-[11px] text-slate-300">
+                <div className="font-black text-emerald-300 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Two-Party Digital Recording Agreement
+                </div>
+                <p className="leading-relaxed">
+                  Every booking generates a timestamped Recording Services Agreement signed by you (or your band) and countersigned by{' '}
+                  <strong className="text-white">{activeLiveOffer.engineerDisplayName}</strong>. You keep 100% copyright ownership of your original music and final masters.
+                </p>
+                {activeLiveOffer.customContractTerms && (
+                  <div className="mt-2 pt-2 border-t border-neutral-800 text-amber-200/90">
+                    <span className="font-bold text-amber-300">Engineer Studio Note: </span>
+                    {activeLiveOffer.customContractTerms}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="p-3.5 border-t border-neutral-800 bg-neutral-950 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setIsEngineerPricingModalOpen(false)}
+                className="py-2 px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold transition cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEngineerPricingModalOpen(false);
+                  setActiveTab('sunday_studio');
+                }}
+                className="py-2 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-amber-400 text-neutral-950 text-xs font-black transition cursor-pointer hover:brightness-110"
+              >
+                Book &amp; Sign Agreement →
               </button>
             </div>
           </div>

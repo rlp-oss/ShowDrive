@@ -87,6 +87,10 @@ export const DEFAULT_ENGINEER_MARKETPLACE: EngineerMarketplaceConfig = {
   paymentStructure: 'singer_choice',
   depositPercent: 50,
   balanceDeadlineHours: 72,
+  liveForContracting: false,
+  tickerPromoText: 'Get your song recorded & on video live tonight!',
+  turnaroundDays: 5,
+  customContractTerms: '',
 };
 
 export const DEFAULT_ENGINEER_ACCOUNT: EngineerPayoutAccountStatus = {
@@ -185,6 +189,28 @@ export function normalizeEngineerMarketplace(
       12,
       336 // 12h to 14 days
     ),
+    liveForContracting:
+      typeof raw?.liveForContracting === 'boolean'
+        ? raw.liveForContracting
+        : Boolean(DEFAULT_ENGINEER_MARKETPLACE.liveForContracting),
+    tickerPromoText:
+      typeof raw?.tickerPromoText === 'string' && raw.tickerPromoText.trim()
+        ? raw.tickerPromoText.trim().slice(0, 180)
+        : DEFAULT_ENGINEER_MARKETPLACE.tickerPromoText,
+    turnaroundDays: clamp(
+      raw?.turnaroundDays,
+      DEFAULT_ENGINEER_MARKETPLACE.turnaroundDays ?? 5,
+      1,
+      30
+    ),
+    customContractTerms:
+      typeof raw?.customContractTerms === 'string'
+        ? raw.customContractTerms.trim().slice(0, 1200)
+        : '',
+    wentLiveAt:
+      typeof raw?.wentLiveAt === 'number' && Number.isFinite(raw.wentLiveAt)
+        ? raw.wentLiveAt
+        : undefined,
   };
 }
 

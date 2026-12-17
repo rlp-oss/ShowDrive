@@ -153,8 +153,80 @@ export function buildMasterAdminSubscription(email?: string | null): import('../
 }
 
 /**
- * Interactive Crowd Game Shows & Points System are included exclusively in the Commercial Business subscription
- * (and for Master Admin accounts).
+ * Metered features that incur cloud recording/hosting or external API costs during the 14-day Free Trial.
+ * Free / zero-API-cost booth features remain completely unlocked for the full 14-day trial.
+ * When any metered trial limit is reached, ONLY that metered feature locks — users may pay for cost-of-use,
+ * subscribe (50% off Month 1), or leave that part locked while continuing to use all free booth features.
+ */
+export const TRIAL_PAY_PER_USE_PACKS: Record<
+  import('../types').TrialMeteredMetric,
+  import('../types').TrialPayPerUsePack
+> = {
+  songVideoRecordingsUsed: {
+    metric: 'songVideoRecordingsUsed',
+    label: 'Song & Video Recording Exports',
+    shortLabel: 'Song & Video Recordings',
+    freeTrialLimit: 2,
+    topUpQuantity: 2,
+    priceCents: 499,
+    priceStr: '$4.99',
+    costReason: 'Covers audio/video master rendering & private hosting delivery beyond the 2 free trial exports',
+  },
+  youtubeUrlImportsUsed: {
+    metric: 'youtubeUrlImportsUsed',
+    label: 'YouTube URL & Playlist Imports',
+    shortLabel: 'YouTube URL Imports',
+    freeTrialLimit: 15,
+    topUpQuantity: 25,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers YouTube Data API metadata & playlist lookup costs',
+  },
+  youtubeSearchesUsed: {
+    metric: 'youtubeSearchesUsed',
+    label: 'YouTube Karaoke & Music Searches',
+    shortLabel: 'YouTube Searches',
+    freeTrialLimit: 25,
+    topUpQuantity: 50,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers YouTube Data API live search quota costs',
+  },
+  aiTriviaGenerationsUsed: {
+    metric: 'aiTriviaGenerationsUsed',
+    label: 'AI Fact-Checked Trivia Packs',
+    shortLabel: 'AI Trivia Packs',
+    freeTrialLimit: 3,
+    topUpQuantity: 10,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers Gemini AI + Search grounding generation costs (built-in trivia library remains free)',
+  },
+  aiCopyrightScansUsed: {
+    metric: 'aiCopyrightScansUsed',
+    label: 'AI Copyright Infringement Scans',
+    shortLabel: 'AI Copyright Scans',
+    freeTrialLimit: 3,
+    topUpQuantity: 10,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers Gemini AI lyric & catalog infringement scan API costs',
+  },
+  aiTroubleshootCallsUsed: {
+    metric: 'aiTroubleshootCallsUsed',
+    label: 'AI Support Troubleshooter',
+    shortLabel: 'AI Support Calls',
+    freeTrialLimit: 10,
+    topUpQuantity: 25,
+    priceCents: 199,
+    priceStr: '$1.99',
+    costReason: 'Covers Gemini AI live diagnostic API calls',
+  },
+};
+
+/**
+ * Interactive Crowd Game Shows & Points System are included in Commercial Business subscriptions,
+ * Master Admin accounts, and the 14-Day Free Trial (free built-in games unlocked; AI Trivia packs metered).
  */
 export function hasCommercialGameShowsAccess(
   subscription?: import('../types').HostSubscriptionStatus | null,
@@ -162,12 +234,13 @@ export function hasCommercialGameShowsAccess(
 ): boolean {
   if (isMasterAdminEmail(userEmail)) return true;
   if (!subscription || !subscription.active || subscription.isExpired) return false;
-  return subscription.tier === 'business_venue';
+  return subscription.tier === 'business_venue' || subscription.tier === 'free_trial';
 }
 
 /**
- * Sunday Recording Suite & Mini-DAW is available to Pro DJ & Karaoke Hosts (KJs & DJs)
- * and Commercial Business subscriptions (plus Master Admin accounts).
+ * Sunday Recording Suite, External DAW Bridge & Mini-DAW are available to Pro DJ & Karaoke Hosts,
+ * Commercial Business subscriptions, Master Admin accounts, and the 14-Day Free Trial
+ * (live MIDI/VB-Cable routing is unlocked for 14 days; finished Song & Video exports are metered).
  */
 export function hasSundayRecordingAccess(
   subscription?: import('../types').HostSubscriptionStatus | null,
@@ -175,7 +248,22 @@ export function hasSundayRecordingAccess(
 ): boolean {
   if (isMasterAdminEmail(userEmail)) return true;
   if (!subscription || !subscription.active || subscription.isExpired) return false;
-  return subscription.tier === 'pro_dj' || subscription.tier === 'business_venue';
+  return (
+    subscription.tier === 'pro_dj' ||
+    subscription.tier === 'business_venue' ||
+    subscription.tier === 'free_trial'
+  );
+}
+
+/**
+ * External DAW Bridge & Local Virtual Audio/MIDI Driver Suite (loopMIDI, VB-Cable, BlackHole)
+ * is included automatically in the 14-Day Free Trial as well as Pro DJ & Commercial plans.
+ */
+export function hasDawBridgeAccess(
+  subscription?: import('../types').HostSubscriptionStatus | null,
+  userEmail?: string | null
+): boolean {
+  return hasSundayRecordingAccess(subscription, userEmail);
 }
 
 export const PLATFORM_COMPLIANCE = {

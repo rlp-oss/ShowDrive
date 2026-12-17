@@ -71,7 +71,8 @@ import { RackPresetId, PRESET_RACKS } from './types/rack';
 import { LibrarySeparationSettings } from './types';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from './data/librarySeparationConfig';
 import { useStreamingPlayback } from './hooks/useStreamingPlayback';
-import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal, Wrench, ChevronDown, ChevronRight, CalendarDays, CreditCard, Terminal } from 'lucide-react';
+import { obsBridgeEngine } from './utils/obsBridgeEngine';
+import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, Video, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal, Wrench, ChevronDown, ChevronRight, CalendarDays, CreditCard, Terminal } from 'lucide-react';
 
 // Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
 const DjDualDeckStudio = lazy(() =>
@@ -94,6 +95,9 @@ const TransitionAuditionModal = lazy(() =>
 );
 const SundayRecordingDawStudio = lazy(() =>
   import('./components/SundayRecordingDawStudio').then((m) => ({ default: m.SundayRecordingDawStudio }))
+);
+const ObsStudioPanel = lazy(() =>
+  import('./components/ObsStudioPanel').then((m) => ({ default: m.ObsStudioPanel }))
 );
 const SongWishlistManager = lazy(() =>
   import('./components/SongWishlistManager').then((m) => ({ default: m.SongWishlistManager }))
@@ -576,9 +580,18 @@ export default function App() {
   };
 
   const [activeUtilityModal, setActiveUtilityModal] = useState<
-    null | 'webcam' | 'audience' | 'wishlist' | 'stream_deck' | 'migration'
+    null | 'webcam' | 'obs' | 'audience' | 'wishlist' | 'stream_deck' | 'migration'
   >(null);
+  const [obsLiveConnected, setObsLiveConnected] = useState(false);
+  const [obsLiveRecording, setObsLiveRecording] = useState(false);
   const [isTopSetupAdminOpen, setIsTopSetupAdminOpen] = useState(false);
+
+  useEffect(() => {
+    return obsBridgeEngine.subscribe((st) => {
+      setObsLiveConnected(st.status === 'connected');
+      setObsLiveRecording(st.isRecording);
+    });
+  }, []);
 
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
@@ -605,6 +618,22 @@ export default function App() {
   });
 
   const [roomState, setRoomState] = useState<RoomState>(defaultRoomState);
+
+  // Automatically switch OBS Studio scenes when ShowDrive show mode changes (if enabled in OBS panel)
+  useEffect(() => {
+    if (!obsLiveConnected) return;
+    if (
+      roomState.activeMode === 'trivia' ||
+      roomState.activeMode === 'music_bingo' ||
+      roomState.activeMode === 'competition'
+    ) {
+      void obsBridgeEngine.applyShowDriveContext('gameshow');
+    } else if (roomState.currentSong && roomState.currentSong.status === 'playing') {
+      void obsBridgeEngine.applyShowDriveContext('karaoke');
+    } else {
+      void obsBridgeEngine.applyShowDriveContext('dj');
+    }
+  }, [obsLiveConnected, roomState.activeMode, roomState.currentSong?.status]);
   const [settingsModalTab, setSettingsModalTab] = useState<SettingsAdminTab | null>(null);
   const [isVideoSettingsOpen, setIsVideoSettingsOpen] = useState(false);
   const [isPreGigChecklistOpen, setIsPreGigChecklistOpen] = useState(false);
@@ -829,15 +858,57 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const checkoutState = params.get('checkout');
+    const payPerUseState = params.get('pay_per_use');
     const sessionId = params.get('session_id');
 
     const cleanupCheckoutParams = () => {
       params.delete('checkout');
+      params.delete('pay_per_use');
+      params.delete('metric');
       params.delete('session_id');
       const nextQs = params.toString();
       const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`;
       window.history.replaceState({}, '', nextUrl);
     };
+
+    if (payPerUseState === 'success' && sessionId && authHeaders.Authorization) {
+      fetch('/api/trial/pay-per-use/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ sessionId }),
+      })
+        .then((res) => res.json().then((body) => ({ ok: res.ok, body })))
+        .then(({ ok, body }) => {
+          cleanupCheckoutParams();
+          if (ok && body.subscription) {
+            setCurrentSubscription(body.subscription);
+            setSubscriptionLoaded(true);
+            setCheckoutBanner({
+              type: 'success',
+              text: body.message || 'Pay-Per-Use credits unlocked on your 14-day trial!',
+            });
+          } else {
+            setSubscriptionLoaded(true);
+            setCheckoutBanner({
+              type: 'error',
+              text: body.error || 'Could not confirm Pay-Per-Use payment yet.',
+            });
+          }
+        })
+        .catch(() => {
+          setSubscriptionLoaded(true);
+          cleanupCheckoutParams();
+        });
+      return;
+    }
+
+    if (payPerUseState === 'cancelled') {
+      cleanupCheckoutParams();
+      setCheckoutBanner({
+        type: 'info',
+        text: 'Pay-Per-Use top-up was cancelled. Your free booth tools remain unlocked.',
+      });
+    }
 
     if (checkoutState === 'success' && sessionId && authHeaders.Authorization) {
       fetch('/api/stripe/verify-session', {
@@ -2984,10 +3055,28 @@ export default function App() {
                     type="button"
                     onClick={() => setActiveUtilityModal('webcam')}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-700"
-                    title="Host Cam & OBS Virtual Stage Camera"
+                    title="Host Cam & Stage Camera Feed"
                   >
                     <Camera className="w-3.5 h-3.5 text-cyan-400" />
                     <span>Host Cam</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveUtilityModal('obs')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition border ${
+                      obsLiveRecording
+                        ? 'bg-red-950/60 border-red-500/60 text-red-200 hover:border-red-400'
+                        : obsLiveConnected
+                        ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-200 hover:border-emerald-400'
+                        : 'bg-neutral-900/70 border-neutral-800 text-neutral-300 hover:text-white hover:border-cyan-500/40'
+                    }`}
+                    title="OBS Studio WebSocket v5 Bridge — Multi-Cam Switching, Auto-Scenes & DAW Video Recording Sync"
+                  >
+                    <Video className={`w-3.5 h-3.5 ${obsLiveRecording ? 'text-red-400' : obsLiveConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
+                    <span>{obsLiveRecording ? 'OBS REC' : obsLiveConnected ? 'OBS Live' : 'OBS Studio'}</span>
+                    {obsLiveConnected && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${obsLiveRecording ? 'bg-red-400 animate-pulse' : 'bg-emerald-400'}`} />
+                    )}
                   </button>
                   <button
                     type="button"
@@ -3150,7 +3239,10 @@ export default function App() {
                           hasSundayRecordingAccess(currentSubscription, currentUser?.email) ? (
                             <WorkspaceErrorBoundary moduleName="Sunday Original Sessions & Mini-DAW">
                               <Suspense fallback={<WorkspaceLoader label="Sunday Recording Studio" />}>
-                                <SundayRecordingDawStudio />
+                                <SundayRecordingDawStudio
+                                  currentSubscription={currentSubscription}
+                                  onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+                                />
                               </Suspense>
                             </WorkspaceErrorBoundary>
                           ) : null
@@ -3218,7 +3310,12 @@ export default function App() {
                           {activeUtilityModal === 'webcam' ? (
                             <>
                               <Camera className="w-4 h-4 text-cyan-400" />
-                              <span>Host Camera &amp; OBS Broadcast Studio</span>
+                              <span>Host Camera &amp; Stage Cam Studio</span>
+                            </>
+                          ) : activeUtilityModal === 'obs' ? (
+                            <>
+                              <Video className="w-4 h-4 text-emerald-400" />
+                              <span>OBS Studio Pro Broadcast &amp; Multi-Cam Bridge</span>
                             </>
                           ) : activeUtilityModal === 'wishlist' ? (
                             <>
@@ -3259,6 +3356,10 @@ export default function App() {
                               onUpdateConfig={handleUpdateHostWebcamConfig}
                               isHost={true}
                             />
+                          </Suspense>
+                        ) : activeUtilityModal === 'obs' ? (
+                          <Suspense fallback={<WorkspaceLoader label="OBS Studio Bridge" />}>
+                            <ObsStudioPanel roomCode={roomState.roomCode} />
                           </Suspense>
                         ) : activeUtilityModal === 'wishlist' ? (
                           <Suspense fallback={<WorkspaceLoader label="Singer Wishlist Hub" />}>
@@ -3846,7 +3947,11 @@ export default function App() {
       />
 
       {/* ShowDrive Local Bridge Setup & Download Modal */}
-      <LocalBridgeSetupModal />
+      <LocalBridgeSetupModal
+        currentSubscription={currentSubscription}
+        userEmail={currentUser?.email}
+        onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+      />
     </div>
   );
 }

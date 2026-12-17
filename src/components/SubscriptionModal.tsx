@@ -7,8 +7,15 @@ import {
   ReferralProgramStats,
   WinBackCampaign,
   WinBackTouch,
+  TrialMeteredMetric,
+  TrialPayPerUsePack,
 } from '../types';
-import { HOST_SUBSCRIPTION_PLANS, GUEST_FREE_PLAN, PLATFORM_COMPLIANCE } from '../data/subscriptionPlans';
+import {
+  HOST_SUBSCRIPTION_PLANS,
+  GUEST_FREE_PLAN,
+  PLATFORM_COMPLIANCE,
+  TRIAL_PAY_PER_USE_PACKS,
+} from '../data/subscriptionPlans';
 import { PrivacyContactButton } from './PrivacyContactButton';
 import {
   ShieldCheck,
@@ -149,6 +156,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [isStartingFreeTrial, setIsStartingFreeTrial] = useState(false);
   const [isOpeningPortal, setIsOpeningPortal] = useState(false);
+  const [payingMetric, setPayingMetric] = useState<TrialMeteredMetric | null>(null);
   const [stripeConfigured, setStripeConfigured] = useState<boolean>(false);
   const [trialStatus, setTrialStatus] = useState<{
     isOnFreeTrial: boolean;
@@ -157,13 +165,25 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     trialEndsAt?: number;
     postTrialHalfOffEligible: boolean;
     postTrialHalfOffRedeemed: boolean;
-    usage: { youtubeUrlImportsUsed: number; youtubeSearchesUsed: number; aiTroubleshootCallsUsed: number };
+    usage: {
+      songVideoRecordingsUsed?: number;
+      youtubeUrlImportsUsed: number;
+      youtubeSearchesUsed: number;
+      aiTriviaGenerationsUsed?: number;
+      aiCopyrightScansUsed?: number;
+      aiTroubleshootCallsUsed: number;
+    };
+    credits?: Partial<Record<TrialMeteredMetric, number>>;
     limits: {
       durationDays: number;
+      maxSongVideoRecordings?: number;
       maxYoutubeUrlImports: number;
       maxYoutubeSearches: number;
+      maxAiTriviaGenerations?: number;
+      maxAiCopyrightScans?: number;
       maxAiTroubleshootMessages: number;
     };
+    payPerUsePacks?: Record<TrialMeteredMetric, TrialPayPerUsePack>;
   } | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutSuccessMessage, setCheckoutSuccessMessage] = useState<string | null>(null);
@@ -516,26 +536,69 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         postTrialHalfOffEligible: true,
         postTrialHalfOffRedeemed: false,
         usage: data.subscription?.trialUsage || {
+          songVideoRecordingsUsed: 0,
           youtubeUrlImportsUsed: 0,
           youtubeSearchesUsed: 0,
+          aiTriviaGenerationsUsed: 0,
+          aiCopyrightScansUsed: 0,
           aiTroubleshootCallsUsed: 0,
         },
+        credits: data.subscription?.trialPayPerUseCredits || {},
         limits: data.trialLimits || {
           durationDays: 14,
+          maxSongVideoRecordings: 2,
           maxYoutubeUrlImports: 15,
           maxYoutubeSearches: 25,
+          maxAiTriviaGenerations: 3,
+          maxAiCopyrightScans: 3,
           maxAiTroubleshootMessages: 10,
         },
+        payPerUsePacks: data.trialPayPerUsePacks || TRIAL_PAY_PER_USE_PACKS,
       });
 
       setCheckoutSuccessMessage(
         data.message ||
-          '14-Day Free Trial activated! Full Host Deck functionality is unlocked, plus 50% off your first paid month afterward.'
+          '14-Day Free Trial activated! All free booth tools plus MIDI & VB-Cable DAW Bridge routing are unlocked for 14 days, with metered trial limits on API tools and recording exports.'
       );
     } catch {
       setCheckoutError('Unable to reach the server to activate your free trial. Please try again.');
     } finally {
       setIsStartingFreeTrial(false);
+    }
+  };
+
+  const handlePayPerUseTopUp = async (metric: TrialMeteredMetric) => {
+    setPayingMetric(metric);
+    setCheckoutError(null);
+    setCheckoutSuccessMessage(null);
+    const token = localStorage.getItem('pulsebeat_token') || '';
+    if (!currentUser || !token || token === 'demo_guest_token') {
+      setPayingMetric(null);
+      onRequestHostAuth?.('login', 'checkout');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/trial/pay-per-use/checkout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ metric }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCheckoutError(data.error || 'Could not start Pay-Per-Use checkout.');
+        return;
+      }
+      if (data.url) {
+        window.location.href = data.url;
+      }
+    } catch {
+      setCheckoutError('Unable to reach the server to start Pay-Per-Use checkout.');
+    } finally {
+      setPayingMetric(null);
     }
   };
 
@@ -1565,10 +1628,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       Try Full ShowDrive Host Functionality Free for 2 Weeks
                     </h3>
                     <p className="text-xs text-neutral-300 leading-relaxed max-w-2xl">
-                      Unlock every DJ, Karaoke, Stage Display, Multi-Venue, and Crowd Game feature for 14 days with no credit card required. Includes{' '}
-                      <strong className="text-white">15 YouTube URL imports</strong> (up to 10 tracks/URL) and{' '}
-                      <strong className="text-white">25 YouTube searches</strong> to keep API usage fair. After 2 weeks, enjoy{' '}
-                      <strong className="text-amber-300">50% off your first paid month</strong> on any monthly plan!
+                      Every zero-cost DJ, Karaoke, Local Vault, Stage Display, Offline Game Show, and <strong className="text-white">MIDI + VB-Cable DAW Bridge</strong> feature stays unlocked for all 14 days with no credit card required. Features with API or recording costs include free trial limits (<strong className="text-white">2 song &amp; video exports</strong>, <strong className="text-white">15 YouTube URL imports</strong>, <strong className="text-white">25 searches</strong>, <strong className="text-white">3 AI trivia packs</strong>, <strong className="text-white">3 copyright scans</strong>)—once a limit is up, pay cost-of-use, subscribe (<strong className="text-amber-300">50% off Month 1</strong>), or leave just that part locked.
                     </p>
                   </div>
 
@@ -1609,7 +1669,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                       <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                       <span className="text-xs font-black text-white">
                         {currentSubscription?.tier === 'free_trial' && currentSubscription.active
-                          ? '14-Day Free Trial Active — Full Features Unlocked'
+                          ? `14-Day Free Trial Active — ${Math.max(0, Math.ceil(((currentSubscription.expiresAt || 0) - Date.now()) / (1000 * 3600 * 24)))} day(s) left`
                           : 'Your Post-Trial 50% Off First Month Offer Is Unlocked!'}
                       </span>
                     </div>
@@ -1621,32 +1681,85 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   </div>
 
                   {currentSubscription?.tier === 'free_trial' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                      <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800">
-                        <span className="text-[10px] text-neutral-400 block">YouTube URL Imports (API Cap)</span>
-                        <span className="font-bold text-white font-mono">
-                          {trialStatus?.usage.youtubeUrlImportsUsed ?? currentSubscription.trialUsage?.youtubeUrlImportsUsed ?? 0} / {trialStatus?.limits.maxYoutubeUrlImports ?? 15} used
+                    <div className="space-y-2.5">
+                      <div className="px-3 py-2 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-[11px] text-emerald-200 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>
+                          <strong>Zero-Cost Booth Tools Unlocked for 14 Days:</strong> Dual-Deck DJ/Karaoke, Local Drive Vault, MIDI &amp; VB-Cable DAW Bridge routing, Stage Displays, Soundboard, and Built-In Offline Games stay unlocked even if a metered API limit locks.
                         </span>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800">
-                        <span className="text-[10px] text-neutral-400 block">YouTube Searches (API Cap)</span>
-                        <span className="font-bold text-white font-mono">
-                          {trialStatus?.usage.youtubeSearchesUsed ?? currentSubscription.trialUsage?.youtubeSearchesUsed ?? 0} / {trialStatus?.limits.maxYoutubeSearches ?? 25} used
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-neutral-800">
-                        <span className="text-[10px] text-neutral-400 block">Trial Time Remaining</span>
-                        <span className="font-bold text-amber-300 font-mono">
-                          {Math.max(0, Math.ceil(((currentSubscription.expiresAt || 0) - Date.now()) / (1000 * 3600 * 24)))} day(s) left
-                        </span>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                        {(Object.keys(TRIAL_PAY_PER_USE_PACKS) as TrialMeteredMetric[]).map((metric) => {
+                          const pack = (trialStatus?.payPerUsePacks || TRIAL_PAY_PER_USE_PACKS)[metric];
+                          const used =
+                            (trialStatus?.usage as Record<string, number | undefined> | undefined)?.[metric] ??
+                            (currentSubscription.trialUsage as Record<string, number | undefined> | undefined)?.[metric] ??
+                            0;
+                          const bonus =
+                            trialStatus?.credits?.[metric] ??
+                            currentSubscription.trialPayPerUseCredits?.[metric] ??
+                            0;
+                          const effectiveLimit = pack.freeTrialLimit + bonus;
+                          const isLocked = used >= effectiveLimit;
+
+                          return (
+                            <div
+                              key={metric}
+                              className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 ${
+                                isLocked
+                                  ? 'bg-red-950/25 border-red-500/40'
+                                  : 'bg-neutral-900/90 border-neutral-800'
+                              }`}
+                            >
+                              <div>
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[11px] font-semibold text-neutral-200 truncate">
+                                    {pack.shortLabel}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-bold ${
+                                      isLocked ? 'text-red-300' : 'text-emerald-300'
+                                    }`}
+                                  >
+                                    {isLocked ? 'Locked' : 'Active'}
+                                  </span>
+                                </div>
+                                <div className="font-bold text-white font-mono text-xs mt-0.5">
+                                  {used} / {effectiveLimit} used
+                                  {bonus > 0 && (
+                                    <span className="text-[10px] text-cyan-300 font-sans ml-1">
+                                      (+{bonus} top-up)
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={payingMetric === metric}
+                                onClick={() => void handlePayPerUseTopUp(metric)}
+                                className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                                  isLocked
+                                    ? 'bg-amber-500 hover:bg-amber-400 text-neutral-950'
+                                    : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700'
+                                }`}
+                              >
+                                {payingMetric === metric
+                                  ? 'Opening Checkout…'
+                                  : `Pay for Use: +${pack.topUpQuantity} (${pack.priceStr})`}
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
 
                   <p className="text-[11px] text-neutral-300">
-                    Select any monthly plan below (<strong className="text-white">Home Party &amp; Creator $12.49</strong>,{' '}
+                    Need unlimited access instead of pay-per-use? Select any monthly plan below (<strong className="text-white">Home Party &amp; Creator $12.49</strong>,{' '}
                     <strong className="text-white">Pro DJ $24.99</strong>, or{' '}
-                    <strong className="text-white">Commercial Business $74.50</strong> CAD for Month 1) to unlock unlimited YouTube URLs &amp; searches — regular monthly rate resumes in Month 2.
+                    <strong className="text-white">Commercial Business $74.50</strong> CAD for Month 1) — regular rate resumes in Month 2.
                   </p>
                 </div>
               ) : null}

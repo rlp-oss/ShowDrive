@@ -3,6 +3,8 @@ import type {
   HostPlanAccessLimits,
   HostSubscriptionStatus,
   HostSubscriptionTier,
+  TrialMeteredMetric,
+  TrialPayPerUsePack,
   User,
 } from '../types/index.js';
 
@@ -49,12 +51,82 @@ const DAY_MS = HOUR_MS * 24;
 
 export const FREE_TRIAL_LIMITS = {
   durationDays: 14,
+  maxSongVideoRecordings: 2,
   maxYoutubeUrlImports: 15,
   maxYoutubeSearches: 25,
+  maxAiTriviaGenerations: 3,
+  maxAiCopyrightScans: 3,
   maxAiTroubleshootMessages: 10,
   maxTracksPerTrialPlaylistImport: 10,
   maxSearchResultsPerTrialQuery: 6,
 } as const;
+
+export const TRIAL_PAY_PER_USE_PACKS: Record<TrialMeteredMetric, TrialPayPerUsePack> = {
+  songVideoRecordingsUsed: {
+    metric: 'songVideoRecordingsUsed',
+    label: 'Song & Video Recording Exports',
+    shortLabel: 'Song & Video Recordings',
+    freeTrialLimit: FREE_TRIAL_LIMITS.maxSongVideoRecordings,
+    topUpQuantity: 2,
+    priceCents: 499,
+    priceStr: '$4.99',
+    costReason: 'Covers audio/video master rendering & private hosting delivery beyond the 2 free trial exports',
+  },
+  youtubeUrlImportsUsed: {
+    metric: 'youtubeUrlImportsUsed',
+    label: 'YouTube URL & Playlist Imports',
+    shortLabel: 'YouTube URL Imports',
+    freeTrialLimit: FREE_TRIAL_LIMITS.maxYoutubeUrlImports,
+    topUpQuantity: 25,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers YouTube Data API metadata & playlist lookup costs',
+  },
+  youtubeSearchesUsed: {
+    metric: 'youtubeSearchesUsed',
+    label: 'YouTube Karaoke & Music Searches',
+    shortLabel: 'YouTube Searches',
+    freeTrialLimit: FREE_TRIAL_LIMITS.maxYoutubeSearches,
+    topUpQuantity: 50,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers YouTube Data API live search quota costs',
+  },
+  aiTriviaGenerationsUsed: {
+    metric: 'aiTriviaGenerationsUsed',
+    label: 'AI Fact-Checked Trivia Packs',
+    shortLabel: 'AI Trivia Packs',
+    freeTrialLimit: FREE_TRIAL_LIMITS.maxAiTriviaGenerations,
+    topUpQuantity: 10,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers Gemini AI + Search grounding generation costs (built-in trivia library remains free)',
+  },
+  aiCopyrightScansUsed: {
+    metric: 'aiCopyrightScansUsed',
+    label: 'AI Copyright Infringement Scans',
+    shortLabel: 'AI Copyright Scans',
+    freeTrialLimit: FREE_TRIAL_LIMITS.maxAiCopyrightScans,
+    topUpQuantity: 10,
+    priceCents: 299,
+    priceStr: '$2.99',
+    costReason: 'Covers Gemini AI lyric & catalog infringement scan API costs',
+  },
+  aiTroubleshootCallsUsed: {
+    metric: 'aiTroubleshootCallsUsed',
+    label: 'AI Support Troubleshooter',
+    shortLabel: 'AI Support Calls',
+    freeTrialLimit: FREE_TRIAL_LIMITS.maxAiTroubleshootMessages,
+    topUpQuantity: 25,
+    priceCents: 199,
+    priceStr: '$1.99',
+    costReason: 'Covers Gemini AI live diagnostic API calls',
+  },
+};
+
+export function isValidTrialMeteredMetric(val: unknown): val is TrialMeteredMetric {
+  return typeof val === 'string' && Object.prototype.hasOwnProperty.call(TRIAL_PAY_PER_USE_PACKS, val);
+}
 
 export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanDefinition> = {
   free_trial: {
@@ -65,12 +137,12 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
     currency: 'cad',
     mode: 'payment',
     billingPeriod: 'for 14 days (then 50% off Month 1)',
-    durationLabel: '14 Days (Free Trial — Full Functionality, API-Capped)',
+    durationLabel: '14 Days (Free Trial — Zero-Cost Features Unlocked, API/Recording Metered)',
     durationHours: 24 * 14,
     durationMs: DAY_MS * 14,
     envPriceKey: 'STRIPE_PRICE_FREE_TRIAL',
     description:
-      'Full-featured 14-day ShowDrive Host Deck trial with capped YouTube URL imports (15) and YouTube searches (25) to limit API spend. Unlocks 50% off your first paid month afterward.',
+      'Full 14-day ShowDrive trial: all free booth tools plus MIDI & VB-Cable DAW Bridge routing stay unlocked for 2 weeks. Metered API tools & Song/Video recording exports include free limits with pay-per-use top-ups or 50% off Month 1 when subscribing.',
     entitlements: {
       youtubeSearch: true,
       multiVenue: true,
@@ -84,8 +156,11 @@ export const STRIPE_PLAN_CATALOG: Record<HostSubscriptionTier, ServerStripePlanD
       isFreeTrial: true,
       maxGuests: null,
       maxVenues: null,
+      maxSongVideoRecordings: FREE_TRIAL_LIMITS.maxSongVideoRecordings,
       maxYoutubeUrlImports: FREE_TRIAL_LIMITS.maxYoutubeUrlImports,
       maxYoutubeSearches: FREE_TRIAL_LIMITS.maxYoutubeSearches,
+      maxAiTriviaGenerations: FREE_TRIAL_LIMITS.maxAiTriviaGenerations,
+      maxAiCopyrightScans: FREE_TRIAL_LIMITS.maxAiCopyrightScans,
       maxAiTroubleshootMessages: FREE_TRIAL_LIMITS.maxAiTroubleshootMessages,
       hostDeckAccess: true,
       youtubeSearch: true,
@@ -791,4 +866,116 @@ export async function issueStripeRefundForCustomer(params: {
     };
   }
 }
+
+export async function createTrialPayPerUseCheckoutSession(params: {
+  metric: TrialMeteredMetric;
+  user: Pick<User, 'id' | 'email' | 'username'>;
+  existingCustomerId?: string;
+  baseUrl: string;
+}): Promise<{ sessionId: string; url: string; pack: TrialPayPerUsePack }> {
+  const stripe = getStripeClient();
+  if (!stripe) {
+    throw new Error('Stripe is not configured on the server.');
+  }
+
+  const pack = TRIAL_PAY_PER_USE_PACKS[params.metric];
+  const automaticTaxEnabled = process.env.STRIPE_AUTOMATIC_TAX === 'true';
+
+  const session = await stripe.checkout.sessions.create({
+    mode: 'payment',
+    line_items: [
+      {
+        price_data: {
+          currency: 'cad',
+          unit_amount: pack.priceCents,
+          product_data: {
+            name: `ShowDrive Pay-Per-Use — +${pack.topUpQuantity} ${pack.shortLabel}`,
+            description: `${pack.costReason}. One-time cost-of-use top-up during your 14-day trial (no recurring commitment).`,
+          },
+        },
+        quantity: 1,
+      },
+    ],
+    client_reference_id: params.user.id,
+    billing_address_collection: 'auto',
+    ...(automaticTaxEnabled ? { automatic_tax: { enabled: true } } : {}),
+    ...(params.existingCustomerId
+      ? { customer: params.existingCustomerId }
+      : { customer_email: params.user.email }),
+    metadata: {
+      kind: 'trial_usage_topup',
+      userId: params.user.id,
+      userEmail: params.user.email,
+      metric: pack.metric,
+      topUpQuantity: String(pack.topUpQuantity),
+    },
+    success_url: `${params.baseUrl}/?view=host&pay_per_use=success&metric=${encodeURIComponent(pack.metric)}&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${params.baseUrl}/?view=host&pay_per_use=cancelled`,
+  });
+
+  if (!session.url) {
+    throw new Error('Stripe did not return a checkout URL.');
+  }
+
+  return {
+    sessionId: session.id,
+    url: session.url,
+    pack,
+  };
+}
+
+export async function verifyTrialPayPerUseCheckoutSession(
+  sessionId: string,
+  expectedUserId: string
+): Promise<{
+  verified: boolean;
+  metric?: TrialMeteredMetric;
+  quantity?: number;
+  sessionId?: string;
+  error?: string;
+}> {
+  const stripe = getStripeClient();
+  if (!stripe) {
+    return { verified: false, error: 'Stripe is not configured on the server.' };
+  }
+
+  if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId.trim())) {
+    return { verified: false, error: 'Invalid Stripe Checkout session ID.' };
+  }
+
+  const session = await stripe.checkout.sessions.retrieve(sessionId.trim());
+  if (session.metadata?.kind !== 'trial_usage_topup') {
+    return { verified: false, error: 'This checkout session is not a pay-per-use credit pack.' };
+  }
+
+  const sessionUserId = session.metadata?.userId || session.client_reference_id;
+  if (sessionUserId !== expectedUserId) {
+    return { verified: false, error: 'This checkout session belongs to a different account.' };
+  }
+
+  const isPaid =
+    session.payment_status === 'paid' ||
+    session.payment_status === 'no_payment_required' ||
+    session.status === 'complete';
+
+  if (!isPaid) {
+    return { verified: false, error: `Payment is not completed yet (status: ${session.payment_status}).` };
+  }
+
+  const rawMetric = session.metadata?.metric;
+  if (!isValidTrialMeteredMetric(rawMetric)) {
+    return { verified: false, error: 'Invalid usage metric on checkout session.' };
+  }
+
+  const pack = TRIAL_PAY_PER_USE_PACKS[rawMetric];
+  const quantity = Math.max(1, Number.parseInt(String(session.metadata?.topUpQuantity || pack.topUpQuantity), 10) || pack.topUpQuantity);
+
+  return {
+    verified: true,
+    metric: rawMetric,
+    quantity,
+    sessionId: session.id,
+  };
+}
+
 

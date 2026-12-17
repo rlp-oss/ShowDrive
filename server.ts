@@ -21,6 +21,8 @@ import {
   STRIPE_PLAN_CATALOG,
   FREE_PLAN_ACCESS_LIMITS,
   FREE_TRIAL_LIMITS,
+  TRIAL_PAY_PER_USE_PACKS,
+  isValidTrialMeteredMetric,
   isStripeConfigured,
   isStripeWebhookConfigured,
   isValidTier,
@@ -30,6 +32,8 @@ import {
   resolveSafeAppBaseUrl,
   createRealStripeCheckoutSession,
   verifyStripeCheckoutSessionForUser,
+  createTrialPayPerUseCheckoutSession,
+  verifyTrialPayPerUseCheckoutSession,
   createStripeBillingPortalSession,
   verifyStripeWebhookSignature,
   cancelStripeSubscriptionNow,
@@ -57,6 +61,7 @@ import {
 } from './src/server/emailService.js';
 import {
   createRecordingSessionsRouter,
+  getCurrentLiveEngineerOffer,
   handleRecordingSessionCheckoutCompleted,
   handleStripeConnectAccountUpdated,
 } from './src/server/recordingSessionsRouter.js';
@@ -105,6 +110,7 @@ import {
   VenueSong,
   HostSubscriptionTier,
   HostSubscriptionStatus,
+  TrialMeteredMetric,
   MusicBingoTrack,
   MusicBingoGenreTheme,
   MusicBingoCell,
@@ -4209,6 +4215,23 @@ app.post('/api/gameshow/generate-questions', async (req: Request, res: Response)
       return;
     }
 
+    const trialTriviaQuota = checkAndConsumeTrialQuota(authUser.id, 'aiTriviaGenerationsUsed');
+    if (!trialTriviaQuota.allowed) {
+      res.status(402).json({
+        success: false,
+        trialQuotaExceeded: true,
+        requiresUpgrade: true,
+        payPerUseAvailable: true,
+        metric: 'aiTriviaGenerationsUsed',
+        used: trialTriviaQuota.used,
+        limit: trialTriviaQuota.limit,
+        payPerUsePriceStr: trialTriviaQuota.payPerUsePriceStr,
+        topUpQuantity: trialTriviaQuota.topUpQuantity,
+        error: `Free Trial AI Trivia Pack limit reached (${trialTriviaQuota.used}/${trialTriviaQuota.limit}). Pay cost-of-use (${trialTriviaQuota.payPerUsePriceStr || '$2.99'}) for +${trialTriviaQuota.topUpQuantity || 10} AI packs or subscribe (50% off Month 1). Built-in free trivia decks remain unlocked.`,
+      });
+      return;
+    }
+
     const rawTopic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
     if (rawTopic.length < 2 || rawTopic.length > 120) {
       res.status(400).json({
@@ -7446,43 +7469,119 @@ function loadPersistedSubscriptions(): void {
 
 loadPersistedSubscriptions();
 
+const redeemedPayPerUseSessionIds = new Set<string>();
+
 function getTrialUsageForSub(sub: HostSubscriptionStatus | undefined) {
   return {
+    songVideoRecordingsUsed: sub?.trialUsage?.songVideoRecordingsUsed || 0,
     youtubeUrlImportsUsed: sub?.trialUsage?.youtubeUrlImportsUsed || 0,
     youtubeSearchesUsed: sub?.trialUsage?.youtubeSearchesUsed || 0,
+    aiTriviaGenerationsUsed: sub?.trialUsage?.aiTriviaGenerationsUsed || 0,
+    aiCopyrightScansUsed: sub?.trialUsage?.aiCopyrightScansUsed || 0,
     aiTroubleshootCallsUsed: sub?.trialUsage?.aiTroubleshootCallsUsed || 0,
   };
 }
 
+function getTrialBaseLimitForMetric(metric: TrialMeteredMetric): number {
+  const limitMap: Record<TrialMeteredMetric, number> = {
+    songVideoRecordingsUsed: FREE_TRIAL_LIMITS.maxSongVideoRecordings,
+    youtubeUrlImportsUsed: FREE_TRIAL_LIMITS.maxYoutubeUrlImports,
+    youtubeSearchesUsed: FREE_TRIAL_LIMITS.maxYoutubeSearches,
+    aiTriviaGenerationsUsed: FREE_TRIAL_LIMITS.maxAiTriviaGenerations,
+    aiCopyrightScansUsed: FREE_TRIAL_LIMITS.maxAiCopyrightScans,
+    aiTroubleshootCallsUsed: FREE_TRIAL_LIMITS.maxAiTroubleshootMessages,
+  };
+  return limitMap[metric];
+}
+
+function getTrialEffectiveLimitForSub(
+  sub: HostSubscriptionStatus | undefined,
+  metric: TrialMeteredMetric
+): { baseLimit: number; bonusCredits: number; effectiveLimit: number } {
+  const baseLimit = getTrialBaseLimitForMetric(metric);
+  const bonusCredits = Math.max(0, Number(sub?.trialPayPerUseCredits?.[metric] || 0));
+  return {
+    baseLimit,
+    bonusCredits,
+    effectiveLimit: baseLimit + bonusCredits,
+  };
+}
+
+function getTrialFeatureLocksForSub(sub: HostSubscriptionStatus | undefined) {
+  const usage = getTrialUsageForSub(sub);
+  const metrics = Object.keys(TRIAL_PAY_PER_USE_PACKS) as TrialMeteredMetric[];
+  const locks: Record<
+    TrialMeteredMetric,
+    {
+      used: number;
+      baseLimit: number;
+      bonusCredits: number;
+      limit: number;
+      remaining: number;
+      locked: boolean;
+      pack: (typeof TRIAL_PAY_PER_USE_PACKS)[TrialMeteredMetric];
+    }
+  > = {} as any;
+  const isTrial = Boolean(sub && sub.tier === 'free_trial');
+
+  for (const metric of metrics) {
+    const used = usage[metric] || 0;
+    const { baseLimit, bonusCredits, effectiveLimit } = getTrialEffectiveLimitForSub(sub, metric);
+    const remaining = Math.max(0, effectiveLimit - used);
+    locks[metric] = {
+      used,
+      baseLimit,
+      bonusCredits,
+      limit: effectiveLimit,
+      remaining,
+      locked: isTrial && used >= effectiveLimit,
+      pack: TRIAL_PAY_PER_USE_PACKS[metric],
+    };
+  }
+  return locks;
+}
+
 function checkAndConsumeTrialQuota(
   userId: string,
-  metric: 'youtubeUrlImportsUsed' | 'youtubeSearchesUsed' | 'aiTroubleshootCallsUsed'
-): { allowed: boolean; isTrial: boolean; used: number; limit: number | null } {
+  metric: TrialMeteredMetric
+): {
+  allowed: boolean;
+  isTrial: boolean;
+  used: number;
+  limit: number | null;
+  metric: TrialMeteredMetric;
+  payPerUsePriceStr?: string;
+  topUpQuantity?: number;
+} {
+  const pack = TRIAL_PAY_PER_USE_PACKS[metric];
   const userRec = usersDb.get(userId);
   if (userRec) {
     const decrypted = safeDecryptUserRecord(userRec);
     if (isMasterAdminEmail(decrypted.email)) {
-      return { allowed: true, isTrial: false, used: 0, limit: null };
+      return { allowed: true, isTrial: false, used: 0, limit: null, metric };
     }
   }
   const sub = hostSubscriptionsDb.get(userId);
   if (!sub || sub.tier !== 'free_trial') {
-    return { allowed: true, isTrial: false, used: 0, limit: null };
+    return { allowed: true, isTrial: false, used: 0, limit: null, metric };
   }
 
-  const limitMap = {
-    youtubeUrlImportsUsed: FREE_TRIAL_LIMITS.maxYoutubeUrlImports,
-    youtubeSearchesUsed: FREE_TRIAL_LIMITS.maxYoutubeSearches,
-    aiTroubleshootCallsUsed: FREE_TRIAL_LIMITS.maxAiTroubleshootMessages,
-  };
-
-  const limit = limitMap[metric];
+  const { effectiveLimit } = getTrialEffectiveLimitForSub(sub, metric);
   const usage = getTrialUsageForSub(sub);
-  if (usage[metric] >= limit) {
-    return { allowed: false, isTrial: true, used: usage[metric], limit };
+  const currentUsed = usage[metric] || 0;
+  if (currentUsed >= effectiveLimit) {
+    return {
+      allowed: false,
+      isTrial: true,
+      used: currentUsed,
+      limit: effectiveLimit,
+      metric,
+      payPerUsePriceStr: pack.priceStr,
+      topUpQuantity: pack.topUpQuantity,
+    };
   }
 
-  usage[metric] += 1;
+  usage[metric] = currentUsed + 1;
   sub.trialUsage = usage;
   hostSubscriptionsDb.set(userId, sub);
   savePersistedSubscriptions();
@@ -7490,10 +7589,18 @@ function checkAndConsumeTrialQuota(
     console.warn('[Trial Quota] Could not persist trial usage update:', err instanceof Error ? err.message : err);
   });
 
-  return { allowed: true, isTrial: true, used: usage[metric], limit };
+  return {
+    allowed: true,
+    isTrial: true,
+    used: usage[metric],
+    limit: effectiveLimit,
+    metric,
+    payPerUsePriceStr: pack.priceStr,
+    topUpQuantity: pack.topUpQuantity,
+  };
 }
 
-// Start 14-Day Free Trial (Full Host Functionality, Capped YouTube/API Usage, Unlocks 50% Off Month 1)
+// Start 14-Day Free Trial (Free Booth Features + MIDI/VB-Cable Unlocked 14 Days; Metered API & Recording Exports Capped with Pay-Per-Use Option)
 app.post('/api/subscriptions/start-free-trial', async (req: Request, res: Response): Promise<void> => {
   try {
     const authUser = getAuthenticatedUserFromRequest(req);
@@ -7544,10 +7651,14 @@ app.post('/api/subscriptions/start-free-trial', async (req: Request, res: Respon
       postTrialHalfOffEligible: true,
       postTrialHalfOffRedeemed: false,
       trialUsage: {
+        songVideoRecordingsUsed: 0,
         youtubeUrlImportsUsed: 0,
         youtubeSearchesUsed: 0,
+        aiTriviaGenerationsUsed: 0,
+        aiCopyrightScansUsed: 0,
         aiTroubleshootCallsUsed: 0,
       },
+      trialPayPerUseCredits: {},
     };
 
     // Ensure the signed-in account has Host role when activating a Host 14-day free trial
@@ -7575,11 +7686,164 @@ app.post('/api/subscriptions/start-free-trial', async (req: Request, res: Respon
       user: updatedUser,
       subscription: trialSub,
       trialLimits: FREE_TRIAL_LIMITS,
-      message: `14-Day Free Trial activated on ${authUser.email}! Full Host Deck functionality is unlocked with ${FREE_TRIAL_LIMITS.maxYoutubeUrlImports} YouTube URL imports and ${FREE_TRIAL_LIMITS.maxYoutubeSearches} YouTube searches. After 14 days, enjoy 50% off your first paid month!`,
+      trialPayPerUsePacks: TRIAL_PAY_PER_USE_PACKS,
+      featureLocks: getTrialFeatureLocksForSub(trialSub),
+      message: `14-Day Free Trial activated on ${authUser.email}! All free booth tools plus MIDI & VB-Cable DAW Bridge routing are unlocked for 14 days. Metered API tools and Song & Video recording exports include free trial limits with pay-per-use top-ups or 50% off Month 1.`,
     });
   } catch (err) {
     console.error('[Free Trial Activation] Error:', err);
     res.status(500).json({ error: 'Failed to activate 14-day free trial.' });
+  }
+});
+
+// Consume a metered trial usage unit (e.g., local Song & Video studio recording export)
+app.post('/api/trial/usage/consume', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'Sign in with a Host account to verify recording quota.', requiresAuth: true });
+    return;
+  }
+
+  const rawMetric = req.body?.metric;
+  if (!isValidTrialMeteredMetric(rawMetric)) {
+    res.status(400).json({ error: 'Invalid metered usage metric.' });
+    return;
+  }
+
+  const quota = checkAndConsumeTrialQuota(authUser.id, rawMetric);
+  const sub = hostSubscriptionsDb.get(authUser.id);
+  const pack = TRIAL_PAY_PER_USE_PACKS[rawMetric];
+
+  if (!quota.allowed) {
+    res.status(402).json({
+      allowed: false,
+      trialQuotaExceeded: true,
+      requiresUpgrade: true,
+      payPerUseAvailable: true,
+      metric: rawMetric,
+      used: quota.used,
+      limit: quota.limit,
+      pack,
+      featureLocks: getTrialFeatureLocksForSub(sub),
+      error: `Free Trial limit reached for ${pack.label} (${quota.used}/${quota.limit}). Pay cost-of-use (${pack.priceStr} CAD for +${pack.topUpQuantity}) or subscribe (50% off Month 1) to unlock — all zero-cost booth tools remain unlocked.`,
+    });
+    return;
+  }
+
+  res.json({
+    allowed: true,
+    isTrial: quota.isTrial,
+    metric: rawMetric,
+    used: quota.used,
+    limit: quota.limit,
+    featureLocks: getTrialFeatureLocksForSub(sub),
+  });
+});
+
+// Create one-time Stripe Pay-Per-Use checkout session for a metered feature during 14-day free trial
+app.post('/api/trial/pay-per-use/checkout', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in to your Host account first.', requiresAuth: true });
+      return;
+    }
+
+    const rawMetric = req.body?.metric;
+    if (!isValidTrialMeteredMetric(rawMetric)) {
+      res.status(400).json({ error: 'Please select a valid metered feature pack.' });
+      return;
+    }
+
+    if (!isStripeConfigured()) {
+      res.status(503).json({
+        stripeConfigured: false,
+        error:
+          'Stripe checkout is not configured on this server yet. Add STRIPE_SECRET_KEY in environment settings to accept Pay-Per-Use top-ups.',
+      });
+      return;
+    }
+
+    const existingSub = hostSubscriptionsDb.get(authUser.id);
+    const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
+    const result = await createTrialPayPerUseCheckoutSession({
+      metric: rawMetric,
+      user: {
+        id: authUser.id,
+        email: authUser.email,
+        username: authUser.username,
+      },
+      existingCustomerId: existingSub?.stripeCustomerId,
+      baseUrl,
+    });
+
+    res.json({
+      success: true,
+      sessionId: result.sessionId,
+      url: result.url,
+      pack: result.pack,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to start Pay-Per-Use checkout.';
+    console.error('[Trial Pay-Per-Use Checkout] Error:', msg);
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Verify completed Stripe Pay-Per-Use checkout session and unlock purchased usage credits
+app.post('/api/trial/pay-per-use/verify', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in to verify your Pay-Per-Use purchase.', requiresAuth: true });
+      return;
+    }
+
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+    if (!sessionId) {
+      res.status(400).json({ error: 'Missing Stripe sessionId.' });
+      return;
+    }
+
+    const verified = await verifyTrialPayPerUseCheckoutSession(sessionId, authUser.id);
+    if (!verified.verified || !verified.metric || !verified.quantity) {
+      res.status(400).json({ error: verified.error || 'Could not verify Pay-Per-Use payment.' });
+      return;
+    }
+
+    const sub = hostSubscriptionsDb.get(authUser.id);
+    if (!sub) {
+      res.status(404).json({ error: 'No active trial record found for this account.' });
+      return;
+    }
+
+    let alreadyCredited = false;
+    if (redeemedPayPerUseSessionIds.has(sessionId)) {
+      alreadyCredited = true;
+    } else {
+      redeemedPayPerUseSessionIds.add(sessionId);
+      const credits = { ...(sub.trialPayPerUseCredits || {}) };
+      credits[verified.metric] = (credits[verified.metric] || 0) + verified.quantity;
+      sub.trialPayPerUseCredits = credits;
+      hostSubscriptionsDb.set(authUser.id, sub);
+      savePersistedSubscriptions();
+      await upsertSubscriptionToPg(authUser.id, sub);
+    }
+
+    const pack = TRIAL_PAY_PER_USE_PACKS[verified.metric];
+    res.json({
+      success: true,
+      alreadyCredited,
+      metric: verified.metric,
+      quantityAdded: verified.quantity,
+      subscription: sub,
+      featureLocks: getTrialFeatureLocksForSub(sub),
+      message: `Unlocked +${verified.quantity} ${pack.shortLabel} credits!`,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to verify Pay-Per-Use payment.';
+    console.error('[Trial Pay-Per-Use Verify] Error:', msg);
+    res.status(500).json({ error: msg });
   }
 });
 
@@ -7785,6 +8049,7 @@ app.get('/api/stripe/status', (req: Request, res: Response) => {
       trialEverClaimed,
       postTrialHalfOffEligible,
       trialUsage: getTrialUsageForSub(sub),
+      trialPayPerUseCredits: sub.trialPayPerUseCredits || {},
     },
     isMasterAdmin,
     isPaidActive,
@@ -7800,7 +8065,10 @@ app.get('/api/stripe/status', (req: Request, res: Response) => {
       postTrialHalfOffEligible,
       postTrialHalfOffRedeemed: Boolean(sub.postTrialHalfOffRedeemed),
       usage: getTrialUsageForSub(sub),
+      credits: sub.trialPayPerUseCredits || {},
       limits: FREE_TRIAL_LIMITS,
+      payPerUsePacks: TRIAL_PAY_PER_USE_PACKS,
+      featureLocks: getTrialFeatureLocksForSub(sub),
     },
     stripeConfigured: isStripeConfigured(),
     webhookConfigured: isStripeWebhookConfigured(),
@@ -12780,6 +13048,8 @@ app.get(['/terms-of-service', '/terms'], (_req: Request, res: Response): void =>
   res.status(200).send(renderTermsOfServicePageHtml());
 });
 
+currentRoomState.liveEngineerOffer = getCurrentLiveEngineerOffer();
+
 app.use(
   '/api/recording-sessions',
   createRecordingSessionsRouter({
@@ -12789,6 +13059,17 @@ app.use(
       const authUser = getAuthenticatedUserFromRequest(req);
       if (!authUser) return false;
       return authUser.role === 'host' || isMasterAdminEmail(authUser.email);
+    },
+    checkTrialQuota: (req: Request, metric: TrialMeteredMetric) => {
+      const authUser = getAuthenticatedUserFromRequest(req);
+      if (!authUser) {
+        return { allowed: true, isTrial: false, used: 0, limit: null, metric };
+      }
+      return checkAndConsumeTrialQuota(authUser.id, metric);
+    },
+    onLiveOfferChanged: (offer) => {
+      currentRoomState.liveEngineerOffer = offer;
+      broadcastRoomState();
     },
   })
 );

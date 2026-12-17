@@ -367,3 +367,29 @@
   animation: shakeIncorrect 0.5s ease-in-out forwards;
 }
 
+@keyframes showdriveTicker {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-showdrive-ticker {
+  display: inline-flex;
+  white-space: nowrap;
+  will-change: transform;
+  animation: showdriveTicker 24s linear infinite;
+}
+
+.showdrive-ticker-wrap:hover .animate-showdrive-ticker,
+.showdrive-ticker-wrap:focus-within .animate-showdrive-ticker {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-showdrive-ticker {
+    animation: none;
+  }
+}

@@ -1,6 +1,6 @@
 # ShowDrive
 
-**All-in-One Dual-Deck DJ Booth, Live Karaoke Venue Console, External DAW Bridge, Crowd Game Shows & Revenue-Generating Recording Studio**
+**All-in-One Dual-Deck DJ Booth, Live Karaoke Venue Console, External DAW Bridge, OBS Studio Broadcast Production, Crowd Game Shows & Live Engineer Contracting Studio**
 
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -8,14 +8,16 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Managed_or_Local-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
-**ShowDrive** ([showdrive.ca](https://showdrive.ca)) is a full-stack live entertainment operating system built for working DJs, karaoke hosts (KJs), audio engineers, and hospitality venues. One unified booth powers beat-matched dual-deck DJ mixing with 5-stem AI isolation and room acoustic tuning, zero-download mobile karaoke queues, interactive crowd game shows, an integrated multi-angle recording studio & mini-DAW, a native **External DAW Bridge** for your existing studio software, and **Stripe Connect Express** contractor payouts that turn weekly gigs and quiet nights into a scalable second income stream.
+**ShowDrive** ([showdrive.ca](https://showdrive.ca)) is a full-stack live entertainment operating system built for working DJs, karaoke hosts (KJs), audio/video engineers, and hospitality venues. One unified booth powers beat-matched dual-deck DJ mixing with 5-stem AI isolation and room acoustic tuning, zero-download mobile karaoke queues, interactive crowd game shows, an integrated multi-angle recording studio & mini-DAW, a native **External DAW Bridge** with automatic local driver installation, **OBS Studio WebSocket v5** multi-cam broadcast control, **Per-Engineer Live Contracting** with scrolling Singer App rate cards & two-party digital agreements, and **Stripe Connect Express** escrow payouts.
 
 ---
 
 ## Table of Contents
 
-- [Extra Earning Potential for DJs, KJs & Audio Engineers](#extra-earning-potential-for-djs-kjs--audio-engineers)
-- [External DAW Bridge (Connect Your Own DAW)](#external-daw-bridge-connect-your-own-daw)
+- [Extra Earning Potential & Live Engineer Contracting](#extra-earning-potential--live-engineer-contracting)
+- [External DAW Bridge & Automatic Local Booth Installer](#external-daw-bridge--automatic-local-booth-installer)
+- [OBS Studio Connectivity (WebSocket v5 Pro Video Production)](#obs-studio-connectivity-websocket-v5-pro-video-production)
+- [14-Day Free Trial & Pay-Per-Use Cost Metering](#14-day-free-trial--pay-per-use-cost-metering)
 - [Core Features](#core-features)
 - [Booth UX & Multi-Screen Workflow](#booth-ux--multi-screen-workflow)
 - [Tech Stack & Architecture](#tech-stack--architecture)
@@ -29,27 +31,45 @@
 
 ---
 
-## Extra Earning Potential for DJs, KJs & Audio Engineers
+## Extra Earning Potential & Live Engineer Contracting
 
-ShowDrive is engineered to help hosts and venues **earn more from the gear and rooms they already run**—not just manage a song queue:
+ShowDrive is engineered to help hosts, audio engineers, and venues **earn more from the gear and rooms they already run**—not just manage a song queue:
 
-- **Turn Off-Peak Nights & Sunday Jams into Paid Recording Sessions**: Run **Sunday Original Sessions** and live band/vocalist capture nights right from your booth (included on **Pro DJ & Karaoke Host** and **Commercial Business** plans). Local artists book timed recording slots, get automated copyright verification before stepping on stage, and walk away with mixed board audio synced to multi-angle stage video.
-- **Set Your Own Contractor Engineering Rates (100% of Your Fee)**: Add your own custom audio/video engineering fee on top of ShowDrive's transparent studio base. Artists see your engineer profile and itemized CAD pricing upfront at Stripe Checkout—whether you mix inside ShowDrive's built-in Mini-DAW or through your own studio rig via the **External DAW Bridge**.
-- **Escrow-Protected Stripe Connect Express Payouts**: Artist payments are held safely in escrow during copyright screening and live capture—so cancellations or copyright rejections refund cleanly without bank clawbacks. The moment you deliver the approved master (or after the delivery release window), **100% of your Engineering Fee** transfers straight to your bank account via Stripe Connect Express.
-- **Deposit & Balance Protection**: Support full upfront payment or deposit bookings where unpaid post-delivery balances automatically forfeit the deposit to the engineer once the deadline passes.
-- **Tax-Ready Bookkeeping in One Click**: Export annual earnings, engineering fees, and platform fee ledgers as a clean CSV formatted for Canadian **CRA Form T2125** (Statement of Business or Professional Activities).
-- **Upsell Venues with Commercial Crowd Game Shows & Prize Leagues**: Commercial venues unlock **Fact-Checked Crowd Trivia**, **Singer Bingo Jackpots**, **Fortune Prize Wheel**, **3-Round Vocal Championships**, **Live Audience Polls**, and **Monthly Points Leaderboards** with drink/food promo redemption receipts—giving KJs and DJs a high-margin turnkey entertainment package to pitch bar and restaurant owners.
+- **Set Your Own Rates & Flip "Go Live for Contracting"**: Every engineer sets their own custom rates across **Single Song (6m)**, **Live Jam Set (15m)**, **Half Live Show (30m)**, and **Full Live Show (60m)** tiers (Audio-Only and Audio+Video), turnaround days, promo message, and custom studio terms. The moment you toggle **Go Live for Contracting**, a compact scrolling promo banner broadcasts across the very top of every connected **Singer App** with a pinned **Pricing →** button opening *your* live rate card.
+- **Two-Party Digital Recording Services Agreements**: Every booking generates a SHA-256-hashed **Recording Services Agreement** populated with your live pricing, turnaround schedule, and custom clauses. Performers/bands retain 100% copyright ownership and sign electronically on submission; you review and click **Countersign Agreement** in the booth to execute it (`fully_executed`), with downloadable `.txt` copies for both parties.
+- **Turn Off-Peak Nights & Sunday Jams into Paid Recording Sessions**: Run **Sunday Original Sessions** and live band/vocalist capture nights right from your booth. Local artists book timed slots, clear automated copyright screening before stepping on stage, and receive mixed board audio synced to multi-angle phone or OBS Studio stage video.
+- **Escrow-Protected Stripe Connect Express Payouts & CRA T2125 Exports**: Artist payments stay safely in escrow during copyright screening and live capture (with deposit + post-delivery balance forfeiture protection). Upon master delivery, **100% of your Engineering Fee** transfers straight to your Canadian bank account via Stripe Connect Express, with one-click **CRA Form T2125** CSV tax exports.
+- **Upsell Venues with Commercial Crowd Game Shows & Prize Leagues**: Commercial venues unlock **Fact-Checked Crowd Trivia**, **Singer Bingo Jackpots**, **Fortune Prize Wheel**, **3-Round Vocal Championships**, **Live Audience Polls**, and **Monthly Points Leaderboards** with drink/food promo redemption receipts.
 
 ---
 
-## External DAW Bridge (Connect Your Own DAW)
+## External DAW Bridge & Automatic Local Booth Installer
 
-Already have a finely tuned vocal chain, plugins, or recording template in your favorite studio DAW? ShowDrive's **External DAW Bridge** links directly to **Ableton Live, Logic Pro, Pro Tools, REAPER, Studio One, FL Studio, Cubase / Nuendo**, or any custom DAW—so you keep your preferred mix workflow while ShowDrive handles artist booking, copyright screening, multi-angle phone video sync, and escrow payouts:
+Already have a finely tuned vocal chain, plugins, or recording template in your favorite studio DAW? ShowDrive's **External DAW Bridge** links directly to **Ableton Live, Logic Pro, Pro Tools, REAPER, Studio One, FL Studio, Cubase / Nuendo**, or any custom DAW:
 
-1. **Web MIDI Transport & Clock Sync**: Control your external DAW's **Record, Play, Stop, and Rewind** directly from ShowDrive over virtual MIDI ports (**IAC Driver** on macOS, **loopMIDI** on Windows) or hardware MIDI using **MMC (SysEx) + MIDI Clock**, **MIDI Realtime Clock**, or **Custom MIDI Learn CC**. Pressing **Record + Phone Sync** rolls your DAW and stamps the ShowDrive master clock simultaneously so artist phone video auto-aligns cleanly.
-2. **Virtual Audio Loopback & Live Stereo Return Capture**: Route your external DAW's stereo bus back into ShowDrive over **BlackHole**, **Loopback**, **VB-Cable**, **VoiceMeeter**, **Pro Tools Audio Bridge / Aux I/O**, **ReaRoute ASIO**, or a USB audio interface with real-time VU metering and one-click WAV capture.
-3. **Stems, Session Sheets & Sync-Clap Export**: Export backing stems, a time-aligned sync-clap WAV, and a session sheet directly out of ShowDrive for effortless drag-and-drop into your DAW timeline.
-4. **One-Drop External DAW Master Re-Import**: Drop your finished stereo WAV master back into ShowDrive to auto-align with multi-angle phone video in the **Video Studio**, tag the track with a high-contrast **`DAW MASTER`** status pill across your library and crates, and deliver to the artist to release your Stripe Connect escrow payout.
+1. **One-Run Automatic Local Booth Installer (Included on All Plans & 14-Day Trial)**: ShowDrive's guided local installer automatically creates your **`Documents/ShowDrive`** workspace (`Recordings`, `Stems`, `DAW-Masters`, `Local-Vault`) and installs the required virtual MIDI and audio loopback drivers automatically (**`loopMIDI` + `VB-Cable`** on Windows; **`IAC MIDI` + `BlackHole 2ch`** on macOS).
+2. **Real-Time Local Bridge Status Indicators**: The booth header, DAW Bridge toolbar, and Local Media Vault clearly display either an emerald **`DAW Bridge Connected • Local Access Active`** pill or a dismissible amber **`Web Mode • Local Bridge Required for DAW & Local Files`** notice with instant setup instructions.
+3. **Web MIDI Transport & Virtual Audio Loopback Capture**: Control your external DAW's **Record, Play, Stop, and Rewind** from ShowDrive over MMC (SysEx), MIDI Clock, or Custom MIDI Learn CC, and capture stereo loopback returns with real-time VU metering.
+4. **One-Drop External DAW Master Re-Import**: Drop your finished stereo WAV master back into ShowDrive to auto-align with stage video, tag the track with a **`DAW MASTER`** pill across libraries and crates, and release your Stripe Connect escrow payout.
+
+---
+
+## OBS Studio Connectivity (WebSocket v5 Pro Video Production)
+
+Give advanced booths and live production teams a decisive edge in the market with built-in **OBS Studio 28+ WebSocket v5** integration—zero external plugins required:
+
+- **Direct WebSocket v5 Connection & Live Tally**: Connect locally (`ws://127.0.0.1:4455`) or over studio LAN with full SHA-256 salted challenge-response authentication, live OBS version/scene discovery, and real-time `ON AIR` / `REC LIVE` tally indicators right in the ShowDrive booth toolbar.
+- **Remote Multi-Cam Switching & Broadcast Transport**: Switch OBS Program Scenes in one click, start/stop/pause multi-cam OBS recording, go live to YouTube/Twitch/Facebook via RTMP, toggle OBS Virtual Camera, and trigger **Save Instant Replay** highlight clips without leaving ShowDrive.
+- **ShowDrive → OBS Auto-Scene Switching**: Map your OBS scenes to **Karaoke Stage**, **DJ Intermission**, **Game Show**, and **Band Recording** so ShowDrive automatically transitions camera angles as your night moves from singers to DJ sets to trivia rounds.
+- **Synchronized OBS + DAW Multi-Cam Video Recording**: Enable **Sync OBS Recording with DAW Capture** so pressing **REC / STOP** in ShowDrive's Recording Studio automatically rolls and stops multi-cam OBS video capture in lockstep with your multi-track DAW audio.
+- **1920×1080 OBS Browser Source Overlays**: One-click copyable Browser Source URLs for Stage Lyrics & Now Playing, Game Show & Leaderboards, and Singer Queue & Room Join QR feeds.
+
+---
+
+## 14-Day Free Trial & Pay-Per-Use Cost Metering
+
+- **Zero-Cost Features Stay Unlocked for All 14 Days**: Dual-Deck DJ & Karaoke mixing, Beat Grid, 5-Stem AI local separation, Local Media Vault, Multi-Display Stage Routing + Identify Screens, OBS Studio WebSocket v5, and automatic `Documents/ShowDrive` + MIDI/VB-Cable local drivers remain fully unlocked throughout your 2-week trial.
+- **Transparent Metering + Pay-Per-Use Top-Ups**: Features that incur third-party API or cloud media costs (YouTube URL imports, YouTube searches, AI Trivia generation, AI Copyright Scans, Song & Video Recording exports, and AI Support) include free trial starter allowances. Once an individual quota is reached, only that metered feature locks—you can buy a low-cost **Pay-Per-Use** top-up pack via Stripe Checkout or subscribe with **50% off Month 1**.
 
 ---
 
@@ -119,16 +139,19 @@ Built for fast, mistake-free operation in dark, loud booths:
 └── src/
     ├── App.tsx                # Root SPA shell, auth hydration, WebSocket sync, workflow mode routing
     ├── components/            # Modular UI consoles (Dual-Deck DJ/Karaoke Studio, Recording Studio &
-    │                          # Mini-DAW, External DAW Bridge, Trivia/Games, Media Vault, Stage Display,
-    │                          # Video Output Manager, Guest Mobile Console, Compliance & Billing Modals)
-    ├── data/                  # Subscription plan catalog, licensing guides, built-in trivia packs
+    │                          # Mini-DAW, External DAW Bridge, OBS Studio Broadcast Panel, Engineer
+    │                          # Live Contracting & Payouts, Local Bridge Notice, Trivia/Games, Media
+    │                          # Vault, Stage Display, Video Output Manager, Guest Mobile Console)
+    ├── data/                  # Subscription & Pay-Per-Use catalogs, licensing guides, trivia packs
     ├── hooks/                 # Custom React hooks (SEO metadata, PWA install, audio/MIDI/room helpers)
     ├── server/                # Backend modules (PostgreSQL layer, auth security & puzzle engine,
-    │                          # Stripe Checkout & Connect Express payouts, Gemini game show engine)
+    │                          # Stripe Checkout, Pay-Per-Use & Connect Express payouts, recording
+    │                          # contracting/agreements router, Gemini game show engine)
     ├── services/              # Client API & IndexedDB asset caching services
-    ├── types/                 # Shared TypeScript interfaces for rooms, decks, tracks, sessions, and users
-    └── utils/                 # Audio/CD+G/stem engines, External DAW MIDI/loopback bridge, Beat Grid,
-                               # Room EQ, Google Drive scanner, multi-screen video & Identify Screens router
+    ├── types/                 # Shared TypeScript interfaces for rooms, decks, tracks, agreements, users
+    └── utils/                 # Audio/CD+G/stem engines, External DAW MIDI/loopback bridge, OBS Studio
+                               # WebSocket v5 engine, Beat Grid, Room EQ, Google Drive scanner,
+                               # multi-screen video & Identify Screens router
 ```
 
 ---
@@ -229,11 +252,11 @@ Quick checklist for Canner / Node.js hosts:
 | **Authentication** | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/google`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/public-config` |
 | **Human Verification** | `POST /api/auth/puzzle/challenge`, `GET /api/auth/puzzle/stage/:challengeId`, `POST /api/auth/puzzle/verify` |
 | **Media & Streaming** | `GET/POST /api/media/*`, `POST /api/streaming/parse-playlist`, `POST /api/streaming/populate-queue`, `GET /api/youtube/search` |
-| **Recording Studio & Payouts** | `GET/POST /api/studio/*`, Stripe Connect Express onboarding, escrow payout release, and CRA T2125 CSV export routes |
+| **Recording Studio, Contracting & Payouts** | `GET /api/recording-sessions/live-offer`, `POST /api/recording-sessions/contracting/toggle-live`, `POST /api/recording-sessions/:id/countersign`, Stripe Connect Express onboarding, escrow checkout/release, and CRA T2125 CSV export routes |
 | **Game Shows & Trivia** | `GET /api/trivia/questions`, `POST /api/gameshow/generate-questions` |
-| **Subscriptions & Billing** | `GET /api/subscriptions/status`, `POST /api/subscriptions/start-free-trial`, `POST /api/stripe/create-checkout-session`, `POST /api/stripe/verify-session`, `POST /api/stripe/customer-portal`, `POST /api/stripe/webhook` |
+| **Subscriptions, Trial Metering & Pay-Per-Use** | `GET /api/subscriptions/status`, `POST /api/subscriptions/start-free-trial`, `POST /api/trial/usage/consume`, `POST /api/trial/pay-per-use/checkout`, `POST /api/trial/pay-per-use/verify`, `POST /api/stripe/create-checkout-session`, `POST /api/stripe/customer-portal`, `POST /api/stripe/webhook` |
 | **Privacy & Compliance** | `GET /api/privacy/export`, `POST /api/privacy/marketing-consent`, `DELETE /api/privacy/account`, `POST /api/privacy/contact` |
-| **Real-Time Sync** | WebSocket server on the same HTTP/HTTPS origin (`ws://` / `wss://`) synchronizing room state, singer queues, deck playback, trivia timers, polls, and sound triggers |
+| **Real-Time Sync** | WebSocket server on the same HTTP/HTTPS origin (`ws://` / `wss://`) synchronizing room state, live engineer contracting banners, singer queues, deck playback, trivia timers, polls, and sound triggers |
 
 ---
 

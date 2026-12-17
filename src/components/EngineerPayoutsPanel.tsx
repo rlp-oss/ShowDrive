@@ -14,6 +14,8 @@ import {
   Sparkles,
   Wallet,
   AlertTriangle,
+  Radio,
+  FileSignature,
 } from 'lucide-react';
 import type {
   EngineerMarketplaceConfig,
@@ -162,6 +164,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
   const [paymentStructure, setPaymentStructure] = useState<PaymentStructureMode>('singer_choice');
   const [depositPercent, setDepositPercent] = useState('50');
   const [balanceDeadlineHours, setBalanceDeadlineHours] = useState('72');
+  const [liveForContracting, setLiveForContracting] = useState(false);
+  const [tickerPromoText, setTickerPromoText] = useState('Get your song recorded & on video live tonight!');
+  const [turnaroundDays, setTurnaroundDays] = useState('5');
+  const [customContractTerms, setCustomContractTerms] = useState('');
   const [prodDollars, setProdDollars] = useState<Record<RecordingPackageTierId, string>>({
     single_song: '10',
     jam_set: '25',
@@ -219,6 +225,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       setPaymentStructure(mkt.paymentStructure || 'singer_choice');
       setDepositPercent(String(mkt.depositPercent ?? 50));
       setBalanceDeadlineHours(String(mkt.balanceDeadlineHours ?? 72));
+      setLiveForContracting(Boolean(mkt.liveForContracting));
+      setTickerPromoText(mkt.tickerPromoText || 'Get your song recorded & on video live tonight!');
+      setTurnaroundDays(String(mkt.turnaroundDays ?? 5));
+      setCustomContractTerms(mkt.customContractTerms || '');
       setProdDollars({
         single_song: (mkt.productionCostCents.single_song / 100).toFixed(2),
         jam_set: (mkt.productionCostCents.jam_set / 100).toFixed(2),
@@ -363,6 +373,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
         paymentStructure,
         depositPercent: parsedDepositPct,
         balanceDeadlineHours: parsedDeadlineHrs,
+        liveForContracting,
+        tickerPromoText: tickerPromoText.trim() || 'Get your song recorded & on video live tonight!',
+        turnaroundDays: Math.max(1, Math.min(30, Math.round(Number(turnaroundDays) || 5))),
+        customContractTerms: customContractTerms.trim(),
         productionCostCents: {
           single_song: toCents(prodDollars.single_song, 1000),
           jam_set: toCents(prodDollars.jam_set, 2500),
@@ -392,10 +406,43 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       setBalanceDeadlineHours(
         String(data.pricing?.engineerMarketplace?.balanceDeadlineHours ?? parsedDeadlineHrs)
       );
-      notify('ok', 'Engineering Fees, 2-Tier Deposit Rules & Deadline Policy saved!');
+      setLiveForContracting(Boolean(data.pricing?.engineerMarketplace?.liveForContracting));
+      notify('ok', 'Engineering Fees, 2-Tier Deposit Rules & Contract Terms saved!');
       await onRefreshHostData();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Unable to save fee schedule.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleToggleLiveContracting = async (nextLive: boolean) => {
+    setBusyAction('toggle_live');
+    try {
+      const res = await fetch('/api/recording-sessions/contracting/toggle-live', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHostAuthHeaders(),
+        body: JSON.stringify({
+          liveForContracting: nextLive,
+          tickerPromoText: tickerPromoText.trim() || 'Get your song recorded & on video live tonight!',
+          turnaroundDays: Math.max(1, Math.min(30, Math.round(Number(turnaroundDays) || 5))),
+          customContractTerms: customContractTerms.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not update live contracting status.');
+      setLiveForContracting(Boolean(data.engineerMarketplace?.liveForContracting));
+      setMarketplace(data.engineerMarketplace || null);
+      notify(
+        'ok',
+        nextLive
+          ? 'You are LIVE for contracting! Your custom rates & scrolling recording banner are now visible at the top of the Singer App.'
+          : 'Contracting paused. Your scrolling recording banner has been hidden from the Singer App.'
+      );
+      await onRefreshHostData();
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Failed to toggle live contracting.');
     } finally {
       setBusyAction(null);
     }
@@ -528,6 +575,128 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
           </button>
         </div>
       )}
+
+      {/* LIVE CONTRACTING TOGGLE & SINGER APP SCROLLING BANNER CONTROL */}
+      <div
+        className={`p-4 rounded-2xl border space-y-3 ${
+          liveForContracting
+            ? 'bg-emerald-950/25 border-emerald-500/45'
+            : 'bg-[#0b0f18] border-amber-500/35'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Radio
+                className={`w-4 h-4 shrink-0 ${
+                  liveForContracting ? 'text-emerald-400 animate-pulse' : 'text-amber-400'
+                }`}
+              />
+              <h3 className="text-sm font-bold text-white">
+                Go Live for Contracting — Singer App Scrolling Pricing Banner
+              </h3>
+              <span
+                className={`text-[11px] font-bold ${
+                  liveForContracting ? 'text-emerald-300' : 'text-amber-300'
+                }`}
+              >
+                · {liveForContracting ? 'LIVE on Singer App' : 'Offline (Hidden)'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              When you go live, your custom rates automatically scroll across the top of the Singer App with a <strong>View Pricing</strong> link and a two-party Engineer ↔ Performer digital agreement sign-off before booking.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => void handleToggleLiveContracting(!liveForContracting)}
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-black inline-flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${
+              liveForContracting
+                ? 'bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5" />
+            <span>
+              {busyAction === 'toggle_live'
+                ? 'Updating…'
+                : liveForContracting
+                ? 'Pause Contracting'
+                : 'Go Live for Contracting'}
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="md:col-span-3">
+            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+              Scrolling Singer App Ticker Message
+            </label>
+            <input
+              type="text"
+              value={tickerPromoText}
+              onChange={(e) => setTickerPromoText(e.target.value)}
+              maxLength={180}
+              placeholder="Get your song recorded & on video live tonight!"
+              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+              Master Turnaround (Days)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={turnaroundDays}
+              onChange={(e) => setTurnaroundDays(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
+            <FileSignature className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Custom Studio Agreement Terms (Included in Performer/Band Sign-Off Contract)</span>
+          </label>
+          <textarea
+            rows={2}
+            value={customContractTerms}
+            onChange={(e) => setCustomContractTerms(e.target.value)}
+            maxLength={1200}
+            placeholder="Optional: e.g. Includes 1 free mix revision within 7 days. Reschedule requests require 24h notice."
+            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-cyan-400 resize-none"
+          />
+        </div>
+
+        {/* Live Ticker Preview */}
+        <div className="rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+          <div className="min-w-0 truncate text-amber-200">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-2">
+              Singer Preview:
+            </span>
+            <span>
+              {tickerPromoText.trim() || 'Get your song recorded & on video live tonight!'} — Record with{' '}
+              <strong>{displayName || 'ShowDrive House Engineer'}</strong> · Starting at{' '}
+              {fmtCad(
+                computeClientPreview(
+                  Math.round((Number(prodDollars.single_song) || 10) * 100),
+                  Math.round((Number(hostFeeDollars.single_song) || 15) * 100),
+                  includeStripeFee,
+                  Number(depositPercent) || 50
+                ).artistTotalCents,
+                ledger.currency
+              )}
+            </span>
+          </div>
+          <span className="text-[11px] font-bold text-cyan-300 whitespace-nowrap shrink-0">
+            View Pricing →
+          </span>
+        </div>
+      </div>
 
       {/* TOP ESCROW & PAYOUT LEDGER SUMMARY */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

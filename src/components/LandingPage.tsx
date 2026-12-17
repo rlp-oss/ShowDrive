@@ -259,8 +259,8 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
           </h2>
           <p className="text-sm text-neutral-400 leading-relaxed">
             {isHost
-              ? 'Run DJ, Karaoke, Both, or Recording Studio from one unified booth—complete with Beat Grid auto-sync, Auto Room Tuning, Mini-DAW live recording, and Stripe Connect Express contractor engineer payouts.'
-              : 'Optional free account to save your YouTube karaoke playlists, earn venue badges, book Sunday Recording Sessions, and download synced stage videos.'}
+              ? 'Run DJ, Karaoke, Both, or Recording Studio from one unified booth—complete with External DAW Bridge, OBS Studio WebSocket v5 multi-cam sync, live engineer contracting, and Stripe Connect Express payouts.'
+              : 'Optional free account to save your YouTube karaoke playlists, earn venue badges, sign live studio recording agreements, and download synced stage videos.'}
           </p>
         </div>
 
@@ -979,15 +979,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <ul className="space-y-2.5 text-sm text-neutral-300">
                       <li className="flex items-start gap-2.5">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>Switch cleanly between DJ, Karaoke, Both, and Recording Studio modes with zero mid-show clutter.</span>
+                        <span>Unified Dual-Deck DJ &amp; Karaoke console with 5-stem AI isolation, Beat Grid sync, Auto Room Tuning EQ, and 1-click Identify Screens.</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>Real-time 5-stem AI audio isolation, Beat Grid sync, and automated room acoustic tuning EQ.</span>
+                        <span>Connect your External DAW (auto-installed MIDI &amp; VB-Cable/BlackHole) and OBS Studio WebSocket v5 for automated multi-cam video production.</span>
                       </li>
                       <li className="flex items-start gap-2.5">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>Set your own contractor engineering rate and receive Stripe Connect Express escrow payouts with CRA T2125 CSV exports.</span>
+                        <span>Go Live for Contracting to broadcast your custom rates across the Singer App, execute two-party digital agreements, and earn Stripe Connect Express payouts.</span>
                       </li>
                     </ul>
                   </div>
@@ -1100,25 +1100,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <li className="lg:col-span-2 p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
               <p className="text-xs font-mono tabular-nums text-neutral-400">
-                5. Multi-Input Jam Patchbay, Plug-Ins &amp; Recording Time Limits
+                5. External DAW Bridge &amp; OBS Studio WebSocket v5 Video Production
               </p>
               <h3 className="text-xl font-bold text-white">
-                Add audio inputs, cameras, output buses &amp; real-time audio/video plug-ins
+                Sync Ableton, Logic, Pro Tools &amp; REAPER plus automated OBS multi-cam switching
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed max-w-2xl">
-                Record full live band jams and full sets right inside ShowDrive. Patch multiple microphones, USB interfaces, webcams, and hardware output buses (Main PA, Stage Monitors, Headphones Cue), stack per-channel or master Audio Plug-Ins (EQ, Compressor, Tape Drive, Reverb, Delay, Chorus) and Video Plug-Ins (Color Grade, Glow, Audio-Reactive Spectrum), and enforce automatic recording time limits by package tier.
+                Give your booth a true production edge. ShowDrive&apos;s local booth setup automatically creates your <code className="text-cyan-300">Documents/ShowDrive</code> workspace and installs <strong className="text-neutral-200">loopMIDI &amp; VB-Cable</strong> (Windows) or <strong className="text-neutral-200">BlackHole 2ch &amp; IAC MIDI</strong> (macOS). Pair your external DAW with <strong className="text-neutral-200">OBS Studio WebSocket v5</strong> for live scene switching, Auto-Scene Transitions across Karaoke/DJ/Game Show modes, 1920×1080 Browser Source overlays, and synchronized multi-cam video recording.
               </p>
             </li>
 
             <li className="p-6 sm:p-7 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-3">
               <p className="text-xs font-mono tabular-nums text-neutral-400">
-                6. Crowd Trivia, Multi-Screen TVs &amp; Fair Billing
+                6. Crowd Game Shows &amp; Identify Screens Routing
               </p>
               <h3 className="text-xl font-bold text-white">
-                Fact-checked game shows &amp; verified Stripe support
+                Fact-checked trivia, Music Bingo &amp; 1–6 HDMI displays
               </h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Generate search-verified trivia on any topic alongside Music Bingo, Fortune Wheel, and 3-round vocal showcases. Route split HDMI/TV Stage Displays and resolve booth issues fast with the built-in AI Troubleshooter and one-click billing control.
+                Generate search-verified trivia on any topic alongside Music Bingo, Fortune Wheel, and 3-round vocal showcases. Route split HDMI/TV Stage Displays with one-click <strong className="text-neutral-200">Identify Screens</strong> badges so lyrics and game boards always land on the right TV.
               </p>
             </li>
           </ol>
@@ -1281,26 +1281,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2.5">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Set Your Own Competitive Fee</p>
-              <h3 className="text-lg font-bold text-white">Price your techspertise above the +30% floor</h3>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">01. Set Custom Rates &amp; Go Live</p>
+              <h3 className="text-lg font-bold text-white">Live scrolling offer ticker in every Singer App</h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                ShowDrive locks Production Cost + 30% to cover infrastructure, copyright screening, and cloud delivery. Above that floor, you control your own engineering rate for every tier—plus optional 2.9% + $0.30 card fee pass-through so your margin stays intact.
+                Set your own engineering rates above ShowDrive&apos;s locked studio floor, enter your turnaround days and studio terms, and flip <strong className="text-neutral-200">Go Live for Contracting</strong>. A live scrolling promo banner instantly appears across the top of the Singer App with a 1-tap link to your dynamic rate card.
               </p>
             </div>
 
             <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2.5">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">02. Escrow Hold-Until-Delivery</p>
-              <h3 className="text-lg font-bold text-white">Transparent checkout &amp; zero clawback risk</h3>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">02. Two-Party Digital Agreement &amp; Escrow</p>
+              <h3 className="text-lg font-bold text-white">Signed by performer &amp; countersigned by you</h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Artists see your engineer bio and an itemized CAD total in Stripe Checkout. ShowDrive holds funds safely in escrow through copyright screening and live capture—so cancellations or copyright denials refund cleanly without clawbacks from your bank.
+                Performers sign a timestamped Recording Services Agreement electronically when booking (retaining 100% copyright ownership) and you countersign in the booth. ShowDrive holds funds in Stripe escrow through copyright screening and live capture—eliminating bank clawbacks.
               </p>
             </div>
 
             <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2.5">
-              <p className="text-xs font-mono tabular-nums text-neutral-400">03. Automatic Direct Deposit &amp; T2125 CSV</p>
-              <h3 className="text-lg font-bold text-white">Instant release on master delivery</h3>
+              <p className="text-xs font-mono tabular-nums text-neutral-400">03. Direct Deposit, OBS Video &amp; T2125 CSV</p>
+              <h3 className="text-lg font-bold text-white">Instant payout on master delivery</h3>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                Complete 2-minute Canadian KYC and bank verification through Stripe Connect Express. The moment you deliver the approved recording link, 100% of your Engineering Fee transfers automatically—with one-click CRA T2125 CSV tax exports anytime.
+                Capture live mixes in ShowDrive, your External DAW, or multi-cam OBS Studio. The moment you deliver the approved audio/video master, 100% of your Engineering Fee transfers directly to your Canadian bank via Stripe Connect Express with CRA T2125 CSV tax exports.
               </p>
             </div>
           </div>
@@ -1382,13 +1382,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="p-5 rounded-2xl bg-gradient-to-r from-fuchsia-950/60 via-neutral-900 to-amber-950/40 border border-fuchsia-500/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-fuchsia-300">
-                14-Day Free Trial · Full Functionality · Then 50% Off Your First Month
+                14-Day Free Trial · Free Booth Core + MIDI/VB-Cable &amp; OBS Included · Pay-Per-Use or 50% Off Month 1
               </p>
               <h3 className="text-lg font-bold text-white">
                 Try ShowDrive free for 2 weeks — no credit card required
               </h3>
               <p className="text-xs text-neutral-300 max-w-2xl leading-relaxed">
-                Get full access to the Unified Dual-Deck DJ &amp; Karaoke Booth, Glowing Beat Grid with Auto Room Tuning, 5-Stem AI Isolation, Sunday Original Sessions with Copyright Scanner, Multi-Input Mini-DAW &amp; Video Studio, Stripe Connect Express Contractor Engineer Payouts, and Crowd Game Shows for 14 days (includes 15 YouTube URL imports and 25 YouTube searches). After 2 weeks, claim 50% off your first paid month on any monthly Host plan.
+                Every zero-cost booth feature—Dual-Deck DJ &amp; Karaoke, Beat Grid, 5-Stem AI, Local Media Vault, OBS Studio WebSocket v5, and automatic <code className="text-cyan-300">Documents/ShowDrive</code> + MIDI/VB-Cable local drivers—stays unlocked for the entire 2-week trial. Features with real API or cloud encoding costs (YouTube search/imports, AI Trivia, Copyright Scans, and Song &amp; Video Recording Exports) include starter free limits; when a metered limit is reached, pay only for the cost-of-use pack you need or upgrade with 50% off Month 1.
               </p>
             </div>
             <button
