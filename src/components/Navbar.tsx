@@ -24,7 +24,7 @@ import {
   Monitor,
   Mic2,
 } from 'lucide-react';
-import { CrowdPilotLogo } from './CrowdPilotLogo';
+import { ShowDriveLogo } from './ShowDriveLogo';
 import { SiteWideSearchBar, SiteWideQueuePayload } from './SiteWideSearchBar';
 
 interface NavbarProps {
@@ -159,11 +159,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => handleSelectView('landing')}
-              className="flex items-center shrink-0 cursor-pointer group rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              className="flex items-center shrink-0 cursor-pointer group rounded-lg px-1 py-0.5 transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               title="Return to Landing Page"
-              aria-label="Return to Landing Page"
+              aria-label="ShowDrive — Return to Landing Page"
             >
-              <CrowdPilotLogo size="sm" showText={false} />
+              <ShowDriveLogo size="sm" showText={true} />
             </button>
           </div>
 
@@ -210,7 +210,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="flex items-center gap-2.5 cursor-pointer group text-left min-w-0"
             title="Return to Landing Page"
           >
-            <CrowdPilotLogo size="sm" showText={true} />
+            <ShowDriveLogo
+              size="sm"
+              showText={true}
+              subtitle="Live DJ, Karaoke & Recording Studio"
+            />
           </button>
 
           <button
