@@ -201,10 +201,17 @@ export async function initPostgres(): Promise<boolean> {
   const tryConnect = async (forceSsl?: boolean): Promise<Pool> => {
     const candidate = new Pool(buildPoolConfig(connectionString, forceSsl));
     candidate.on('error', (err) => {
-      console.error('[ShowDrive DB] Unexpected Postgres pool error:', err.message);
+      if (pgReady) {
+        console.warn('[ShowDrive DB] Postgres pool connection notice:', err.message);
+      }
     });
-    await candidate.query('SELECT 1');
-    return candidate;
+    try {
+      await candidate.query('SELECT 1');
+      return candidate;
+    } catch (err) {
+      await candidate.end().catch(() => {});
+      throw err;
+    }
   };
 
   try {
@@ -225,7 +232,14 @@ export async function initPostgres(): Promise<boolean> {
     console.log('[ShowDrive DB] Connected to PostgreSQL (Canner/managed persistence active).');
     return true;
   } catch (err) {
-    console.error('[ShowDrive DB] PostgreSQL connection failed, falling back to local mode:', err instanceof Error ? err.message : err);
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const isLoopbackRefused =
+      /ECONNREFUSED/i.test(errMsg) && /(127\.0\.0\.1|localhost|::1)/i.test(`${connectionString} ${errMsg}`);
+    if (isLoopbackRefused || process.env.NODE_ENV !== 'production') {
+      console.log(`[ShowDrive DB] Local PostgreSQL not running (${errMsg}) — using local file/memory persistence.`);
+    } else {
+      console.warn('[ShowDrive DB] PostgreSQL unavailable, falling back to local mode:', errMsg);
+    }
     if (pool) {
       await pool.end().catch(() => {});
       pool = null;
