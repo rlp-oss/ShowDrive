@@ -13,6 +13,7 @@ import {
   createConnectExpressLoginLink,
   createOrResumeConnectExpressOnboarding,
   createRecordingSessionStripeCheckout,
+  formatStripeConnectError,
   isValidPackageTier,
   normalizeEngineerMarketplace,
   refundHeldRecordingSessionPayment,
@@ -1524,7 +1525,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     } catch (err) {
       console.error('[Stripe Connect] Onboarding error:', err);
       res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to start Stripe Connect onboarding.',
+        error: formatStripeConnectError(err, 'Unable to start Stripe Connect onboarding.'),
       });
     }
   });
@@ -1542,7 +1543,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     } catch (err) {
       console.error('[Stripe Connect] Login link error:', err);
       res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to open Stripe Express dashboard.',
+        error: formatStripeConnectError(err, 'Unable to open Stripe Express dashboard.'),
       });
     }
   });

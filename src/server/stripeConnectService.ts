@@ -285,6 +285,21 @@ export function computeSessionPriceBreakdown(params: {
   };
 }
 
+export function formatStripeConnectError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (!raw) return fallback;
+
+  if (/does not have the required permissions|connected_account_write|rk_(live|test)_/i.test(raw)) {
+    return 'Your Stripe API key is a Restricted Key (rk_...) that is missing Stripe Connect permissions. In Stripe Dashboard → Developers → API keys, either switch STRIPE_SECRET_KEY to your Standard Secret Key (sk_live_...) OR edit your restricted key to enable Write access for Connect (Accounts, Account Links, Transfers) plus Checkout Sessions, PaymentIntents, Subscriptions, Refunds, Coupons, and Customer Portal.';
+  }
+
+  if (/You can only create new accounts if you've signed up for Connect/i.test(raw)) {
+    return 'Stripe Connect is not activated on your Stripe account yet. Open Stripe Dashboard → Connect → Get started (select Platform/Marketplace with Express accounts), then retry connecting.';
+  }
+
+  return raw;
+}
+
 export async function createOrResumeConnectExpressOnboarding(params: {
   existingAccountId?: string;
   hostEmail?: string;

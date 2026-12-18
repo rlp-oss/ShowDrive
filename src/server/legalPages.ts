@@ -1,4 +1,4 @@
-const SITE_URL = (process.env.APP_URL || 'https://showdrive.ca').replace(/\/+$/, '');
+const SITE_URL = 'https://showdrive.ca';
 const SUPPORT_EMAIL = 'contact@showdrive.ca';
 const PRIVACY_EMAIL = 'privacy@showdrive.ca';
 const SALES_EMAIL = 'sales@showdrive.ca';

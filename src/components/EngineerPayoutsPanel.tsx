@@ -188,7 +188,9 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
 
   const notify = (type: 'ok' | 'err', text: string) => {
     setLocalBanner({ type, text });
-    onStatusToast?.(type, text);
+    if (type === 'ok') {
+      onStatusToast?.(type, text);
+    }
   };
 
   const loadConnectStatus = useCallback(async (refreshFromStripe = false) => {
