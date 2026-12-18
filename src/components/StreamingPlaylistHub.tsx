@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 
 import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
+import { formatDuration } from '../utils/formatters';
 
 interface StreamingPlaylistHubProps {
   playback: StreamingPlaybackControls;
@@ -50,11 +51,6 @@ const QUICK_PRESETS: Array<{
   url: string;
   desc: string;
 }> = [];
-
-function formatDuration(sec: number): string {
-  const safe = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
-  return `${Math.floor(safe / 60)}:${(safe % 60).toString().padStart(2, '0')}`;
-}
 
 export const StreamingPlaylistHub: React.FC<StreamingPlaylistHubProps> = ({
   roomState,

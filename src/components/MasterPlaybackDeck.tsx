@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback } from 'react';
 import { SongRequest, SongStatus, VdjStageState } from '../types';
 import { autopilotAudioEngine } from '../utils/audio';
+import { formatDuration as formatClock } from '../utils/formatters';
 import {
   Play,
   Pause,
@@ -139,13 +140,6 @@ export function resolveSongYouTubeId(song: SongRequest | null): string | null {
     /(?:youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
   );
   return match && YT_ID_RE.test(match[1]) ? match[1] : null;
-}
-
-function formatClock(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export interface MasterPlaybackDeckHandle {

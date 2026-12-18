@@ -1,4 +1,5 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
+import { getGeminiApiKey, getGeminiClient as getGenAIClient } from './geminiClient.js';
 
 export type TroubleshootingIssueCategory =
   | 'audio_mic'
@@ -61,20 +62,7 @@ export interface TroubleshooterDiagnosis {
 }
 
 export function isGeminiTroubleshooterConfigured(): boolean {
-  return Boolean((process.env.GEMINI_API_KEY || '').trim());
-}
-
-function getGenAIClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return Boolean(getGeminiApiKey());
 }
 
 function detectObjectivePlatformBug(

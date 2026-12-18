@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { GoogleGenAI } from '@google/genai';
+import { getGeminiClient } from './geminiClient.js';
 import type { EraTarget, TriviaQuestion, TriviaTopic } from '../types/index.js';
 
 export type GameShowDifficulty = 'mixed' | 'easy' | 'medium' | 'hard';
@@ -48,20 +48,6 @@ const ERA_DIRECTIVES: Record<EraTarget, string> = {
   '90s_00s': 'Focus specifically on the 1990s and 2000s where applicable',
   '2010s_2020s': 'Focus specifically on the 2010s and 2020s where applicable',
 };
-
-function getGeminiClient(): GoogleGenAI | null {
-  const rawKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
-  const apiKey = rawKey.replace(/^['"\s]+|['"\s]+$/g, '');
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
 
 function normalizeText(value: string): string {
   return value

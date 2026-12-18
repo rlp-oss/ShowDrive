@@ -6,6 +6,7 @@ import { sendShowDriveEmail, SHOWDRIVE_EMAILS, type SendShowDriveEmailResult } f
 import { runCopyrightInfringementScan } from './copyrightScanner.js';
 import { isStripeConfigured, resolveSafeAppBaseUrl } from './stripeService.js';
 import { escapeHtml } from '../utils/escapeHtml.js';
+import { formatMoney } from '../utils/formatters.js';
 import {
   DEFAULT_ENGINEER_ACCOUNT,
   DEFAULT_ENGINEER_MARKETPLACE,
@@ -1002,10 +1003,6 @@ function mimeForExt(ext: string, fallback = 'application/octet-stream'): string 
     default:
       return fallback;
   }
-}
-
-function formatMoney(cents: number, currency: string): string {
-  return `$${(cents / 100).toFixed(2)} ${currency || 'CAD'}`;
 }
 
 function generateCheckInCode(): string {

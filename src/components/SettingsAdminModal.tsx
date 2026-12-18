@@ -873,7 +873,9 @@ export const SettingsAdminModal: React.FC<SettingsAdminModalProps> = ({
     try {
       localStorage.removeItem('showdrive_master_mode');
       localStorage.removeItem('crowdpilot_master_mode');
+      localStorage.removeItem('showdrive_dj_fade_ms');
       localStorage.removeItem('crowdpilot_dj_fade_ms');
+      localStorage.removeItem('showdrive_auto_fade_dj');
       localStorage.removeItem('crowdpilot_auto_fade_dj');
       localStorage.removeItem('crowdpilot_host_sidebar_visible');
       localStorage.removeItem('showdrive_rack_preset');

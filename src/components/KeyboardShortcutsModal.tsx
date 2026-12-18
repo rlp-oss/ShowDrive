@@ -142,7 +142,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(keyboardShortcutEngine.exportJson());
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute('href', dataStr);
-    downloadAnchor.setAttribute('download', 'crowdpilot_shortcuts_backup.json');
+    downloadAnchor.setAttribute('download', 'showdrive_shortcuts_backup.json');
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();

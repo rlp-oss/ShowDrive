@@ -3,7 +3,8 @@ import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
 import { DjMusicTrack, loadAllDjTracks } from '../data/djMusicLibrary';
 import { DjDeckTrack, MediaTrack, Playlist } from '../types';
 import { soundEngine } from '../utils/audio';
-import { idbGetAllPlaylists } from '../utils/localMediaVaultDb';
+import { idbGetAllPlaylists, readCachedPlaylistTracks } from '../utils/localMediaVaultDb';
+import { formatPositiveDuration } from '../utils/formatters';
 import {
   Search,
   X,
@@ -89,30 +90,12 @@ function getAuthHeaders(): Record<string, string> {
   }
 }
 
-function formatDuration(sec?: number): string {
-  if (!sec || !Number.isFinite(sec) || sec <= 0) return '3:30';
-  const s = Math.floor(sec);
-  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
-}
+const formatDuration = (sec?: number): string => formatPositiveDuration(sec, '3:30');
 
 function extractYouTubeId(url?: string): string | undefined {
   if (!url) return undefined;
   const m = url.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/);
   return m?.[1];
-}
-
-const SAVED_PLAYLIST_TRACKS_CACHE_KEY = 'showdrive_saved_playlist_tracks_v1';
-
-function readCachedPlaylistTracks(playlistId: string): MediaTrack[] {
-  if (typeof window === 'undefined' || !playlistId) return [];
-  try {
-    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
-    if (!raw) return [];
-    const map = JSON.parse(raw) as Record<string, MediaTrack[]>;
-    return Array.isArray(map?.[playlistId]) ? map[playlistId] : [];
-  } catch {
-    return [];
-  }
 }
 
 export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({

@@ -612,7 +612,11 @@ export default function App() {
 
   const [djFadeDurationMs, setDjFadeDurationMs] = useState<number>(() => {
     try {
-      const saved = Number(localStorage.getItem('crowdpilot_dj_fade_ms'));
+      const saved = Number(
+        readMigratedStorageItem(window.localStorage, 'showdrive_dj_fade_ms', [
+          'crowdpilot_dj_fade_ms',
+        ])
+      );
       if ([2000, 3500, 5000, 6000].includes(saved)) return saved;
     } catch {}
     return 3500;
@@ -620,7 +624,9 @@ export default function App() {
 
   const [autoFadeOnDjSwitch, setAutoFadeOnDjSwitch] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('crowdpilot_auto_fade_dj');
+      const saved = readMigratedStorageItem(window.localStorage, 'showdrive_auto_fade_dj', [
+        'crowdpilot_auto_fade_dj',
+      ]);
       if (saved === 'false') return false;
     } catch {}
     return true;
@@ -691,7 +697,9 @@ export default function App() {
   const streamingPlayback = useStreamingPlayback(4);
   const [librarySeparationSettings, setLibrarySeparationSettings] = useState<LibrarySeparationSettings>(() => {
     try {
-      const saved = localStorage.getItem('crowdpilot_library_separation');
+      const saved = readMigratedStorageItem(window.localStorage, 'showdrive_library_separation', [
+        'crowdpilot_library_separation',
+      ]);
       if (saved) return JSON.parse(saved);
     } catch {}
     return DEFAULT_LIBRARY_SEPARATION_SETTINGS;
@@ -764,7 +772,9 @@ export default function App() {
     deck: 'A' | 'B';
   } | null>(() => {
     try {
-      const raw = localStorage.getItem('crowdpilot_dj_dual_deck_v1');
+      const raw = readMigratedStorageItem(window.localStorage, 'showdrive_dj_dual_deck_v1', [
+        'crowdpilot_dj_dual_deck_v1',
+      ]);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       return parsed?.cueBookmark || null;
@@ -1117,7 +1127,7 @@ export default function App() {
     }
     const refCode = urlParams.get('ref');
     if (refCode) {
-      localStorage.setItem('crowdpilot_referral_code', refCode.trim().toUpperCase());
+      localStorage.setItem('showdrive_referral_code', refCode.trim().toUpperCase());
     }
     const claimCode = urlParams.get('claim');
     if (claimCode) {
@@ -1387,6 +1397,7 @@ export default function App() {
   const handleLogout = async () => {
     isLoggingOutRef.current = true;
     localStorage.removeItem('pulsebeat_token');
+    localStorage.removeItem('showdrive_auth_provider');
     localStorage.removeItem('crowdpilot_auth_provider');
     currentUserRef.current = null;
     setPendingAuthIntent(null);
@@ -2339,7 +2350,7 @@ export default function App() {
   const handleChangeDjFadeDurationMs = (ms: number) => {
     setDjFadeDurationMs(ms);
     try {
-      localStorage.setItem('crowdpilot_dj_fade_ms', String(ms));
+      localStorage.setItem('showdrive_dj_fade_ms', String(ms));
     } catch {}
   };
 
@@ -2347,7 +2358,7 @@ export default function App() {
     setAutoFadeOnDjSwitch((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('crowdpilot_auto_fade_dj', String(next));
+        localStorage.setItem('showdrive_auto_fade_dj', String(next));
       } catch {}
       return next;
     });
@@ -3947,7 +3958,7 @@ export default function App() {
             onSaveSettings={(nextSettings) => {
               setLibrarySeparationSettings(nextSettings);
               try {
-                localStorage.setItem('crowdpilot_library_separation', JSON.stringify(nextSettings));
+                localStorage.setItem('showdrive_library_separation', JSON.stringify(nextSettings));
               } catch {}
             }}
             currentKaraokeSong={
@@ -3982,7 +3993,7 @@ export default function App() {
                   transitionRules: { ...prev.transitionRules, ...updatedRules },
                 };
                 try {
-                  localStorage.setItem('crowdpilot_library_separation', JSON.stringify(next));
+                  localStorage.setItem('showdrive_library_separation', JSON.stringify(next));
                 } catch {}
                 return next;
               });

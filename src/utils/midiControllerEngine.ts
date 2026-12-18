@@ -10,6 +10,7 @@ import {
   MidiControlAction,
   ConnectedMidiDevice,
 } from '../types';
+import { readMigratedStorageItem } from './brandMigration';
 
 // ============================================================================
 // HARDWARE DJ CONTROLLER PRESETS (PIONEER, NUMARK, HERCULES, DENON, AKAI)
@@ -244,18 +245,22 @@ class WebMidiControllerEngine {
   public setPreset(presetId: MidiControllerPresetId) {
     this.currentPresetId = presetId;
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('crowdpilot_midi_preset', presetId);
+      localStorage.setItem('showdrive_midi_preset', presetId);
     }
   }
 
   private loadSavedPreset() {
     if (typeof localStorage === 'undefined') return;
-    const saved = localStorage.getItem('crowdpilot_midi_preset') as MidiControllerPresetId;
+    const saved = readMigratedStorageItem(localStorage, 'showdrive_midi_preset', [
+      'crowdpilot_midi_preset',
+    ]) as MidiControllerPresetId | null;
     if (saved && MIDI_CONTROLLER_PRESETS[saved]) {
       this.currentPresetId = saved;
     }
     try {
-      const custom = localStorage.getItem('crowdpilot_midi_custom_mappings');
+      const custom = readMigratedStorageItem(localStorage, 'showdrive_midi_custom_mappings', [
+        'crowdpilot_midi_custom_mappings',
+      ]);
       if (custom) {
         this.customMappings = JSON.parse(custom);
       }
@@ -394,13 +399,14 @@ class WebMidiControllerEngine {
     this.customMappings = this.customMappings.filter((m) => m.action !== rule.action);
     this.customMappings.push(rule);
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('crowdpilot_midi_custom_mappings', JSON.stringify(this.customMappings));
+      localStorage.setItem('showdrive_midi_custom_mappings', JSON.stringify(this.customMappings));
     }
   }
 
   public clearCustomMappings() {
     this.customMappings = [];
     if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('showdrive_midi_custom_mappings');
       localStorage.removeItem('crowdpilot_midi_custom_mappings');
     }
   }

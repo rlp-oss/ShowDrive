@@ -218,7 +218,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
         throw new Error(data.error || 'Google authentication failed.');
       }
       localStorage.setItem('pulsebeat_token', data.token);
-      localStorage.setItem('crowdpilot_auth_provider', 'google');
+      localStorage.setItem('showdrive_auth_provider', 'google');
       void saveUserProfile(
         {
           displayName: data.user?.username,

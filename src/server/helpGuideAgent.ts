@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { getGeminiClient } from './geminiClient.js';
 
 export interface HelpAgentTurn {
   role: 'user' | 'assistant';
@@ -35,19 +35,6 @@ export interface HelpAgentResponse {
     label: string;
   }>;
   followUpPrompts: string[];
-}
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
 }
 
 const VALID_ACTIONS = new Set<HelpAgentActionId>([

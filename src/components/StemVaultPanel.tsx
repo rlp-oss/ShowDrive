@@ -26,6 +26,7 @@ import {
   searchStemCatalog,
 } from '../utils/stemCatalogDb';
 import { TrackStatusPills } from './TrackStatusPill';
+import { formatDuration } from '../utils/formatters';
 
 interface StemVaultPanelProps {
   entries: SavedStemCatalogEntry[];
@@ -44,13 +45,6 @@ interface StemVaultPanelProps {
   onDeleteEntry: (id: string) => Promise<void>;
   deckAActiveCacheKey?: string | null;
   deckBActiveCacheKey?: string | null;
-}
-
-function formatDuration(sec: number): string {
-  const safe = Math.max(0, Math.floor(sec || 0));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
 const STEM_CHIP_COLORS: Record<StemId, string> = {

@@ -43,6 +43,7 @@ import type {
   SundayRecordingSubmission,
 } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
+import { formatMoney, formatDuration as formatSec, getNextWeekSundayIso } from '../utils/formatters';
 import { obsBridgeEngine } from '../utils/obsBridgeEngine';
 import {
   blobToDataUrl,
@@ -129,28 +130,6 @@ async function fetchAuthorizedBlob(url: string): Promise<Blob | null> {
   } catch {
     return null;
   }
-}
-
-function formatMoney(cents: number, currency: string): string {
-  return `$${(cents / 100).toFixed(2)} ${currency || 'CAD'}`;
-}
-
-function formatSec(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-function getNextWeekSundayIso(): string {
-  const now = new Date();
-  const day = now.getDay();
-  let daysUntilSunday = (7 - day) % 7;
-  if (daysUntilSunday < 6) daysUntilSunday += 7;
-  const target = new Date(now.getTime() + daysUntilSunday * 86400000);
-  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(
-    target.getDate()
-  ).padStart(2, '0')}`;
 }
 
 function calcRecommendedSlots(durMin: number, slotMin: number, breakMin: number): number {

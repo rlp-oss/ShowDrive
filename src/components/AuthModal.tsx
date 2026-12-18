@@ -191,7 +191,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
 
       localStorage.setItem('pulsebeat_token', data.token);
-      localStorage.setItem('crowdpilot_auth_provider', initialHostQrToken ? 'host_qr' : 'host_code');
+      localStorage.setItem('showdrive_auth_provider', initialHostQrToken ? 'host_qr' : 'host_code');
       onAuthSuccess(data.user, data.token, 'host', data.selectedVenue || selectedVenueName || undefined);
       onClose();
     } catch (err: unknown) {
@@ -367,7 +367,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         throw new Error(data.error || 'Google authentication failed.');
       }
       localStorage.setItem('pulsebeat_token', data.token);
-      localStorage.setItem('crowdpilot_auth_provider', 'google');
+      localStorage.setItem('showdrive_auth_provider', 'google');
       void saveUserProfile(
         {
           displayName: data.user?.username,

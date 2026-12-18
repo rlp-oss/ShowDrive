@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
 import { openAppWindow } from '../utils/windowRouter';
+import { formatDuration as formatSec } from '../utils/formatters';
 import {
   Mic2,
   Tv,
@@ -333,12 +334,6 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
     soundEngine.play('ding');
     setSearchActionFeedback(`Queued "${track.title}" for ${singer}!`);
     setTimeout(() => setSearchActionFeedback(null), 3000);
-  };
-
-  const formatSec = (s: number) => {
-    const mins = Math.floor(s / 60);
-    const secs = s % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
   // PANEL REORDER & SHOW/HIDE CONTROLS

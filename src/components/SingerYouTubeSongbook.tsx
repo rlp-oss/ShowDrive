@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import type { SingerSavedSong, SongRequest } from '../types';
+import { formatPositiveDuration } from '../utils/formatters';
 import {
   Youtube,
   Link2,
@@ -26,12 +27,7 @@ interface SingerYouTubeSongbookProps {
   compact?: boolean;
 }
 
-function formatDuration(sec?: number): string {
-  if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
-  const mins = Math.floor(sec / 60);
-  const rem = Math.floor(sec % 60);
-  return `${mins}:${rem.toString().padStart(2, '0')}`;
-}
+const formatDuration = (sec?: number): string => formatPositiveDuration(sec, '');
 
 export const SingerYouTubeSongbook: React.FC<SingerYouTubeSongbookProps> = ({
   singerId,

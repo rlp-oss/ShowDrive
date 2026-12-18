@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { getGeminiClient } from './geminiClient.js';
 import { KARAOKE_CATALOG } from '../data/karaokeCatalog.js';
 import type { CopyrightScanReport, CopyrightScanSource, CopyrightScanVerdict } from '../types/index.js';
 
@@ -12,20 +12,6 @@ export interface CopyrightScanInput {
 }
 
 const SCAN_MODEL = 'gemini-4-hydrogen';
-
-function getGeminiClient(): GoogleGenAI | null {
-  const rawKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
-  const apiKey = rawKey.replace(/^['"\s]+|['"\s]+$/g, '');
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
 
 function normalize(str: string): string {
   return String(str || '')

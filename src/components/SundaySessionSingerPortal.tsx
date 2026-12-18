@@ -34,6 +34,7 @@ import type {
   SundayRecordingSubmission,
 } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
+import { formatMoney, getNextWeekSundayIso } from '../utils/formatters';
 
 interface SundaySessionSingerPortalProps {
   singerId: string;
@@ -41,24 +42,6 @@ interface SundaySessionSingerPortalProps {
   singerEmail?: string;
   preselectedTier?: RecordingPackageTierId | null;
   preselectedFormat?: RecordingSessionFormat | null;
-}
-
-function getNextWeekSundayIso(): string {
-  const now = new Date();
-  const day = now.getDay();
-  let daysUntilSunday = (7 - day) % 7;
-  if (daysUntilSunday < 6) {
-    daysUntilSunday += 7;
-  }
-  const target = new Date(now.getTime() + daysUntilSunday * 86400000);
-  const y = target.getFullYear();
-  const m = String(target.getMonth() + 1).padStart(2, '0');
-  const d = String(target.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function formatMoney(cents: number, currency: string): string {
-  return `$${(cents / 100).toFixed(2)} ${currency || 'CAD'}`;
 }
 
 function fileToDataUrl(file: File): Promise<string> {

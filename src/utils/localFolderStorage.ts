@@ -144,7 +144,7 @@ export async function getSavedMusicFolderInfo(): Promise<SavedFolderInfo | null>
   };
 }
 
-function yieldToMainThread(): Promise<void> {
+export function yieldToMainThread(): Promise<void> {
   return new Promise((resolve) => {
     window.setTimeout(resolve, 0);
   });

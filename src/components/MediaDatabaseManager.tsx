@@ -9,6 +9,7 @@ import {
   SongRequest,
 } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
+import { readMigratedStorageItem } from '../utils/brandMigration';
 import {
   buildTrackStemKey,
   listStemCatalogEntries,
@@ -97,34 +98,11 @@ import {
   idbGetTracksForDatabase,
   idbSavePlaylists,
   idbGetAllPlaylists,
+  readCachedPlaylistTracks,
+  writeCachedPlaylistTracks,
 } from '../utils/localMediaVaultDb';
+import { yieldToMainThread } from '../utils/localFolderStorage';
 import { registerLocalMediaSource } from '../utils/sharedLocalMediaRegistry';
-
-const SAVED_PLAYLIST_TRACKS_CACHE_KEY = 'showdrive_saved_playlist_tracks_v1';
-
-function readCachedPlaylistTracks(playlistId: string): MediaTrack[] {
-  if (typeof window === 'undefined' || !playlistId) return [];
-  try {
-    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
-    if (!raw) return [];
-    const map = JSON.parse(raw) as Record<string, MediaTrack[]>;
-    return Array.isArray(map?.[playlistId]) ? map[playlistId] : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeCachedPlaylistTracks(playlistId: string, tracks: MediaTrack[]): void {
-  if (typeof window === 'undefined' || !playlistId) return;
-  try {
-    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
-    const map = raw ? (JSON.parse(raw) as Record<string, MediaTrack[]>) : {};
-    map[playlistId] = tracks.slice(0, 500);
-    window.localStorage.setItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage quota limits
-  }
-}
 
 interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
@@ -261,10 +239,6 @@ function isSupportedMediaFileName(name: string): boolean {
     if (lower.endsWith(SUPPORTED_MEDIA_EXTENSIONS[i])) return true;
   }
   return false;
-}
-
-function yieldToMainThread(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 // Processes raw files from all subfolders into organized karaoke tracks asynchronously without blocking the UI thread
@@ -601,7 +575,9 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const [activeTab, setActiveTab] = useState<'databases' | 'tracks' | 'playlists' | 'streaming'>('tracks');
   const [dockSize, setDockSize] = useState<'collapsed' | 'split' | 'expanded'>(() => {
     try {
-      const saved = localStorage.getItem('crowdpilot_library_dock_size');
+      const saved = readMigratedStorageItem(window.localStorage, 'showdrive_library_dock_size', [
+        'crowdpilot_library_dock_size',
+      ]);
       if (saved === 'collapsed' || saved === 'split' || saved === 'expanded') return saved;
     } catch {}
     return 'split';
@@ -612,7 +588,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const updateDockSize = (next: 'collapsed' | 'split' | 'expanded') => {
     setDockSize(next);
     try {
-      localStorage.setItem('crowdpilot_library_dock_size', next);
+      localStorage.setItem('showdrive_library_dock_size', next);
     } catch {}
   };
 

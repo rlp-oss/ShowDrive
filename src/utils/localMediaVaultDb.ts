@@ -262,3 +262,29 @@ export async function getVaultSummary(): Promise<{
   });
 }
 
+const SAVED_PLAYLIST_TRACKS_CACHE_KEY = 'showdrive_saved_playlist_tracks_v1';
+
+export function readCachedPlaylistTracks(playlistId: string): MediaTrack[] {
+  if (typeof window === 'undefined' || !playlistId) return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
+    if (!raw) return [];
+    const map = JSON.parse(raw) as Record<string, MediaTrack[]>;
+    return Array.isArray(map?.[playlistId]) ? map[playlistId] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedPlaylistTracks(playlistId: string, tracks: MediaTrack[]): void {
+  if (typeof window === 'undefined' || !playlistId) return;
+  try {
+    const raw = window.localStorage.getItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, MediaTrack[]>) : {};
+    map[playlistId] = tracks.slice(0, 500);
+    window.localStorage.setItem(SAVED_PLAYLIST_TRACKS_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota limits
+  }
+}
+

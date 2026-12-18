@@ -13,6 +13,7 @@ import {
   SAMPLE_INDEXED_TRACKS,
 } from '../data/librarySeparationConfig';
 import { localLibraryIndexService, IndexedFileRecord } from '../services/localLibraryIndexService';
+import { readMigratedStorageItem } from '../utils/brandMigration';
 import {
   X,
   Radio,
@@ -78,7 +79,11 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
 }) => {
   const [activeTab, setActiveTab] = useState<'folders' | 'playlists' | 'transitions' | 'instant_search'>('folders');
   const [settings, setSettings] = useState<LibrarySeparationSettings>(() => {
-    const saved = localStorage.getItem('crowdpilot_library_settings');
+    const saved = readMigratedStorageItem(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      'showdrive_library_settings',
+      ['crowdpilot_library_settings']
+    );
     if (saved) {
       try {
         return JSON.parse(saved);
@@ -183,7 +188,7 @@ export const AmbientFillerConfigModal: React.FC<AmbientFillerConfigModalProps> =
       ...settings,
       lastUpdated: Date.now(),
     };
-    localStorage.setItem('crowdpilot_library_settings', JSON.stringify(updated));
+    localStorage.setItem('showdrive_library_settings', JSON.stringify(updated));
     onSaveSettings(updated);
     setSaveSuccessMsg('Settings saved! Library separation and transition rules are live.');
     soundEngine.play('ding');
