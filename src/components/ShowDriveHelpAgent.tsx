@@ -437,7 +437,7 @@ export const ShowDriveHelpAgent: React.FC<ShowDriveHelpAgentProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`px-3.5 py-2.5 rounded-xl border shadow-xl flex items-center gap-2 text-xs font-bold transition cursor-pointer ${
+        className={`p-2.5 sm:px-3.5 sm:py-2.5 rounded-xl border shadow-xl flex items-center gap-2 text-xs font-bold transition cursor-pointer ${
           isOpen
             ? 'bg-neutral-900 border-neutral-700 text-neutral-200 hover:text-white'
             : 'bg-neutral-950/95 hover:bg-neutral-900 border-cyan-500/50 text-white shadow-cyan-950/40'
@@ -448,12 +448,12 @@ export const ShowDriveHelpAgent: React.FC<ShowDriveHelpAgentProps> = ({
         {isOpen ? (
           <>
             <X className="w-4 h-4 text-neutral-400" />
-            <span>Close Help</span>
+            <span className="hidden sm:inline">Close Help</span>
           </>
         ) : (
           <>
             <MessageSquare className="w-4 h-4 text-cyan-400" />
-            <span>Ask Help Agent</span>
+            <span className="hidden sm:inline">Ask Help Agent</span>
           </>
         )}
       </button>

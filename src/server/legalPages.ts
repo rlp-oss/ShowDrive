@@ -104,16 +104,22 @@ function renderLegalShell(params: {
   <meta name="twitter:title" content="${params.title} | ShowDrive" />
   <meta name="twitter:description" content="${params.description}" />
   <meta name="twitter:image" content="${SITE_URL}/showdrive-logo.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <script type="application/ld+json">${structuredData}</script>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: #09090b;
       color: #e5e5e5;
       line-height: 1.65;
+    }
+    h1, h2, h3 {
+      font-family: "Space Grotesk", "Plus Jakarta Sans", sans-serif;
     }
     a { color: #22d3ee; }
     a:hover { color: #67e8f9; }

@@ -215,7 +215,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
     if (!initialHostQrToken && cleanCode.length < 6) {
-      setError('Enter your unique Venue Host Code (e.g. CPH-XXXX-XXXX).');
+      setError('Enter your unique Venue Host Code (e.g. SDH-XXXX-XXXX).');
       return;
     }
     if (!initialHostQrToken && !puzzleToken) {
@@ -608,7 +608,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={venueHostCode}
                     onChange={(e) => setVenueHostCode(e.target.value.toUpperCase())}
-                    placeholder="CPH-XXXX-XXXX"
+                    placeholder="SDH-XXXX-XXXX"
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-wider text-cyan-300 placeholder-neutral-600 focus:outline-none focus:border-cyan-500 transition uppercase"
                   />
                 </div>

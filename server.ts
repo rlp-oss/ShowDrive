@@ -286,7 +286,7 @@ function safeDecryptUserRecord(record: StoredUserRecord, fallbackEmail?: string)
     return {
       id: record.id,
       username: record.username || 'ShowDrive User',
-      email: fallbackEmail || `${record.id}@crowdpilot.live`,
+      email: fallbackEmail || `${record.id}@showdrive.live`,
       role: record.role || 'player',
       createdAt: record.createdAt || Date.now(),
       stats: { triviaWins: 0, triviaScore: 0, songsSung: 0, cheersReceived: 0 },
@@ -616,33 +616,18 @@ export const socialProfiles: SocialProfile[] = [];
 
 const initialSocialPosts: SocialPost[] = [];
 
-// --- AI SEARCH SIMULATOR ENGINE ---
+// --- WISHLIST QUEUE RECORD HELPER ---
 function executeAiCatalogScan(songTitle: string, artist: string, preferredFormat: 'karaoke' | 'music' | 'any'): AiSearchCheck {
-  const sources = [
-    'Karaoke Cloud Master Library',
-    'YouTube Karaoke Stems Engine',
-    'Digital Record Pool CDG Archive',
-    'Google Drive Audio Vault',
-    'Global Stem Separation Model',
-  ];
-  const chosenSource = sources[Math.floor(Math.random() * sources.length)];
-  const confidence = Math.floor(Math.random() * 16) + 84; // 84% - 99%
-
-  const isKaraoke = preferredFormat === 'karaoke' || (preferredFormat === 'any' && Math.random() > 0.3);
-  const karaokePool: Array<'zip' | 'cdg+mp3' | 'mp4'> = ['zip', 'cdg+mp3', 'mp4'];
-  const matchFormat = isKaraoke
-    ? karaokePool[Math.floor(Math.random() * karaokePool.length)]
-    : (Math.random() > 0.5 ? 'mp3' : 'wav');
-
+  const formatLabel =
+    preferredFormat === 'karaoke' ? 'karaoke' : preferredFormat === 'music' ? 'music' : 'karaoke or music';
   return {
     timestamp: Date.now(),
-    source: chosenSource,
-    matchFound: true,
-    matchTitle: `${artist} - ${songTitle} (${isKaraoke ? 'Full Karaoke Stems + Synced Lyrics' : 'Master Audio Track'})`,
-    matchFormat,
-    statusNote: `Automated AI Agent found high-fidelity match (${confidence}% confidence) on ${chosenSource}. Formatted as ${matchFormat.toUpperCase()}.`,
-    confidence,
-    downloadUrl: `https://pulsebeat-vault.internal/tracks/preview_${encodeURIComponent(songTitle.toLowerCase().replace(/\s+/g, '_'))}`,
+    source: 'Host Wishlist Queue',
+    matchFound: false,
+    matchTitle: `${artist} - ${songTitle}`,
+    matchFormat: preferredFormat === 'karaoke' ? 'cdg+mp3' : 'mp3',
+    statusNote: `Queued for your host's review (${formatLabel} version requested). You'll see it in the venue library once added.`,
+    confidence: 0,
   };
 }
 
@@ -1452,7 +1437,7 @@ function generateVenueHostCode(): string {
     part1 += VENUE_CODE_ALPHABET[bytes[i] % VENUE_CODE_ALPHABET.length];
     part2 += VENUE_CODE_ALPHABET[bytes[i + 4] % VENUE_CODE_ALPHABET.length];
   }
-  return `CPH-${part1}-${part2}`;
+  return `SDH-${part1}-${part2}`;
 }
 
 function generateQrActivationToken(): string {
@@ -2865,7 +2850,7 @@ async function createOrUpdateRosterHostSession(
   const now = Date.now();
   const userId = `usr_roster_${member.id}`;
   const syntheticEmail =
-    member.email || `host-${member.venueHostCode.toLowerCase().replace(/[^a-z0-9]/g, '')}@roster.crowdpilot.local`;
+    member.email || `host-${member.venueHostCode.toLowerCase().replace(/[^a-z0-9]/g, '')}@roster.showdrive.local`;
   const emailHash = crypto.createHash('sha256').update(syntheticEmail).digest('hex');
 
   const existing = usersDb.get(userId);
@@ -3059,7 +3044,7 @@ app.post('/api/auth/host-code-login', async (req: Request, res: Response): Promi
     }
 
     if (!code || code.length < 6) {
-      res.status(400).json({ error: 'Enter your unique Venue Host Code (e.g. CPH-XXXX-XXXX).' });
+      res.status(400).json({ error: 'Enter your unique Venue Host Code (e.g. SDH-XXXX-XXXX).' });
       return;
     }
     if (fullName.length < 2) {
@@ -4000,7 +3985,7 @@ app.get('/api/admin/backup-snapshot', (req: Request, res: Response): void => {
 app.get('/api/auth/me', async (req: Request, res: Response): Promise<void> => {
   const token = extractSessionTokenFromRequest(req);
   if (!token) {
-    res.status(401).json({ error: 'No token provided' });
+    res.status(200).json({ authenticated: false, user: null });
     return;
   }
 
@@ -4008,19 +3993,20 @@ app.get('/api/auth/me', async (req: Request, res: Response): Promise<void> => {
     const decoded = jwt.verify(token, activeJwtSecret) as { id: string };
     const record = await findUserRecordById(decoded.id);
     if (!record) {
-      res.status(404).json({ error: 'User not found' });
+      res.status(200).json({ authenticated: false, user: null });
       return;
     }
     const user: User = attachHostPermissions(safeDecryptUserRecord(record));
     const isMasterAdmin = isMasterAdminEmail(user.email);
     const effectiveSub = getEffectiveHostSubscription(user);
     res.json({
+      authenticated: true,
       user,
       isMasterAdmin,
       ...(isMasterAdmin || effectiveSub.active ? { subscription: effectiveSub } : {}),
     });
   } catch {
-    res.status(401).json({ error: 'Invalid or expired token' });
+    res.status(200).json({ authenticated: false, user: null });
   }
 });
 

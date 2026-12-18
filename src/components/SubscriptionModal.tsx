@@ -210,7 +210,6 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const [isClaimingFreeMonth, setIsClaimingFreeMonth] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [simulatingStepId, setSimulatingStepId] = useState<string | null>(null);
 
   // Win-Back System State
   const [winBackCampaigns, setWinBackCampaigns] = useState<WinBackCampaign[]>([]);
@@ -374,54 +373,6 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       setReferralFeedback('Failed to redeem free month reward.');
     } finally {
       setIsClaimingFreeMonth(false);
-    }
-  };
-
-  const handleSimulateStep = async (
-    referralId: string,
-    action: 'signup' | 'verify_email' | 'activate_subscription' | 'complete_both'
-  ) => {
-    setSimulatingStepId(`${referralId}_${action}`);
-    try {
-      const res = await fetch('/api/referrals/simulate-step', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ referralId, action, referrerEmail: userEmail }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setReferralFeedback(`⚡ Simulation: ${data.message}`);
-        fetchReferralStats();
-      }
-    } catch (err) {
-      console.warn('Simulation failed:', err);
-    } finally {
-      setSimulatingStepId(null);
-    }
-  };
-
-  const handleCreateTestReferral = async () => {
-    setSimulatingStepId('create_test');
-    try {
-      const res = await fetch('/api/referrals/simulate-step', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'create_test',
-          testEmail: `dj.guest.${Math.floor(Math.random() * 9000 + 1000)}@beats.live`,
-          testName: `Guest DJ #${Math.floor(Math.random() * 900 + 100)}`,
-          referrerEmail: userEmail,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setReferralFeedback(`✨ Test referral created! Now simulate Email Verification + Subscription to unlock 1 Free Month.`);
-        fetchReferralStats();
-      }
-    } catch (err) {
-      console.warn('Test referral creation failed:', err);
-    } finally {
-      setSimulatingStepId(null);
     }
   };
 
@@ -1201,15 +1152,6 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={handleCreateTestReferral}
-                      disabled={simulatingStepId !== null}
-                      className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                    >
-                      <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>+ Add Test Colleague</span>
-                    </button>
-                    <button
-                      type="button"
                       onClick={fetchReferralStats}
                       disabled={isLoadingReferrals}
                       className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white transition cursor-pointer"
@@ -1300,40 +1242,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                               <td className="py-3 px-3 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
-                                  {!isEmailDone && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSimulateStep(ref.id, 'verify_email')}
-                                      disabled={simulatingStepId !== null}
-                                      className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[10px] text-cyan-300 font-medium transition cursor-pointer"
-                                      title="Simulate referee clicking email verification token"
-                                    >
-                                      ✓ Verify Email
-                                    </button>
-                                  )}
-
-                                  {!isSubDone && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSimulateStep(ref.id, 'activate_subscription')}
-                                      disabled={simulatingStepId !== null}
-                                      className="px-2 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-[10px] text-purple-300 font-medium transition cursor-pointer"
-                                      title="Simulate referee activating host pass"
-                                    >
-                                      ✓ Activate Sub
-                                    </button>
-                                  )}
-
                                   {(!isEmailDone || !isSubDone) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSimulateStep(ref.id, 'complete_both')}
-                                      disabled={simulatingStepId !== null}
-                                      className="px-2 py-1 rounded bg-emerald-950 hover:bg-emerald-900 border border-emerald-700/50 text-[10px] text-emerald-300 font-bold transition cursor-pointer"
-                                      title="Simulate both verification steps and grant 1 free month"
-                                    >
-                                      ⚡ Complete Both
-                                    </button>
+                                    <span className="text-[10px] text-neutral-500">
+                                      Awaiting verification
+                                    </span>
                                   )}
 
                                   {isRewardUnlocked && !ref.rewardClaimed && (

@@ -797,7 +797,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       type="text"
                       value={venueRoomCode}
                       onChange={(e) => setVenueRoomCode(e.target.value.toUpperCase())}
-                      placeholder="Room Code (e.g. PULSE)"
+                      placeholder="e.g. SHOW1"
                       maxLength={12}
                       aria-label="Venue Room Code"
                       className="sm:col-span-5 bg-neutral-950 border border-neutral-800 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider text-white placeholder-neutral-500 outline-none transition"
@@ -823,17 +823,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 {/* Secondary Grouped Actions for Hosts, DJs & Recording Engineers */}
                 <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-neutral-400">
-                  <span className="font-medium text-neutral-300">Running a show or recording?</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPortalTab('host');
-                      scrollToSection('portals');
-                    }}
-                    className="px-3.5 py-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-semibold transition whitespace-nowrap cursor-pointer"
-                  >
-                    Host / DJ / Engineer Login
-                  </button>
+                  <span className="font-medium text-neutral-300">Running a show?</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -843,16 +833,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         onOpenAuthModal('host', 'signup');
                       }
                     }}
-                    className="px-3.5 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 font-semibold transition whitespace-nowrap cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-semibold transition whitespace-nowrap cursor-pointer"
                   >
                     Start 14-Day Free Trial
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPortalTab('host');
+                      scrollToSection('portals');
+                    }}
+                    className="px-3 py-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 font-semibold transition whitespace-nowrap cursor-pointer"
+                  >
+                    Host Login
                   </button>
                   <button
                     type="button"
                     onClick={() => scrollToSection('pricing')}
                     className="text-neutral-300 hover:text-white underline underline-offset-4 font-medium whitespace-nowrap cursor-pointer"
                   >
-                    View Host Plans
+                    View Plans
                   </button>
                 </div>
               </div>
@@ -861,14 +861,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Right Column: Official ShowDrive App Logo Artwork */}
           <div className="lg:col-span-6 flex items-stretch">
-            <div className="w-full rounded-2xl overflow-hidden border border-neutral-800 bg-black flex items-center justify-center relative">
+            <div className="w-full rounded-2xl overflow-hidden border border-neutral-800/80 bg-[#0d1117] flex items-center justify-center relative">
               {!bannerError ? (
                 <img
                   src={showDriveLogo}
                   alt="ShowDrive – Live DJ, Karaoke & Crowd Trivia Host"
                   referrerPolicy="no-referrer"
                   onError={() => setBannerError(true)}
-                  className="w-full h-full max-h-[460px] object-contain"
+                  className="w-full h-full max-h-[460px] object-cover"
                 />
               ) : (
                 <div className="w-full h-full min-h-[280px] flex flex-col items-center justify-center gap-3 p-8 bg-neutral-900 text-center">

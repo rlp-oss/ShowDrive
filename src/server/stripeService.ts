@@ -841,7 +841,7 @@ export async function issueStripeRefundForCustomer(params: {
         },
       },
       {
-        idempotencyKey: `crowdpilot_refund_${params.ticketId}_${latestCharge.id}`,
+        idempotencyKey: `showdrive_refund_${params.ticketId}_${latestCharge.id}`,
       }
     );
 

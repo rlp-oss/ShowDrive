@@ -1,5 +1,5 @@
 {
-  "name": "CrowdPilot - DJ Karaoke & Crowd Trivia Host",
+  "name": "ShowDrive - Live Karaoke, DJ Booth & Recording Studio",
   "description": "Unified dual-deck DJ, karaoke, crowd trivia, and live venue recording studio platform with glowing pulse beat grid, auto BPM sync, auto room tuning, 5-stem AI isolation, Sunday original song sessions with copyright scanning, auto-sync phone video studio, and multi-input band jam Mini-DAW with audio/video plug-ins and recording time limits.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

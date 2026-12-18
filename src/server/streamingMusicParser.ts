@@ -86,7 +86,7 @@ async function fetchOpenGraphTitleSafe(url: string, timeoutMs = 6000): Promise<{
       signal: controller.signal,
       headers: {
         Accept: 'text/html',
-        'User-Agent': 'Mozilla/5.0 (compatible; CrowdPilotDJ/3.5)',
+        'User-Agent': 'Mozilla/5.0 (compatible; ShowDriveDJ/3.5)',
       },
     });
     if (!res.ok) return null;
@@ -272,7 +272,7 @@ export async function parseMultiPlatformMusicUrl(
     }
 
     const embedUrl = amazonId
-      ? `https://${host}/embed/${encodeURIComponent(amazonId)}/?id=crowdpilot&marketplaceId=ATVPDKIKX0DER&musicTerritory=US`
+      ? `https://${host}/embed/${encodeURIComponent(amazonId)}/?id=showdrive&marketplaceId=ATVPDKIKX0DER&musicTerritory=US`
       : normalized;
 
     const { title, artist } = splitArtistTitle(
