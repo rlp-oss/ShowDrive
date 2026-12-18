@@ -19,6 +19,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import showDriveLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
+import { readMigratedStorageItem } from '../utils/brandMigration';
 import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
@@ -106,7 +107,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      const savedEmail = localStorage.getItem('crowdpilot_saved_email');
+      const savedEmail = readMigratedStorageItem(
+        typeof window !== 'undefined' ? window.localStorage : null,
+        'showdrive_saved_email',
+        ['crowdpilot_saved_email']
+      );
       if (savedEmail) {
         setEmail(savedEmail);
       }
@@ -233,7 +238,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
 
     if (rememberMe && cleanEmail) {
-      localStorage.setItem('crowdpilot_saved_email', cleanEmail);
+      localStorage.setItem('showdrive_saved_email', cleanEmail);
     }
 
     const endpoint = isSignUp ? '/api/auth/register' : '/api/auth/login';
@@ -373,7 +378,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         data.token
       );
       if (data.user?.email) {
-        localStorage.setItem('crowdpilot_saved_email', data.user.email);
+        localStorage.setItem('showdrive_saved_email', data.user.email);
       }
       onAuthSuccess(data.user, data.token, role === 'host' ? 'host' : 'guest');
       onClose();

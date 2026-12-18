@@ -17,6 +17,7 @@ import {
   Radio,
   FileSignature,
 } from 'lucide-react';
+import { readMigratedStorageItem } from '../utils/brandMigration';
 import type {
   EngineerMarketplaceConfig,
   EngineerPayoutAccountStatus,
@@ -342,7 +343,11 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
 
       const savedEmail = (() => {
         try {
-          return localStorage.getItem('crowdpilot_saved_email') || '';
+          return (
+            readMigratedStorageItem(window.localStorage, 'showdrive_saved_email', [
+              'crowdpilot_saved_email',
+            ]) || ''
+          );
         } catch {
           return '';
         }

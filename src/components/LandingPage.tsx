@@ -136,7 +136,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
 
       localStorage.setItem('pulsebeat_token', data.token);
       if (cleanEmail) {
-        localStorage.setItem('crowdpilot_saved_email', cleanEmail);
+        localStorage.setItem('showdrive_saved_email', cleanEmail);
       }
       onAuthSuccess(data.user, data.token, isHost ? 'host' : 'guest');
     } catch (err: unknown) {
@@ -229,7 +229,7 @@ const InlineAuthPortalCard: React.FC<InlineAuthCardProps> = ({
         data.token
       );
       if (data.user?.email) {
-        localStorage.setItem('crowdpilot_saved_email', data.user.email);
+        localStorage.setItem('showdrive_saved_email', data.user.email);
       }
       onAuthSuccess(data.user, data.token, isHost ? 'host' : 'guest');
     } catch (err: unknown) {

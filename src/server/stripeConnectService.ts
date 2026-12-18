@@ -1,5 +1,10 @@
 import type Stripe from 'stripe';
 import { getStripeClient, isStripeConfigured } from './stripeService.js';
+import {
+  DEFAULT_VENUE_SHARE_PERCENT,
+  MAX_VENUE_SHARE_PERCENT,
+  clampVenueSharePercent,
+} from '../utils/recordingPricing.js';
 import type {
   EngineerMarketplaceConfig,
   EngineerPayoutAccountStatus,
@@ -10,8 +15,8 @@ import type {
 } from '../types/index.js';
 
 export const PLATFORM_MARKUP_PERCENT = 30; // Locked: Production Cost + 30% ShowDrive floor
-export const DEFAULT_VENUE_LOCATION_FEE_PERCENT = 15; // Fair 15% house location share of overall shoot charge
-export const MAX_VENUE_LOCATION_FEE_PERCENT = 35;
+export const DEFAULT_VENUE_LOCATION_FEE_PERCENT = DEFAULT_VENUE_SHARE_PERCENT; // Fair 15% house location share of overall shoot charge
+export const MAX_VENUE_LOCATION_FEE_PERCENT = MAX_VENUE_SHARE_PERCENT;
 
 export const PACKAGE_TIER_META: Record<
   RecordingPackageTierId,
@@ -272,10 +277,7 @@ export function computeSessionPriceBreakdown(params: {
   const hostEngineeringFeeCents = baseHostFee + videoHostFee;
 
   // House / Venue Location Share as a true percentage of the overall pre-Stripe shoot subtotal
-  const venuePct =
-    typeof config.venueLocationFeePercent === 'number' && Number.isFinite(config.venueLocationFeePercent)
-      ? Math.max(0, Math.min(MAX_VENUE_LOCATION_FEE_PERCENT, Math.round(config.venueLocationFeePercent)))
-      : DEFAULT_VENUE_LOCATION_FEE_PERCENT;
+  const venuePct = clampVenueSharePercent(config.venueLocationFeePercent);
   const baseSubtotalCents = showDriveBaseCents + hostEngineeringFeeCents;
   const venueLocationFeeCents =
     venuePct > 0 ? Math.round((baseSubtotalCents * venuePct) / (100 - venuePct)) : 0;

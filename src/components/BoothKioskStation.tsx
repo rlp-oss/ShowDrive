@@ -476,8 +476,8 @@ export const BoothKioskStation: React.FC<BoothKioskStationProps> = ({
                       >
                         <Minus className="w-4 h-4" />
                       </button>
-                      <span className="font-mono tabular-nums text-sm font-bold text-white">
-                        {keyShift > 0 ? `+${keyShift}` : keyShift === 0 ? 'Original (0)' : keyShift}
+                      <span className="font-mono tabular-nums text-sm font-bold text-white whitespace-nowrap px-1">
+                        {keyShift > 0 ? `+${keyShift}` : keyShift === 0 ? 'Original' : keyShift}
                       </span>
                       <button
                         type="button"

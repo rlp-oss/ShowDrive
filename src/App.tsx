@@ -43,6 +43,7 @@ import {
   logoutSession,
 } from './services/storageApi';
 import { loadRoomStateSnapshot } from './utils/offlineResilienceDb';
+import { readMigratedStorageItem } from './utils/brandMigration';
 import { Navbar } from './components/Navbar';
 import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
 import { UniversalGainStageBar } from './components/UniversalGainStageBar';
@@ -601,7 +602,9 @@ export default function App() {
 
   const [masterStreamMode, setMasterStreamMode] = useState<LiveStreamMasterMode>(() => {
     try {
-      const saved = localStorage.getItem('crowdpilot_master_mode');
+      const saved = readMigratedStorageItem(window.localStorage, 'showdrive_master_mode', [
+        'crowdpilot_master_mode',
+      ]);
       if (saved === 'venue' || saved === 'dj' || saved === 'games') return saved;
     } catch {}
     return 'dj';
@@ -728,7 +731,9 @@ export default function App() {
 
   const [activeHostPreset, setActiveHostPreset] = useState<RackPresetId>(() => {
     try {
-      const saved = localStorage.getItem('crowdpilot_rack_preset');
+      const saved = readMigratedStorageItem(window.localStorage, 'showdrive_rack_preset', [
+        'crowdpilot_rack_preset',
+      ]);
       if (saved && ['karaoke', 'karaoke_gameshow', 'dj', 'dj_gameshow', 'gameshow', 'custom'].includes(saved)) {
         return saved as RackPresetId;
       }
@@ -1128,7 +1133,7 @@ export default function App() {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data && data.profile) {
-            localStorage.setItem('crowdpilot_linked_singer_code', data.profile.activationCode || claimCode.trim().toUpperCase());
+            localStorage.setItem('showdrive_linked_singer_code', data.profile.activationCode || claimCode.trim().toUpperCase());
             localStorage.setItem('pulsebeat_guest_name', data.profile.username);
             setGuestUsername(data.profile.username);
             setCurrentView('guest');
@@ -2072,7 +2077,7 @@ export default function App() {
   const handleSelectHostPreset = (presetId: RackPresetId) => {
     setActiveHostPreset(presetId);
     try {
-      localStorage.setItem('crowdpilot_rack_preset', presetId);
+      localStorage.setItem('showdrive_rack_preset', presetId);
     } catch {}
 
     if (presetId === 'karaoke') {
@@ -2355,7 +2360,7 @@ export default function App() {
     // 2. Switch workspace to DJ Mode (Double Deck)
     setMasterStreamMode('dj');
     try {
-      localStorage.setItem('crowdpilot_master_mode', 'dj');
+      localStorage.setItem('showdrive_master_mode', 'dj');
     } catch {}
     socketClient.send({
       type: 'UPDATE_LIVE_STREAM_STUDIO',
@@ -2395,7 +2400,7 @@ export default function App() {
 
     setMasterStreamMode(mode);
     try {
-      localStorage.setItem('crowdpilot_master_mode', mode);
+      localStorage.setItem('showdrive_master_mode', mode);
     } catch {}
     socketClient.send({
       type: 'UPDATE_LIVE_STREAM_STUDIO',

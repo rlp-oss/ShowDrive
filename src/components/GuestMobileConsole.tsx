@@ -11,6 +11,7 @@ import {
   RecordingSessionPricing,
 } from '../types';
 import { safeFetchJson } from '../utils/apiHelper';
+import { readMigratedStorageItem } from '../utils/brandMigration';
 import { SongQueueList } from './SongQueueList';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
@@ -278,7 +279,12 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
   const [claimSuccess, setClaimSuccess] = useState<string | null>(null);
   const [isClaiming, setIsClaiming] = useState(false);
 
-  const linkedCode = typeof window !== 'undefined' ? localStorage.getItem('crowdpilot_linked_singer_code') : null;
+  const linkedCode =
+    typeof window !== 'undefined'
+      ? readMigratedStorageItem(window.localStorage, 'showdrive_linked_singer_code', [
+          'crowdpilot_linked_singer_code',
+        ])
+      : null;
   const linkedProfile = Object.values(singerProfiles).find(
     (p) =>
       (linkedCode && p.activationCode && p.activationCode.toUpperCase() === linkedCode.toUpperCase()) ||
@@ -305,7 +311,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
       });
       const data = await res.json();
       if (res.ok && data.profile) {
-        localStorage.setItem('crowdpilot_linked_singer_code', data.profile.activationCode || codeToClaim.trim().toUpperCase());
+        localStorage.setItem('showdrive_linked_singer_code', data.profile.activationCode || codeToClaim.trim().toUpperCase());
         localStorage.setItem('pulsebeat_guest_name', data.profile.username);
         onSetGuestUsername(data.profile.username);
         setClaimSuccess(`🎉 Linked! Welcome back, ${data.profile.username}! (${data.profile.performances?.length || 0} songs loaded)`);

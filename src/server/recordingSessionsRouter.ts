@@ -5,6 +5,7 @@ import path from 'path';
 import { sendShowDriveEmail, SHOWDRIVE_EMAILS, type SendShowDriveEmailResult } from './emailService.js';
 import { runCopyrightInfringementScan } from './copyrightScanner.js';
 import { isStripeConfigured, resolveSafeAppBaseUrl } from './stripeService.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 import {
   DEFAULT_ENGINEER_ACCOUNT,
   DEFAULT_ENGINEER_MARKETPLACE,
@@ -843,14 +844,6 @@ export function handleRecordingSessionCheckoutCompleted(session: {
   const submissionId = session.metadata?.submissionId;
   if (!submissionId) return false;
 
-  const db = loadDb();
-  const rec = db.submissions.find((s) => s.id === submissionId);
-  if (!rec) return false;
-
-  if (rec.paymentStatus === 'payout_released' || rec.paymentStatus === 'refunded') {
-    return true;
-  }
-
   let paymentIntentId: string | undefined;
   let chargeId: string | undefined;
   if (typeof session.payment_intent === 'string') {
@@ -866,15 +859,21 @@ export function handleRecordingSessionCheckoutCompleted(session: {
   const paymentStage: 'full' | 'deposit' | 'balance' =
     rawStage === 'deposit' ? 'deposit' : rawStage === 'balance' ? 'balance' : 'full';
 
-  void applyCompletedStagePayment(db, rec, {
-    paymentStage,
-    checkoutSessionId: session.id,
-    amountTotalCents: typeof session.amount_total === 'number' ? session.amount_total : undefined,
-    paymentIntentId,
-    chargeId,
-  })
-    .then(() => saveDb(db))
-    .catch((err) => console.error('[SundaySessions] Webhook payment application error:', err));
+  void withDbLock(async () => {
+    const db = loadDb();
+    const rec = db.submissions.find((s) => s.id === submissionId);
+    if (!rec) return;
+    if (rec.paymentStatus === 'payout_released' || rec.paymentStatus === 'refunded') return;
+
+    await applyCompletedStagePayment(db, rec, {
+      paymentStage,
+      checkoutSessionId: session.id,
+      amountTotalCents: typeof session.amount_total === 'number' ? session.amount_total : undefined,
+      paymentIntentId,
+      chargeId,
+    });
+    saveDb(db);
+  }).catch((err) => console.error('[SundaySessions] Webhook payment application error:', err));
 
   return true;
 }
@@ -905,14 +904,6 @@ function saveDb(db: StoredDatabase): void {
   }
 }
 
-function escapeHtml(input: string): string {
-  return String(input || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function isValidEmail(email: string): boolean {
   const trimmed = email.trim();
@@ -2130,7 +2121,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   });
 
   // Singer submits an original song for an upcoming Sunday Recording Session
-  router.post('/submit', async (req: Request, res: Response) => {
+  router.post('/submit', (req: Request, res: Response) => withDbLock(async () => {
     try {
       const body = req.body || {};
       const singerId = sanitizeText(body.singerId, 120);
@@ -2437,7 +2428,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Submit error:', err);
       res.status(500).json({ error: 'Unable to save submission. Please try again.' });
     }
-  });
+  }));
 
   // Singer fetches their own submissions & ready download links (strict owner/host check + locked-until-paid gate)
   router.get('/mine', async (req: Request, res: Response) => {
@@ -2478,7 +2469,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   });
 
   // Approved singer uploads their phone-recorded stage video clip to sync into Host's Mini-DAW
-  router.post('/:id/phone-video', (req: Request, res: Response) => {
+  router.post('/:id/phone-video', (req: Request, res: Response) => withDbLock(() => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -2563,7 +2554,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Phone video upload error:', err);
       res.status(500).json({ error: 'Failed to store phone video.' });
     }
-  });
+  }));
 
   // Host marks the exact DAW take start timestamp so incoming Singer Phone Video auto-syncs lip-sync tight
   router.post('/:id/daw-sync', deps.requireHostMutationAuth, (req: Request, res: Response) => {
@@ -2618,7 +2609,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   });
 
   // Host runs Copyright Infringement Scan with optional Auto-Approve / Auto-Deny + Auto-Email via sales@showdrive.ca
-  router.post('/:id/scan', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/scan', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -2703,7 +2694,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       const status = /API_KEY_INVALID|PERMISSION_DENIED|not configured/i.test(msg) ? 503 : 500;
       res.status(status).json({ error: msg });
     }
-  });
+  }));
 
   // Host / Engineer countersigns the two-party Recording Services Agreement with the performer/band
   router.post('/:id/countersign', deps.requireHostMutationAuth, (req: Request, res: Response) => {
@@ -2798,7 +2789,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   });
 
   // Host manually approves, denies, or requests changes + sends email from sales@showdrive.ca
-  router.post('/:id/review', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/review', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -2841,10 +2832,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Review error:', err);
       res.status(500).json({ error: 'Unable to update review status.' });
     }
-  });
+  }));
 
   // Host sends a direct approval/schedule follow-up message via sales@showdrive.ca
-  router.post('/:id/message', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/message', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -2902,10 +2893,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Message error:', err);
       res.status(500).json({ error: 'Failed to send email via sales@showdrive.ca.' });
     }
-  });
+  }));
 
   // Host approves & publishes Mini-DAW / Video Studio master (either hosted private link OR zero-storage external https link)
-  router.post('/:id/master', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/master', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -3131,10 +3122,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Master upload error:', err);
       res.status(500).json({ error: 'Unable to publish master recording.' });
     }
-  });
+  }));
 
   // 2-Stage Stripe Checkout: 'deposit' (Stage 1), 'balance' (Stage 2 unlock), or 'full' (100% upfront)
-  router.post('/:id/checkout', async (req: Request, res: Response) => {
+  router.post('/:id/checkout', (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -3298,7 +3289,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         error: err instanceof Error ? err.message : 'Unable to start Stripe Checkout.',
       });
     }
-  });
+  }));
 
   // Verify completed artist checkout (deposit, balance, or full) on return from Stripe
   router.post('/:id/verify-payment', (req: Request, res: Response) => withDbLock(async () => {

@@ -160,6 +160,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({
         throw new Error(data.error || 'Could not delete account.');
       }
       localStorage.removeItem('pulsebeat_token');
+      localStorage.removeItem('showdrive_saved_email');
       localStorage.removeItem('crowdpilot_saved_email');
       if (onAccountDeleted) onAccountDeleted();
       onClose();

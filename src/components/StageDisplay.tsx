@@ -940,9 +940,9 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
                   {roleMeta.shortLabel}
                 </span>
               )}
-              {roomState.activeVenue && (
+              {roomState.activeVenue?.city && roomState.activeVenue.city !== 'Default City' && (
                 <span className="px-2.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
-                  📍 {roomState.activeVenue.city || 'ARENA'}
+                  📍 {roomState.activeVenue.city}
                 </span>
               )}
               {roomState.autopilotConfig?.enabled && (
@@ -963,7 +963,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
               <span className="uppercase text-amber-400 font-bold">
                 {effectiveRole === 'mixed_auto' ? activeMode : roleMeta.shortLabel}
               </span>
-              {roomState.activeVenue?.address && (
+              {roomState.activeVenue?.address && roomState.activeVenue.address !== 'Default Address' && (
                 <span className="text-neutral-500"> • {roomState.activeVenue.address}</span>
               )}
             </p>
@@ -977,8 +977,8 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
             <select
               value={effectiveRole}
               onChange={(e) => setEffectiveRole(e.target.value as StageOutputRole)}
-              className="hidden md:block bg-neutral-900 border border-neutral-700 hover:border-cyan-500/60 rounded-xl px-2.5 py-2 text-xs font-bold text-neutral-200 outline-none cursor-pointer max-w-[230px]"
-              title="Switch which tab or feed is assigned to this monitor"
+              className="hidden md:block bg-neutral-900 border border-neutral-700 hover:border-cyan-500/60 rounded-xl px-2.5 py-2 text-xs font-bold text-neutral-200 outline-none cursor-pointer max-w-[230px] opacity-25 hover:opacity-100 focus:opacity-100 transition-opacity"
+              title="Hover to switch which tab or feed is assigned to this monitor"
             >
               {OUTPUT_ROLE_GROUPS.map((groupName) => (
                 <optgroup key={groupName} label={groupName}>
@@ -2256,8 +2256,8 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
 
             <div className="p-6 rounded-2xl bg-neutral-900/60 border border-neutral-800 inline-block text-left text-xs text-neutral-300">
               <p className="font-bold text-amber-400 mb-1">How Guests Participate:</p>
-              <p>1. Open this URL on your phone or tablet</p>
-              <p>2. Connect to Room #{roomCode}</p>
+              <p>1. Open <strong>showdrive.ca</strong> on your phone or tablet</p>
+              <p>2. Enter Room <strong>#{roomCode}</strong></p>
               <p>3. Request karaoke songs, vote live on polls &amp; play crowd games!</p>
             </div>
           </div>
