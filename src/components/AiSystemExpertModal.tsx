@@ -26,25 +26,9 @@ import {
   Loader2,
   ExternalLink,
   Database,
-  FileSpreadsheet,
   FolderOpen,
-  SlidersHorizontal,
-  Layers,
-  GripVertical,
-  ListOrdered,
-  CheckSquare,
-  Square,
-  Trash2,
-  Plus,
-  ShieldCheck,
-  Search,
-  ChevronUp,
-  ChevronDown,
-  Check,
-  RotateCcw,
 } from 'lucide-react';
 import { Venue, RoomState, SoundEffectTrigger } from '../types';
-import { RACK_MODULES, PRESET_RACKS, RackModuleId, RackPresetId } from '../types/rack';
 
 interface AiSystemExpertModalProps {
   isOpen: boolean;
@@ -60,8 +44,6 @@ interface AiSystemExpertModalProps {
   onSetAutopilot?: (config: Record<string, unknown>) => void;
   onTriggerVirtualHostCue?: (cueType: string) => void;
   onOpenTab?: (tabName: string) => void;
-  onApplyRackPreset?: (presetId: RackPresetId) => void;
-  onUpdateRackModules?: (modules: RackModuleId[]) => void;
 }
 
 interface ChatMessage {
@@ -86,147 +68,21 @@ export const AiSystemExpertModal: React.FC<AiSystemExpertModalProps> = ({
   onSetAutopilot,
   onTriggerVirtualHostCue,
   onOpenTab,
-  onApplyRackPreset,
-  onUpdateRackModules,
 }) => {
-  const [activeTab, setActiveTab] = useState<'wizard' | 'rack_builder' | 'migration' | 'chat' | 'commands'>('wizard');
+  const [activeTab, setActiveTab] = useState<'wizard' | 'migration' | 'chat' | 'commands'>('wizard');
   const [wizardStep, setWizardStep] = useState<number>(1);
   const [selectedMigrationSystem, setSelectedMigrationSystem] = useState<
     'compuhost' | 'karafun' | 'songbookdb' | 'openkj' | 'karma' | 'virtualdj' | 'csv_custom'
   >('compuhost');
-
-  // Rack Builder State
-  const [activeRackPreset, setActiveRackPreset] = useState<RackPresetId>(() => {
-    try {
-      const saved = localStorage.getItem('crowdpilot_rack_preset');
-      if (saved && ['karaoke', 'karaoke_gameshow', 'dj', 'dj_gameshow', 'gameshow', 'custom'].includes(saved)) {
-        return saved as RackPresetId;
-      }
-    } catch {}
-    return 'karaoke';
-  });
-
-  const [mountedRackModules, setMountedRackModules] = useState<RackModuleId[]>(() => {
-    try {
-      const saved = localStorage.getItem('crowdpilot_rack_modules');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return PRESET_RACKS.karaoke.moduleIds;
-  });
-
-  const [rackAppliedFeedback, setRackAppliedFeedback] = useState<string | null>(null);
-  const [rackSearchQuery, setRackSearchQuery] = useState('');
-  const [rackCategoryFilter, setRackCategoryFilter] = useState<'all' | 'karaoke' | 'dj' | 'gameshow' | 'system'>('all');
-
-  const handleSelectPresetInModal = (presetId: RackPresetId) => {
-    setActiveRackPreset(presetId);
-    if (presetId !== 'custom') {
-      const modules = PRESET_RACKS[presetId].moduleIds;
-      setMountedRackModules(modules);
-      try {
-        localStorage.setItem('crowdpilot_rack_preset', presetId);
-        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(modules));
-        window.dispatchEvent(new Event('crowdpilot_rack_updated'));
-      } catch {}
-      if (onApplyRackPreset) onApplyRackPreset(presetId);
-      if (onUpdateRackModules) onUpdateRackModules(modules);
-      setRackAppliedFeedback(`Preset loaded: ${PRESET_RACKS[presetId].name}`);
-      setTimeout(() => setRackAppliedFeedback(null), 3000);
-    }
-  };
-
-  const handleAddModuleInModal = (moduleId: RackModuleId) => {
-    setActiveRackPreset('custom');
-    setMountedRackModules((prev) => {
-      if (prev.includes(moduleId)) return prev;
-      const next = [...prev, moduleId];
-      try {
-        localStorage.setItem('crowdpilot_rack_preset', 'custom');
-        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(next));
-        window.dispatchEvent(new Event('crowdpilot_rack_updated'));
-      } catch {}
-      if (onUpdateRackModules) onUpdateRackModules(next);
-      return next;
-    });
-    const def = RACK_MODULES.find((m) => m.id === moduleId);
-    setRackAppliedFeedback(`Added ${def?.shortName || moduleId} to rack`);
-    setTimeout(() => setRackAppliedFeedback(null), 2500);
-  };
-
-  const handleRemoveModuleInModal = (moduleId: RackModuleId) => {
-    setActiveRackPreset('custom');
-    setMountedRackModules((prev) => {
-      const next = prev.filter((id) => id !== moduleId);
-      const finalNext: RackModuleId[] = next.length > 0 ? next : ['karaoke'];
-      try {
-        localStorage.setItem('crowdpilot_rack_preset', 'custom');
-        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(finalNext));
-        window.dispatchEvent(new Event('crowdpilot_rack_updated'));
-      } catch {}
-      if (onUpdateRackModules) onUpdateRackModules(finalNext);
-      return finalNext;
-    });
-    const def = RACK_MODULES.find((m) => m.id === moduleId);
-    setRackAppliedFeedback(`Removed ${def?.shortName || moduleId} from rack`);
-    setTimeout(() => setRackAppliedFeedback(null), 2500);
-  };
-
-  const handleMoveModuleUp = (index: number) => {
-    if (index <= 0) return;
-    setActiveRackPreset('custom');
-    setMountedRackModules((prev) => {
-      const next = [...prev];
-      const [item] = next.splice(index, 1);
-      next.splice(index - 1, 0, item);
-      try {
-        localStorage.setItem('crowdpilot_rack_preset', 'custom');
-        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(next));
-        window.dispatchEvent(new Event('crowdpilot_rack_updated'));
-      } catch {}
-      if (onUpdateRackModules) onUpdateRackModules(next);
-      return next;
-    });
-  };
-
-  const handleMoveModuleDown = (index: number) => {
-    if (index >= mountedRackModules.length - 1) return;
-    setActiveRackPreset('custom');
-    setMountedRackModules((prev) => {
-      const next = [...prev];
-      const [item] = next.splice(index, 1);
-      next.splice(index + 1, 0, item);
-      try {
-        localStorage.setItem('crowdpilot_rack_preset', 'custom');
-        localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(next));
-        window.dispatchEvent(new Event('crowdpilot_rack_updated'));
-      } catch {}
-      if (onUpdateRackModules) onUpdateRackModules(next);
-      return next;
-    });
-  };
-
-  const handleApplyRackToConsole = () => {
-    try {
-      localStorage.setItem('crowdpilot_rack_preset', activeRackPreset);
-      localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(mountedRackModules));
-      window.dispatchEvent(new Event('crowdpilot_rack_updated'));
-    } catch {}
-    if (onUpdateRackModules) onUpdateRackModules(mountedRackModules);
-    setRackAppliedFeedback('✅ Performance Rack applied to Host Console!');
-    setTimeout(() => setRackAppliedFeedback(null), 3500);
-  };
 
   // Wizard Step 1: Venue Setup form
   const [wizVenueName, setWizVenueName] = useState('');
   const [wizVenueCode, setWizVenueCode] = useState('');
   const [wizVenueAddress, setWizVenueAddress] = useState('');
   const [wizVenueCity, setWizVenueCity] = useState('');
-  const [wizVenueTheme, setWizVenueTheme] = useState<Venue['themeColor']>('purple');
+  const [wizVenueTheme] = useState<Venue['themeColor']>('purple');
 
-  // Wizard Step 6: Promotion quick form
+  // Wizard Step 5: Promotion quick form
   const [wizPromoText, setWizPromoText] = useState('🍹 Happy Hour: 2-for-1 Drafts & Margaritas at the bar until 10 PM!');
 
   // Chat states
@@ -241,15 +97,13 @@ export const AiSystemExpertModal: React.FC<AiSystemExpertModalProps> = ({
 I am your **AI System Expert & Venue Operations Copilot**. I can walk you step by step through:
 
 1. **🏢 Venue Setup**: Create isolated venues with dedicated song lists, regulars, and specials.
-2. **🎛️ Performance Rack Builder**: Select your show format (Karaoke Only, Karaoke + Game Show, DJ Only, DJ + Game Show, Game Show Only) with 1-click presets and add/remove rack management.
-3. **🥁 FX & DJ Soundboard**: Configure 8 pads, synth drops, and generate custom Lyria AI sound effects.
-4. **📚 Media Vault**: Connect karaoke drives, CDG+MP3 / MP4 video stems, and the 3-month AI Wishlist auto-search engine.
-5. **🎯 Game Shows**: Host Speed Trivia battles, Singer Fortune Wheel, Music Bingo & Vocal Championship.
-6. **🍹 Promotions**: Create and broadcast drink specials, performer perks, and discount codes across Stage and Mobile.
+2. **🥁 FX & DJ Soundboard**: Configure 8 pads, synth drops, and generate custom Lyria AI sound effects.
+3. **📚 Media Vault**: Connect karaoke drives, CDG+MP3 / MP4 video stems, and the 3-month AI Wishlist auto-search engine.
+4. **🎯 Game Shows**: Host Speed Trivia battles, Singer Fortune Wheel, Music Bingo & Vocal Championship.
+5. **🍹 Promotions**: Create and broadcast drink specials, performer perks, and discount codes across Stage and Mobile.
 
 Choose a quick prompt below or ask me any question!`,
       actions: [
-        { label: '🎛️ Performance Rack Builder', type: 'OPEN_TAB', payload: { tab: 'rack_builder' } },
         { label: '🏢 Guided Venue Setup', type: 'OPEN_TAB', payload: { tab: 'venue' } },
         { label: '🎛️ Configure Sound FX', type: 'OPEN_TAB', payload: { tab: 'fx' } },
         { label: '⚡ Launch Trivia Battle', type: 'START_TRIVIA', payload: { era: 'all', topic: 'music' } },
@@ -379,16 +233,9 @@ Choose a quick prompt below or ask me any question!`,
           onTriggerVirtualHostCue(String(action.payload.cueType));
         }
         break;
-      case 'SET_RACK_PRESET':
-        if (action.payload?.preset) {
-          handleSelectPresetInModal(action.payload.preset as RackPresetId);
-        }
-        break;
       case 'OPEN_TAB':
         if (action.payload?.tab === 'migration') {
           setActiveTab('migration');
-        } else if (action.payload?.tab === 'rack_builder') {
-          setActiveTab('rack_builder');
         } else if (action.payload?.tab === 'wizard') {
           setActiveTab('wizard');
         }
@@ -419,469 +266,6 @@ Choose a quick prompt below or ask me any question!`,
     if (!wizPromoText.trim() || !onSetAnnouncement) return;
     onSetAnnouncement(wizPromoText.trim(), 'specials');
     if (onTriggerSound) onTriggerSound('fanfare');
-  };
-
-  const renderRackBuilderSection = (isWizardMode: boolean = false) => {
-    const filteredAvailableModules = RACK_MODULES.filter((m) => {
-      const matchesSearch =
-        m.name.toLowerCase().includes(rackSearchQuery.toLowerCase()) ||
-        m.shortName.toLowerCase().includes(rackSearchQuery.toLowerCase()) ||
-        m.description.toLowerCase().includes(rackSearchQuery.toLowerCase());
-      const matchesCategory =
-        rackCategoryFilter === 'all' || m.category === rackCategoryFilter;
-      return matchesSearch && matchesCategory;
-    });
-
-    const mountedDefinitions = mountedRackModules
-      .map((id) => RACK_MODULES.find((m) => m.id === id))
-      .filter((def): def is NonNullable<typeof def> => Boolean(def));
-
-    return (
-      <div className="space-y-6">
-        {/* Step Indicator Header (if in wizard mode) */}
-        {isWizardMode && (
-          <div className="border-b border-slate-800 pb-3">
-            <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 2 of 6</span>
-            <h3 className="text-lg font-bold text-white mt-1">Select Show Format &amp; Build Performance Rack</h3>
-            <p className="text-xs text-slate-400 mt-1">
-              Select your entertainment style for tonight to configure your modular host rack in 1 click, or add and remove individual tools.
-            </p>
-          </div>
-        )}
-
-        {/* Question Banner */}
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-violet-950/80 via-purple-950/50 to-slate-900 border border-violet-500/40 shadow-xl space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-violet-400" /> Show Format &amp; Modular Rack Builder
-            </span>
-            <span className="text-xs text-neutral-400 font-mono">
-              Active Format: <strong className="text-violet-300 capitalize">{activeRackPreset.replace('_', ' + ')}</strong>
-            </span>
-          </div>
-          <h3 className="text-xl font-black text-white font-display">
-            What are you using ShowDrive for tonight?
-          </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Select what type of event you are hosting. Each preset mounts the optimal audio controls, video decks, game shows, and crowd interaction modules directly into your Host Console side-rack.
-          </p>
-        </div>
-
-        {/* 5 Show Format Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {(
-            [
-              {
-                id: 'karaoke',
-                format: 'Karaoke Only',
-                subtitle: 'Pure singing rotation & requests',
-                badge: 'Core Singing',
-                accent: 'from-fuchsia-600 to-pink-600',
-              },
-              {
-                id: 'karaoke_gameshow',
-                format: 'Karaoke + Game Show',
-                subtitle: 'Singing mixed with crowd games & trivia',
-                badge: 'Host Favorite',
-                accent: 'from-violet-600 to-purple-600',
-              },
-              {
-                id: 'dj',
-                format: 'DJ Only (Sound Producer)',
-                subtitle: 'Dual-deck mixer, sound drops & macro pad',
-                badge: 'Sound & Decks',
-                accent: 'from-blue-600 to-indigo-600',
-              },
-              {
-                id: 'dj_gameshow',
-                format: 'DJ + Game Show',
-                subtitle: 'Club DJing with live Singer Bingo Jackpot & trivia',
-                badge: 'High Energy',
-                accent: 'from-amber-500 to-orange-600',
-              },
-              {
-                id: 'gameshow',
-                format: 'Game Show Only',
-                subtitle: 'Crowd Trivia, Fortune Wheel, Music Bingo & Polls',
-                badge: 'Trivia & Prizes',
-                accent: 'from-emerald-600 to-teal-600',
-              },
-            ] as const
-          ).map((item) => {
-            const presetDef = PRESET_RACKS[item.id];
-            const isSelected = activeRackPreset === item.id;
-
-            return (
-              <div
-                key={item.id}
-                onClick={() => handleSelectPresetInModal(item.id)}
-                className={`p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between relative group ${
-                  isSelected
-                    ? 'bg-violet-950/60 border-violet-400 ring-2 ring-violet-500/50 shadow-xl'
-                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-700 hover:bg-slate-850'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-2xl">{presetDef.emoji}</span>
-                    <span
-                      className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                        isSelected
-                          ? 'bg-violet-500 text-white shadow-sm'
-                          : 'bg-slate-800 text-slate-400 group-hover:text-slate-200'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  </div>
-
-                  <h4 className="text-sm font-bold text-white group-hover:text-violet-300 transition-colors">
-                    {presetDef.name}
-                  </h4>
-                  <p className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-relaxed">
-                    {presetDef.description}
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap gap-1">
-                    {presetDef.moduleIds.slice(0, 5).map((mId) => {
-                      const mod = RACK_MODULES.find((m) => m.id === mId);
-                      return (
-                        <span
-                          key={mId}
-                          className="px-1.5 py-0.5 rounded bg-slate-950/70 border border-slate-800 text-[10px] text-slate-300 font-medium"
-                        >
-                          {mod?.emoji} {mod?.shortName || mId}
-                        </span>
-                      );
-                    })}
-                    {presetDef.moduleIds.length > 5 && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-400 font-medium">
-                        +{presetDef.moduleIds.length - 5} more
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between">
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    {presetDef.moduleIds.length} modules configured
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleSelectPresetInModal(item.id);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1 ${
-                      isSelected
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : 'bg-violet-600 hover:bg-violet-500 text-white shadow'
-                    }`}
-                  >
-                    {isSelected ? (
-                      <>
-                        <Check className="w-3 h-3" />
-                        <span>Active Preset</span>
-                      </>
-                    ) : (
-                      <>
-                        <Zap className="w-3 h-3" />
-                        <span>Quick Set Up</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Live Feedback Alert Banner */}
-        {rackAppliedFeedback && (
-          <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-between animate-fadeIn">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>{rackAppliedFeedback}</span>
-            </div>
-            <span className="text-[10px] uppercase font-mono text-emerald-400">Synced to Host Console</span>
-          </div>
-        )}
-
-        {/* RACK MANAGEMENT: Active Mounted Tools */}
-        <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-violet-400" />
-                <h4 className="text-sm font-bold text-white">
-                  Active Performance Rack ({mountedRackModules.length} Mounted Tools)
-                </h4>
-                {activeRackPreset === 'custom' && (
-                  <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
-                    Custom Rack
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Priority order in your column menu. Use arrows to reorder, or click Remove to unmount any tool.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  const allIds = RACK_MODULES.map((m) => m.id);
-                  setActiveRackPreset('custom');
-                  setMountedRackModules(allIds);
-                  try {
-                    localStorage.setItem('crowdpilot_rack_preset', 'custom');
-                    localStorage.setItem('crowdpilot_rack_modules', JSON.stringify(allIds));
-                    window.dispatchEvent(new Event('crowdpilot_rack_updated'));
-                  } catch {}
-                  if (onUpdateRackModules) onUpdateRackModules(allIds);
-                  setRackAppliedFeedback('Mounted all 18 performance tools!');
-                  setTimeout(() => setRackAppliedFeedback(null), 3000);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
-              >
-                Mount All ({RACK_MODULES.length})
-              </button>
-              <button
-                type="button"
-                onClick={handleApplyRackToConsole}
-                className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white text-xs font-bold transition shadow-md flex items-center gap-1.5 cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Apply to Host Console</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Mounted Modules List */}
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {mountedDefinitions.map((mod, index) => (
-              <div
-                key={mod.id}
-                className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 transition flex items-center justify-between gap-3 group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-6 h-6 rounded-md bg-slate-900 border border-slate-800 flex items-center justify-center text-[10px] font-mono font-bold text-violet-400 shrink-0">
-                    #{index + 1}
-                  </span>
-                  <span className="text-xl shrink-0">{mod.emoji}</span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-white truncate">{mod.name}</span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 uppercase font-mono">
-                        {mod.category}
-                      </span>
-                      {mod.badge && (
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-violet-900/40 text-violet-300 border border-violet-700/50">
-                          {mod.badge}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-400 truncate">{mod.description}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {/* Reorder Buttons */}
-                  <div className="flex items-center bg-slate-900 rounded-lg border border-slate-800 p-0.5">
-                    <button
-                      type="button"
-                      disabled={index === 0}
-                      onClick={() => handleMoveModuleUp(index)}
-                      title="Move Up"
-                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent"
-                    >
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={index === mountedDefinitions.length - 1}
-                      onClick={() => handleMoveModuleDown(index)}
-                      title="Move Down"
-                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent"
-                    >
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Remove Button */}
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveModuleInModal(mod.id)}
-                    title={`Remove ${mod.shortName} from rack`}
-                    className="px-2.5 py-1 rounded-lg bg-red-950/30 border border-red-800/40 text-red-300 hover:bg-red-900/50 hover:text-red-200 text-xs font-medium transition flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3 h-3 text-red-400" />
-                    <span className="hidden sm:inline">Remove</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* MODULE LIBRARY: Add Tools to Rack */}
-        <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Plus className="w-4 h-4 text-emerald-400" />
-                <h4 className="text-sm font-bold text-white">Module Library (Add Tools to Rack)</h4>
-              </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Search or browse tools to add to your live performance rack.
-              </p>
-            </div>
-
-            {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'karaoke', label: '🎤 Karaoke' },
-                  { id: 'dj', label: '🎧 DJ' },
-                  { id: 'gameshow', label: '🏆 Game Shows' },
-                  { id: 'system', label: '⚙️ System' },
-                ] as const
-              ).map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setRackCategoryFilter(cat.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                    rackCategoryFilter === cat.id
-                      ? 'bg-violet-600 text-white shadow-sm'
-                      : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Search Bar */}
-          <div className="relative">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search module library by title, tag, or function..."
-              value={rackSearchQuery}
-              onChange={(e) => setRackSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
-            />
-          </div>
-
-          {/* Filtered Modules Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
-            {filteredAvailableModules.map((mod) => {
-              const isMounted = mountedRackModules.includes(mod.id);
-
-              return (
-                <div
-                  key={mod.id}
-                  className={`p-3 rounded-xl border transition-all flex flex-col justify-between ${
-                    isMounted
-                      ? 'bg-slate-950/60 border-slate-800/80 opacity-75'
-                      : 'bg-slate-950 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xl">{mod.emoji}</span>
-                      <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
-                        {mod.category}
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-white truncate">{mod.name}</div>
-                    <p className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-relaxed">
-                      {mod.description}
-                    </p>
-                  </div>
-
-                  <div className="mt-3 pt-2 border-t border-slate-900 flex items-center justify-between">
-                    {isMounted ? (
-                      <>
-                        <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-                          <Check className="w-3 h-3" /> Mounted
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveModuleInModal(mod.id)}
-                          className="text-[10px] text-red-400 hover:text-red-300 font-medium"
-                        >
-                          Remove
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span className="text-[10px] text-slate-500">Unmounted</span>
-                        <button
-                          type="button"
-                          onClick={() => handleAddModuleInModal(mod.id)}
-                          className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition flex items-center gap-1 shadow cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Add to Rack</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Wizard Footer Navigation */}
-        {isWizardMode ? (
-          <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={() => setWizardStep(1)}
-              className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
-            >
-              Back to Step 1: Venue Setup
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleApplyRackToConsole();
-                setWizardStep(3);
-              }}
-              className="px-5 py-2.5 text-xs font-bold rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white shadow-lg flex items-center space-x-1.5 cursor-pointer"
-            >
-              <span>Apply &amp; Continue to Sound FX</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-violet-400" />
-              <span className="text-xs text-slate-300 font-medium">
-                Changes apply instantly across your Host Console side-rack and modular views.
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleApplyRackToConsole}
-                className="py-2 px-4 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white text-xs font-bold transition shadow-md flex items-center gap-1.5 cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Apply Rack to Host Console</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    );
   };
 
   return (
@@ -930,17 +314,6 @@ Choose a quick prompt below or ask me any question!`,
               <span>Step-by-Step Guided Setup</span>
             </button>
             <button
-              onClick={() => setActiveTab('rack_builder')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                activeTab === 'rack_builder'
-                  ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md'
-                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-violet-400" />
-              <span>Performance Rack Builder</span>
-            </button>
-            <button
               onClick={() => setActiveTab('migration')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
                 activeTab === 'migration'
@@ -987,14 +360,13 @@ Choose a quick prompt below or ask me any question!`,
           {activeTab === 'wizard' && (
             <div className="space-y-6">
               {/* Stepper progress */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 {[
                   { step: 1, label: '1. Venue Setup', icon: Building2 },
-                  { step: 2, label: '2. Rack Builder', icon: SlidersHorizontal },
-                  { step: 3, label: '3. Sound FX & Pads', icon: Sliders },
-                  { step: 4, label: '4. Media Library', icon: Music },
-                  { step: 5, label: '5. Game Shows', icon: Trophy },
-                  { step: 6, label: '6. Promotions & Ads', icon: Tag },
+                  { step: 2, label: '2. Sound FX & Pads', icon: Sliders },
+                  { step: 3, label: '3. Media Library', icon: Music },
+                  { step: 4, label: '4. Game Shows', icon: Trophy },
+                  { step: 5, label: '5. Promotions & Ads', icon: Tag },
                 ].map((item) => {
                   const Icon = item.icon;
                   const isDone = wizardStep > item.step;
@@ -1028,7 +400,7 @@ Choose a quick prompt below or ask me any question!`,
               {wizardStep === 1 && (
                 <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
                   <div className="border-b border-slate-800 pb-3">
-                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 1 of 6</span>
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 1 of 5</span>
                     <h3 className="text-lg font-bold text-white mt-1">Set Up Your Dedicated Venue</h3>
                     <p className="text-xs text-slate-400 mt-1">
                       Each venue has its own dedicated song queue, regular singers roster, and drink/food specials. Switching venues instantly swaps the live queue and mobile branding.
@@ -1105,14 +477,11 @@ Choose a quick prompt below or ask me any question!`,
                 </div>
               )}
 
-              {/* STEP 2: PERFORMANCE RACK BUILDER */}
-              {wizardStep === 2 && renderRackBuilderSection(true)}
-
-              {/* STEP 3: FX & SOUNDBOARD */}
-              {wizardStep === 3 && (
+              {/* STEP 2: FX & SOUNDBOARD */}
+              {wizardStep === 2 && (
                 <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
                   <div className="border-b border-slate-800 pb-3">
-                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 3 of 6</span>
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 2 of 5</span>
                     <h3 className="text-lg font-bold text-white mt-1">Configure DJ Sound FX & Soundpads</h3>
                     <p className="text-xs text-slate-400 mt-1">
                       Test your sound drops below, or generate custom audio effects using Lyria AI to attach to any pad button.
@@ -1163,14 +532,14 @@ Choose a quick prompt below or ask me any question!`,
                   <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                     <button
                       type="button"
-                      onClick={() => setWizardStep(2)}
+                      onClick={() => setWizardStep(1)}
                       className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
                     >
-                      Back to Step 2: Rack Builder
+                      Back to Step 1: Venue Setup
                     </button>
                     <button
                       type="button"
-                      onClick={() => setWizardStep(4)}
+                      onClick={() => setWizardStep(3)}
                       className="px-5 py-2.5 text-xs font-bold rounded-xl bg-violet-600 hover:bg-violet-500 text-white shadow-lg flex items-center space-x-1.5 cursor-pointer"
                     >
                       <span>Continue to Media Library</span>
@@ -1180,11 +549,11 @@ Choose a quick prompt below or ask me any question!`,
                 </div>
               )}
 
-              {/* STEP 4: MEDIA LIBRARY */}
-              {wizardStep === 4 && (
+              {/* STEP 3: MEDIA LIBRARY */}
+              {wizardStep === 3 && (
                 <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
                   <div className="border-b border-slate-800 pb-3">
-                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 4 of 6</span>
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 3 of 5</span>
                     <h3 className="text-lg font-bold text-white mt-1">Set Up Your Song & Media Library</h3>
                     <p className="text-xs text-slate-400 mt-1">
                       ShowDrive handles CDG+MP3 zip karaoke packages, MP4 synchronized video stems, and Google Drive cloud archives.
@@ -1228,14 +597,14 @@ Choose a quick prompt below or ask me any question!`,
                   <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                     <button
                       type="button"
-                      onClick={() => setWizardStep(3)}
+                      onClick={() => setWizardStep(2)}
                       className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
                     >
                       Back
                     </button>
                     <button
                       type="button"
-                      onClick={() => setWizardStep(5)}
+                      onClick={() => setWizardStep(4)}
                       className="px-5 py-2.5 text-xs font-bold rounded-xl bg-violet-600 hover:bg-violet-500 text-white shadow-lg flex items-center space-x-1.5 cursor-pointer"
                     >
                       <span>Continue to Game Shows</span>
@@ -1245,11 +614,11 @@ Choose a quick prompt below or ask me any question!`,
                 </div>
               )}
 
-              {/* STEP 5: GAME SHOWS & COMPETITIONS */}
-              {wizardStep === 5 && (
+              {/* STEP 4: GAME SHOWS & COMPETITIONS */}
+              {wizardStep === 4 && (
                 <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
                   <div className="border-b border-slate-800 pb-3">
-                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 5 of 6</span>
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 4 of 5</span>
                     <h3 className="text-lg font-bold text-white mt-1">Set Up Game Shows & Contests</h3>
                     <p className="text-xs text-slate-400 mt-1">
                       Choose between Speed Trivia Battles with streak multipliers, the Singer Fortune Wheel with Grand Finale retention, or 5-Judge Karaoke Tournaments.
@@ -1318,14 +687,14 @@ Choose a quick prompt below or ask me any question!`,
                   <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                     <button
                       type="button"
-                      onClick={() => setWizardStep(4)}
+                      onClick={() => setWizardStep(3)}
                       className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
                     >
                       Back
                     </button>
                     <button
                       type="button"
-                      onClick={() => setWizardStep(6)}
+                      onClick={() => setWizardStep(5)}
                       className="px-5 py-2.5 text-xs font-bold rounded-xl bg-violet-600 hover:bg-violet-500 text-white shadow-lg flex items-center space-x-1.5 cursor-pointer"
                     >
                       <span>Continue to Promotions & Ads</span>
@@ -1335,11 +704,11 @@ Choose a quick prompt below or ask me any question!`,
                 </div>
               )}
 
-              {/* STEP 6: PROMOTIONS & ADS */}
-              {wizardStep === 6 && (
+              {/* STEP 5: PROMOTIONS & ADS */}
+              {wizardStep === 5 && (
                 <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
                   <div className="border-b border-slate-800 pb-3">
-                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 6 of 6</span>
+                    <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider">Step 5 of 5</span>
                     <h3 className="text-lg font-bold text-white mt-1">Set Up Promotions & Broadcast Specials</h3>
                     <p className="text-xs text-slate-400 mt-1">
                       Broadcast drink specials, performer food perks, and VIP table packages across Stage Display tickers and Guest mobile screens.
@@ -1363,7 +732,7 @@ Choose a quick prompt below or ask me any question!`,
                     <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                       <button
                         type="button"
-                        onClick={() => setWizardStep(5)}
+                        onClick={() => setWizardStep(4)}
                         className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
                       >
                         Back
@@ -1381,9 +750,6 @@ Choose a quick prompt below or ask me any question!`,
               )}
             </div>
           )}
-
-          {/* TAB: PERFORMANCE RACK BUILDER */}
-          {activeTab === 'rack_builder' && renderRackBuilderSection(false)}
 
           {/* TAB: LEGACY SYSTEM & DATABASE MIGRATION GUIDE */}
           {activeTab === 'migration' && (
