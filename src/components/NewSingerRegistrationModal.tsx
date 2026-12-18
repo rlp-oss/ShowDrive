@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DraggableModalWrapper } from './DraggableModalWrapper';
+import { escapeHtml, isSafeQrImageUrl } from '../utils/escapeHtml';
+import { openAppWindow } from '../utils/windowRouter';
 import {
   UserPlus,
   QrCode,
@@ -168,7 +170,7 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
   // Test join in a new window/tab
   const handleTestJoin = () => {
     const testUrl = `${baseUrl}/join?code=${generatedCode}&room=${roomCode}&singer=${singerParam}&points=${initialPoints}`;
-    window.open(testUrl, '_blank', 'width=420,height=750');
+    openAppWindow(testUrl, '_blank', 'width=420,height=750');
   };
 
   // Download Printable VIP Pass PNG using Canvas
@@ -264,25 +266,14 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
 
   // Print Pass
   const handlePrintPass = () => {
-    const printWindow = window.open('', '_blank', 'width=500,height=700');
+    const printWindow = openAppWindow('', '_blank', 'width=500,height=700');
     if (!printWindow) return;
-
-    const escapeHtml = (value: string) =>
-      value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
 
     const safeCode = escapeHtml(String(generatedCode || ''));
     const safeRoomCode = escapeHtml(String(roomCode || ''));
     const safeSingerName = escapeHtml(singerName.trim() || 'Guest Singer');
     const safePoints = escapeHtml(initialPoints.toLocaleString());
-    const safeQrUrl =
-      /^https:\/\//i.test(qrImageUrl) || /^data:image\/(png|jpeg|webp);base64,/i.test(qrImageUrl)
-        ? escapeHtml(qrImageUrl)
-        : '';
+    const safeQrUrl = isSafeQrImageUrl(qrImageUrl) ? escapeHtml(qrImageUrl) : '';
 
     printWindow.document.write(`
       <html>

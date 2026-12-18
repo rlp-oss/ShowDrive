@@ -11,6 +11,7 @@ import {
   keyboardShortcutEngine,
 } from '../utils/keyboardShortcutEngine';
 import { soundEngine } from '../utils/audio';
+import { openAppWindow } from '../utils/windowRouter';
 import {
   Keyboard,
   RotateCcw,
@@ -179,7 +180,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
 
   // Print Cheatsheet
   const handlePrintCheatsheet = () => {
-    const printWindow = window.open('', '_blank', 'width=600,height=800');
+    const printWindow = openAppWindow('', '_blank', 'width=600,height=800');
     if (!printWindow) return;
     const rows = shortcuts
       .map(

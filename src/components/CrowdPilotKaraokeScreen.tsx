@@ -6,6 +6,7 @@ import {
   User,
 } from '../types';
 import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
+import { openAppWindow } from '../utils/windowRouter';
 import {
   Mic2,
   Tv,
@@ -273,9 +274,9 @@ export const CrowdPilotKaraokeScreen: React.FC<CrowdPilotKaraokeScreenProps> = (
   };
 
   const handlePopoutStage = () => {
-    window.open(
+    openAppWindow(
       `${window.location.origin}?view=stage&popout=true`,
-      'CrowdPilotStagePopout',
+      'ShowDriveStagePopout',
       'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no,resizable=yes'
     );
   };

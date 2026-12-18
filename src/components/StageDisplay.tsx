@@ -6,6 +6,7 @@ import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
+import { openAppWindow } from '../utils/windowRouter';
 import {
   IdentifyScreensPayload,
   OUTPUT_ROLE_GROUPS,
@@ -625,7 +626,7 @@ export const StageDisplay: React.FC<StageDisplayProps> = ({
       features = `left=${targetScreen.left},top=${targetScreen.top},width=${targetScreen.width},height=${targetScreen.height},menubar=no,toolbar=no,location=no,status=no,resizable=yes`;
     }
 
-    const popoutWin = window.open(popoutUrl, 'CrowdPilotStagePopout', features);
+    const popoutWin = openAppWindow(popoutUrl, 'ShowDriveStagePopout', features);
     if (popoutWin) {
       popoutWin.focus();
     }

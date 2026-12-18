@@ -4,6 +4,7 @@
  * with assignable video outputs, assignable screen tabs, idle fallback tabs,
  * and live hot-swapping via BroadcastChannel + localStorage persistence.
  */
+import { openAppWindow } from './windowRouter';
 
 export type StageOutputRole =
   | 'karaoke_video'
@@ -492,8 +493,8 @@ export function openOutputWindow(
     features = `left=${Math.round(targetScreen.left)},top=${Math.round(targetScreen.top)},width=${Math.round(targetScreen.width)},height=${Math.round(targetScreen.height)},menubar=no,toolbar=no,location=no,status=no,resizable=yes`;
   }
 
-  const windowName = `CrowdPilotVideoOutput_${slot.id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
-  const win = window.open(targetUrl, windowName, features);
+  const windowName = `ShowDriveVideoOutput_${slot.id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
+  const win = openAppWindow(targetUrl, windowName, features);
   if (!win) {
     return { ok: false, blocked: true };
   }

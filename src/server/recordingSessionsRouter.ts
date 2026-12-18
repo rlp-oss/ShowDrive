@@ -879,11 +879,30 @@ export function handleRecordingSessionCheckoutCompleted(session: {
   return true;
 }
 
+let saveSeq = 0;
+let dbWriteQueue: Promise<unknown> = Promise.resolve();
+
+function withDbLock<T>(operation: () => Promise<T> | T): Promise<T> {
+  const run = dbWriteQueue.then(() => operation());
+  dbWriteQueue = run.catch(() => {});
+  return run;
+}
+
 function saveDb(db: StoredDatabase): void {
   ensureDirs();
-  const tmpFile = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf-8');
-  fs.renameSync(tmpFile, DB_FILE);
+  saveSeq += 1;
+  const tmpFile = `${DB_FILE}.${process.pid}.${saveSeq}.tmp`;
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
 }
 
 function escapeHtml(input: string): string {
@@ -1914,7 +1933,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   });
 
   // Host settles an owed Venue Location Share (via Stripe Transfer if venue connected, or mark paid via e-Transfer/Cash/House Tab)
-  router.post('/:id/settle-venue', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/settle-venue', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -1991,7 +2010,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         error: formatStripeConnectError(err, 'Unable to settle venue location share right now.'),
       });
     }
-  });
+  }));
 
   // Safe CSV cell sanitizer (neutralizes spreadsheet formula injection)
   const escCsv = (v: unknown) => {
@@ -3282,7 +3301,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   });
 
   // Verify completed artist checkout (deposit, balance, or full) on return from Stripe
-  router.post('/:id/verify-payment', async (req: Request, res: Response) => {
+  router.post('/:id/verify-payment', (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
@@ -3334,10 +3353,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Payment verification error:', err);
       res.status(500).json({ error: 'Unable to verify payment right now.' });
     }
-  });
+  }));
 
   // Singer confirms delivery and immediately releases held full Engineering Fee to the host
-  router.post('/:id/singer-release', async (req: Request, res: Response) => {
+  router.post('/:id/singer-release', (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const checkInCode = sanitizeText(req.body?.checkInCode, 16).toUpperCase();
@@ -3408,10 +3427,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Singer release error:', err);
       res.status(500).json({ error: 'Unable to release held funds right now.' });
     }
-  });
+  }));
 
   // Host settles an expired deadline (claims forfeited deposit OR releases expired full-payment review window)
-  router.post('/:id/forfeit-deadline', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/forfeit-deadline', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const db = loadDb();
@@ -3447,10 +3466,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       console.error('[SundaySessions] Deadline settlement error:', err);
       res.status(500).json({ error: 'Unable to settle expired deadline right now.' });
     }
-  });
+  }));
 
   // Host manually releases held Engineering Fee payout to their verified Stripe Express account (requires full paid_held + delivered master)
-  router.post('/:id/release-payout', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/release-payout', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const db = loadDb();
@@ -3500,10 +3519,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         error: err instanceof Error ? err.message : 'Unable to release engineering payout.',
       });
     }
-  });
+  }));
 
   // Host cleanly refunds a held pre-payout payment (deposit or full) directly from ShowDrive's balance (zero contractor clawback!)
-  router.post('/:id/refund', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+  router.post('/:id/refund', deps.requireHostMutationAuth, (req: Request, res: Response) => withDbLock(async () => {
     try {
       const id = sanitizeText(req.params.id, 64);
       const db = loadDb();
@@ -3556,7 +3575,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         error: err instanceof Error ? err.message : 'Unable to issue Stripe refund.',
       });
     }
-  });
+  }));
 
   // Securely serve wav, proof, phone_video, or master file with strict path confinement + auth/token check
   router.get('/:id/media/:kind', (req: Request, res: Response) => {

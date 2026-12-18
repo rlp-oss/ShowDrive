@@ -16,6 +16,7 @@ import {
   subscribeToOutbox,
 } from '../utils/offlineResilienceDb';
 import { socketClient, TransportStatusSnapshot } from '../services/socket';
+import { openAppWindow } from '../utils/windowRouter';
 import {
   Wifi,
   WifiOff,
@@ -519,7 +520,7 @@ export const OfflineNetworkPanel: React.FC<OfflineNetworkPanelProps> = ({
               type="button"
               onClick={() => {
                 if (typeof window !== 'undefined') {
-                  const popup = window.open('/?view=kiosk', 'CrowdPilotBoothKiosk', 'width=1180,height=780');
+                  const popup = openAppWindow('/?view=kiosk', 'ShowDriveBoothKiosk', 'width=1180,height=780');
                   if (!popup) {
                     onLaunchKioskHere();
                   }

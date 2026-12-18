@@ -4,6 +4,7 @@ import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, Zap, Search, User, 
 import { SmartAutoFillPanel } from './SmartAutoFillPanel';
 import { socketClient } from '../services/socket';
 import { KARAOKE_CATALOG, CatalogSong } from '../data/karaokeCatalog';
+import { openAppWindow } from '../utils/windowRouter';
 
 interface SongQueueListProps {
   currentSong: SongRequest | null;
@@ -123,9 +124,9 @@ export const SongQueueList: React.FC<SongQueueListProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  window.open(
+                  openAppWindow(
                     `${window.location.origin}?view=stage&popout=true`,
-                    'CrowdPilotStagePopout',
+                    'ShowDriveStagePopout',
                     'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no,resizable=yes'
                   );
                 }}

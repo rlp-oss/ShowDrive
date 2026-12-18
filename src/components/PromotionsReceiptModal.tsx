@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { VenueDeal, PromotionsReceipt, UserRole } from '../types';
 import { STANDARD_VENUE_DEALS } from '../data/venueDeals';
 import { PrivacyContactButton } from './PrivacyContactButton';
+import { openSafeDownloadOrLink } from '../utils/windowRouter';
 
 interface PromotionsReceiptModalProps {
   isOpen: boolean;
@@ -53,7 +54,7 @@ export const PromotionsReceiptModal: React.FC<PromotionsReceiptModalProps> = ({
   const redeemedReceiptsCount = visibleReceipts.filter((r) => r.status === 'redeemed_at_register').length;
 
   const handleDownloadCsv = () => {
-    window.open('/api/promotions/report/csv', '_blank');
+    openSafeDownloadOrLink('/api/promotions/report/csv');
   };
 
   return (

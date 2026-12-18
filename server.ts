@@ -9,6 +9,7 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
+import { isWsActionAllowed } from './src/utils/authPermissions.js';
 import {
   parseYouTubeUrl,
   searchYouTubeVideos,
@@ -10097,33 +10098,12 @@ app.get('/api/sync/state', (_req: Request, res: Response) => {
   });
 });
 
-const GUEST_ALLOWED_WS_TYPES = new Set<string>([
-  'JOIN_ROOM',
-  'SUBMIT_SONG',
-  'UPVOTE_SONG',
-  'SUBMIT_ANSWER',
-  'RECORD_PROFILE_VISIT',
-  'TOGGLE_FOLLOW_SINGER',
-  'SEND_REACTION',
-  'SEND_STREAM_CHAT',
-  'VOTE_POLL',
-  'SUBMIT_WISHLIST_REQUEST',
-  'UPVOTE_WISHLIST',
-  'LIKE_SOCIAL_POST',
-  'SINGER_CONFIRM_READY',
-  'SUBMIT_CROWD_RATING',
-  'GENERATE_BINGO_CARD',
-  'DAUB_BINGO_CELL',
-  'CLAIM_BINGO',
-  'CLAIM_MONTHLY_BONUS_POINTS',
-  'REDEEM_VENUE_POINTS_DEAL',
-  'CLAIM_SINGER_PROFILE',
-  'PING',
-]);
-
-function isHostAuthorizedForWsAction(isAuthenticatedHost: boolean): boolean {
-  if (!runtimeSecuritySettings.requireHostAuthForMutations) return true;
-  return isAuthenticatedHost;
+function isHostAuthorizedForWsAction(actionType: unknown, isAuthenticatedHost: boolean): boolean {
+  return isWsActionAllowed(
+    actionType,
+    isAuthenticatedHost,
+    runtimeSecuritySettings.requireHostAuthForMutations
+  );
 }
 
 // Atomic idempotent batch sync for queued offline outbox mutations
@@ -10155,7 +10135,7 @@ app.post('/api/sync/batch', (req: Request, res: Response) => {
           ? item.clientMutationId.trim()
           : undefined;
 
-      if (!GUEST_ALLOWED_WS_TYPES.has(item.type) && !isHostAuthorizedForWsAction(isAuthenticatedHost)) {
+      if (!isHostAuthorizedForWsAction(item.type, isAuthenticatedHost)) {
         if (mutationId) rejectedIds.push(mutationId);
         continue;
       }
@@ -10208,8 +10188,7 @@ wss.on('connection', (ws: ExtendedWebSocket, req: Request) => {
       if (
         !parsed ||
         typeof parsed.type !== 'string' ||
-        (!GUEST_ALLOWED_WS_TYPES.has(parsed.type) &&
-          !isHostAuthorizedForWsAction(Boolean(ws.isAuthenticatedHost)))
+        !isHostAuthorizedForWsAction(parsed.type, Boolean(ws.isAuthenticatedHost))
       ) {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(
