@@ -3157,48 +3157,111 @@ export default function App() {
                       <ChevronRight className="w-3 h-3" />
                     )}
                   </button>
+                </div>
 
-                  {isTopSetupAdminOpen && (
-                    <div className="flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-lg bg-neutral-900/90 border border-amber-500/25 shrink-0">
+                {isTopSetupAdminOpen && (
+                  <div
+                    role="region"
+                    aria-label="Setup and Admin Tools"
+                    className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-neutral-900/95 border border-amber-500/35 shadow-lg"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 px-1 whitespace-nowrap">
+                        Setup &amp; Admin:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsVenueModalOpen(true)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-cyan-500/40"
+                        title="Switch or edit venue details & room branding"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Venue Manager</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsVideoSettingsOpen(true)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-purple-500/40"
+                        title="Multi-Screen HDMI Routing & Identify Screens"
+                      >
+                        <Tv2 className="w-3.5 h-3.5 text-purple-400" />
+                        <span>Displays &amp; Routing</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openLocalBridgeSetupGuide('download')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-cyan-500/40"
+                        title="Download Local DAW Bridge, MIDI & Audio Loopback Installer"
+                      >
+                        <Zap className="w-3.5 h-3.5 text-cyan-300" />
+                        <span>Local Bridge</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsAmbientModalOpen(true)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-amber-500/40"
+                        title="Booth Audio, Auto-Fade & Ambient Filler Settings"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Booth Audio</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setActiveUtilityModal('migration')}
-                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-neutral-800 text-neutral-300 hover:text-white hover:border-emerald-500/40"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-emerald-500/40"
                         title="Singer CSV Migration & Singer History Profiles"
                       >
-                        <Mic2 className="w-3 h-3 text-emerald-300" />
+                        <Mic2 className="w-3.5 h-3.5 text-emerald-300" />
                         <span>Singer Migration</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setSettingsModalTab('schedule')}
-                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-neutral-800 text-neutral-300 hover:text-white hover:border-sky-500/40"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-sky-500/40"
                         title="Host Schedules, Shifts & Roster"
                       >
-                        <CalendarDays className="w-3 h-3 text-sky-400" />
+                        <CalendarDays className="w-3.5 h-3.5 text-sky-400" />
                         <span>Host Schedules</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleNavigateHostTab('sunday_studio')}
-                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-neutral-800 text-neutral-300 hover:text-white hover:border-emerald-500/40"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-emerald-500/40"
                         title="Engineer Payout Pricing & Stripe Connect Express Escrow"
                       >
-                        <CreditCard className="w-3 h-3 text-emerald-400" />
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
                         <span>Engineer Payouts</span>
                       </button>
                       <button
                         type="button"
+                        onClick={() => setSettingsModalTab('profile')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-neutral-950/90 border border-neutral-800 text-neutral-200 hover:text-white hover:border-neutral-600"
+                        title="Account Profile, Plan & Billing Settings"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-neutral-300" />
+                        <span>Profile &amp; Billing</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setSettingsModalTab('admin')}
-                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition bg-neutral-950/80 border border-amber-500/30 text-amber-200 hover:bg-amber-950/40 hover:text-white"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition bg-amber-950/40 border border-amber-500/35 text-amber-200 hover:bg-amber-900/50 hover:text-white"
                         title="Local Admin Console, Security Policy & Database Settings"
                       >
-                        <Terminal className="w-3 h-3 text-amber-400" />
+                        <Terminal className="w-3.5 h-3.5 text-amber-400" />
                         <span>Local Admin Console</span>
                       </button>
                     </div>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsTopSetupAdminOpen(false)}
+                      className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer shrink-0"
+                      title="Collapse Setup & Admin bar"
+                      aria-label="Collapse Setup & Admin bar"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 {/* SINGLE AUTHORITATIVE UNIFIED DUAL-DECK HOST WORKSPACE (Eliminates all duplicate audio decks & conflicts) */}
                 <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
