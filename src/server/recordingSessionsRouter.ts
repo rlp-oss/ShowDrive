@@ -8,16 +8,19 @@ import { isStripeConfigured, resolveSafeAppBaseUrl } from './stripeService.js';
 import {
   DEFAULT_ENGINEER_ACCOUNT,
   DEFAULT_ENGINEER_MARKETPLACE,
+  DEFAULT_VENUE_ACCOUNT,
   PACKAGE_TIER_META,
   computeSessionPriceBreakdown,
   createConnectExpressLoginLink,
   createOrResumeConnectExpressOnboarding,
+  createOrResumeVenueConnectExpressOnboarding,
   createRecordingSessionStripeCheckout,
   formatStripeConnectError,
   isValidPackageTier,
   normalizeEngineerMarketplace,
   refundHeldRecordingSessionPayment,
   releaseHostEngineeringPayoutTransfer,
+  releaseVenueLocationPayoutTransfer,
   syncConnectAccountFromStripe,
   verifyRecordingSessionCheckout,
 } from './stripeConnectService.js';
@@ -33,6 +36,7 @@ import type {
   ServiceContractAgreement,
   SundayRecordingSubmission,
   TrialMeteredMetric,
+  VenuePayoutAccountStatus,
 } from '../types/index.js';
 
 export interface TrialQuotaCheckResult {
@@ -65,6 +69,7 @@ interface StoredSubmissionRecord extends SundayRecordingSubmission {
 interface StoredDatabase {
   pricing: RecordingSessionPricing;
   engineerAccount: EngineerPayoutAccountStatus;
+  venueAccount: VenuePayoutAccountStatus;
   submissions: StoredSubmissionRecord[];
 }
 
@@ -332,9 +337,43 @@ function normalizeEngineerAccount(
   };
 }
 
+function normalizeVenueAccount(
+  raw: Partial<VenuePayoutAccountStatus> | undefined,
+  fallbackVenueName?: string
+): VenuePayoutAccountStatus {
+  const defaultName = (fallbackVenueName || DEFAULT_VENUE_ACCOUNT.venueDisplayName || 'Hosting Venue').trim().slice(0, 120);
+  return {
+    stripeAccountId:
+      typeof raw?.stripeAccountId === 'string' && raw.stripeAccountId.startsWith('acct_')
+        ? raw.stripeAccountId.trim()
+        : undefined,
+    country:
+      typeof raw?.country === 'string' && /^[A-Z]{2}$/.test(raw.country.trim().toUpperCase())
+        ? raw.country.trim().toUpperCase()
+        : 'CA',
+    onboardingComplete: Boolean(raw?.onboardingComplete),
+    chargesEnabled: Boolean(raw?.chargesEnabled),
+    payoutsEnabled: Boolean(raw?.payoutsEnabled),
+    detailsSubmitted: Boolean(raw?.detailsSubmitted),
+    venueDisplayName:
+      typeof raw?.venueDisplayName === 'string' && raw.venueDisplayName.trim()
+        ? raw.venueDisplayName.trim().slice(0, 120)
+        : defaultName,
+    venueContactEmail:
+      typeof raw?.venueContactEmail === 'string' && raw.venueContactEmail.trim()
+        ? raw.venueContactEmail.trim().slice(0, 254)
+        : undefined,
+    lastSyncedAt:
+      typeof raw?.lastSyncedAt === 'number' && Number.isFinite(raw.lastSyncedAt)
+        ? raw.lastSyncedAt
+        : undefined,
+  };
+}
+
 function withPublicEngineerSummary(
   pricing: RecordingSessionPricing,
-  engineerAccount: EngineerPayoutAccountStatus
+  engineerAccount: EngineerPayoutAccountStatus,
+  venueAccount?: VenuePayoutAccountStatus
 ): RecordingSessionPricing {
   return {
     ...pricing,
@@ -342,6 +381,13 @@ function withPublicEngineerSummary(
       payoutsEnabled: Boolean(engineerAccount.payoutsEnabled && engineerAccount.stripeAccountId),
       engineerDisplayName: engineerAccount.engineerDisplayName,
       engineerBio: engineerAccount.engineerBio,
+    },
+    venueAccount: {
+      payoutsEnabled: Boolean(venueAccount?.payoutsEnabled && venueAccount?.stripeAccountId),
+      venueDisplayName:
+        pricing.engineerMarketplace?.venueDisplayName ||
+        venueAccount?.venueDisplayName ||
+        'Hosting Venue',
     },
   };
 }
@@ -355,6 +401,10 @@ function loadDb(): StoredDatabase {
       if (parsed && typeof parsed === 'object') {
         const pricing = normalizePricing(parsed.pricing);
         const engineerAccount = normalizeEngineerAccount(parsed.engineerAccount);
+        const venueAccount = normalizeVenueAccount(
+          parsed.venueAccount,
+          pricing.engineerMarketplace?.venueDisplayName
+        );
         const submissions: StoredSubmissionRecord[] = Array.isArray(parsed.submissions)
           ? parsed.submissions.map((s: StoredSubmissionRecord) => {
               const takes = typeof s.takesUsed === 'number' && s.takesUsed >= 1 ? s.takesUsed : 1;
@@ -369,7 +419,7 @@ function loadDb(): StoredDatabase {
               };
             })
           : [];
-        return { pricing, engineerAccount, submissions };
+        return { pricing, engineerAccount, venueAccount, submissions };
       }
     }
   } catch (err) {
@@ -378,6 +428,7 @@ function loadDb(): StoredDatabase {
   return {
     pricing: normalizePricing(DEFAULT_PRICING),
     engineerAccount: normalizeEngineerAccount(DEFAULT_ENGINEER_ACCOUNT),
+    venueAccount: normalizeVenueAccount(DEFAULT_VENUE_ACCOUNT),
     submissions: [],
   };
 }
@@ -392,19 +443,36 @@ export function handleStripeConnectAccountUpdated(account: {
 }): boolean {
   if (!account?.id) return false;
   const db = loadDb();
-  if (db.engineerAccount.stripeAccountId !== account.id) return false;
 
-  db.engineerAccount = {
-    ...db.engineerAccount,
-    chargesEnabled: Boolean(account.charges_enabled),
-    payoutsEnabled: Boolean(account.payouts_enabled),
-    detailsSubmitted: Boolean(account.details_submitted),
-    onboardingComplete: Boolean(account.details_submitted && account.payouts_enabled),
-    country: (account.country || db.engineerAccount.country || 'CA').toUpperCase(),
-    lastSyncedAt: Date.now(),
-  };
-  saveDb(db);
-  return true;
+  if (db.engineerAccount.stripeAccountId === account.id) {
+    db.engineerAccount = {
+      ...db.engineerAccount,
+      chargesEnabled: Boolean(account.charges_enabled),
+      payoutsEnabled: Boolean(account.payouts_enabled),
+      detailsSubmitted: Boolean(account.details_submitted),
+      onboardingComplete: Boolean(account.details_submitted && account.payouts_enabled),
+      country: (account.country || db.engineerAccount.country || 'CA').toUpperCase(),
+      lastSyncedAt: Date.now(),
+    };
+    saveDb(db);
+    return true;
+  }
+
+  if (db.venueAccount.stripeAccountId === account.id) {
+    db.venueAccount = {
+      ...db.venueAccount,
+      chargesEnabled: Boolean(account.charges_enabled),
+      payoutsEnabled: Boolean(account.payouts_enabled),
+      detailsSubmitted: Boolean(account.details_submitted),
+      onboardingComplete: Boolean(account.details_submitted && account.payouts_enabled),
+      country: (account.country || db.venueAccount.country || 'CA').toUpperCase(),
+      lastSyncedAt: Date.now(),
+    };
+    saveDb(db);
+    return true;
+  }
+
+  return false;
 }
 
 const activeSettlementLocks = new Set<string>();
@@ -443,6 +511,10 @@ async function tryTransferHostPayout(
     rec.hostPayoutReleasedAt = Date.now();
     rec.paymentStatus = options.reason === 'deposit_forfeit' ? 'deposit_forfeited' : 'payout_released';
     rec.payoutError = undefined;
+    await trySettleVenueLocationShare(db, rec, {
+      reason: options.reason,
+      singleChargeId: options.singleChargeId,
+    });
     return { released: true, amountCents: 0, message: 'Finalized (host share below $0.50 Stripe transfer minimum).' };
   }
 
@@ -466,6 +538,13 @@ async function tryTransferHostPayout(
     }
     rec.payoutError = undefined;
     rec.updatedAt = Date.now();
+
+    // Also settle or queue the Venue / House Location Share cleanly (non-blocking if venue transfer needs manual retry)
+    await trySettleVenueLocationShare(db, rec, {
+      reason: options.reason,
+      singleChargeId: options.singleChargeId,
+    });
+
     return {
       released: true,
       transferId: transfer.transferId,
@@ -477,6 +556,99 @@ async function tryTransferHostPayout(
     rec.updatedAt = Date.now();
     return { released: false, message: msg };
   }
+}
+
+async function trySettleVenueLocationShare(
+  db: StoredDatabase,
+  rec: StoredSubmissionRecord,
+  options: {
+    reason: 'full_release' | 'deposit_forfeit';
+    singleChargeId?: string;
+  }
+): Promise<{ transferred: boolean; status: SundayRecordingSubmission['venuePayoutStatus']; amountCents: number; transferId?: string; message?: string }> {
+  const bd = rec.priceBreakdown;
+  const venueShareCents =
+    options.reason === 'deposit_forfeit'
+      ? bd?.venueDepositShareCents ?? 0
+      : bd?.venueLocationFeeCents ?? 0;
+
+  if (venueShareCents <= 0) {
+    rec.venuePayoutCents = 0;
+    rec.venuePayoutStatus = 'none';
+    rec.venuePayoutError = undefined;
+    return { transferred: false, status: 'none', amountCents: 0 };
+  }
+
+  if (rec.venuePayoutStatus === 'transferred_stripe' || rec.venuePayoutStatus === 'settled_manually') {
+    return {
+      transferred: rec.venuePayoutStatus === 'transferred_stripe',
+      status: rec.venuePayoutStatus,
+      amountCents: rec.venuePayoutCents ?? venueShareCents,
+      transferId: rec.venueStripeTransferId,
+    };
+  }
+
+  rec.venuePayoutCents = venueShareCents;
+  const venueName =
+    bd?.venueDisplayName ||
+    db.pricing.engineerMarketplace?.venueDisplayName ||
+    db.venueAccount?.venueDisplayName ||
+    'Hosting Venue';
+
+  // If the hosting venue has connected Stripe Express payouts and amount >= $0.50, auto-transfer directly to the venue bank
+  if (
+    db.venueAccount?.stripeAccountId &&
+    db.venueAccount?.payoutsEnabled &&
+    isStripeConfigured() &&
+    venueShareCents >= 50
+  ) {
+    try {
+      const transfer = await releaseVenueLocationPayoutTransfer({
+        submissionId: rec.id,
+        venueStripeAccountId: db.venueAccount.stripeAccountId,
+        venueDisplayName: venueName,
+        amountCents: venueShareCents,
+        currency: rec.currency,
+        sourceChargeId: options.singleChargeId,
+        payoutReason: options.reason,
+        bandName: rec.bandName,
+        songTitle: rec.songTitle,
+      });
+      rec.venueStripeTransferId = transfer.transferId;
+      rec.venuePayoutCents = transfer.amountCents;
+      rec.venuePayoutStatus = 'transferred_stripe';
+      rec.venuePayoutSettledAt = Date.now();
+      rec.venuePayoutError = undefined;
+      rec.updatedAt = Date.now();
+      return {
+        transferred: true,
+        status: 'transferred_stripe',
+        amountCents: transfer.amountCents,
+        transferId: transfer.transferId,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Venue Stripe transfer pending retry.';
+      rec.venuePayoutStatus = 'owed_to_venue';
+      rec.venuePayoutError = msg;
+      rec.updatedAt = Date.now();
+      return {
+        transferred: false,
+        status: 'owed_to_venue',
+        amountCents: venueShareCents,
+        message: msg,
+      };
+    }
+  }
+
+  // Otherwise track cleanly in the Venue House-Cut Settlement Ledger for nightly/monthly settlement
+  rec.venuePayoutStatus = 'owed_to_venue';
+  rec.venuePayoutError = undefined;
+  rec.updatedAt = Date.now();
+  return {
+    transferred: false,
+    status: 'owed_to_venue',
+    amountCents: venueShareCents,
+  };
 }
 
 async function applyCompletedStagePayment(
@@ -516,6 +688,10 @@ async function applyCompletedStagePayment(
     rec.depositPaidCents = info.amountTotalCents ?? bd?.depositDueCents ?? rec.depositPaidCents ?? 0;
     rec.depositPaidAt = rec.depositPaidAt || now;
     rec.balanceDueCents = bd?.remainingBalanceDueCents ?? 0;
+    if ((bd?.venueLocationFeeCents ?? 0) > 0 && !rec.venuePayoutStatus) {
+      rec.venuePayoutStatus = 'held';
+      rec.venuePayoutCents = bd?.venueDepositShareCents ?? 0;
+    }
     if ((rec.hasMasterRecording || rec.externalMasterLink) && !rec.balanceDeadlineAt) {
       rec.balanceDeadlineAt = now + (db.pricing.engineerMarketplace.balanceDeadlineHours || 72) * 3600 * 1000;
     }
@@ -536,6 +712,10 @@ async function applyCompletedStagePayment(
     rec.paidAt = rec.paidAt || now;
     rec.singerReleasedAt = rec.singerReleasedAt || now;
     rec.paymentStatus = 'paid_held';
+    if ((bd?.venueLocationFeeCents ?? 0) > 0) {
+      rec.venuePayoutStatus = 'held';
+      rec.venuePayoutCents = bd?.venueLocationFeeCents ?? 0;
+    }
     rec.updatedAt = now;
 
     // Paying final balance on a delivered master unlocks download AND releases 100% of host's full Engineering Fee
@@ -562,6 +742,10 @@ async function applyCompletedStagePayment(
   if (info.chargeId) rec.stripeChargeId = info.chargeId;
   rec.paidAt = rec.paidAt || now;
   rec.balanceDueCents = 0;
+  if ((bd?.venueLocationFeeCents ?? 0) > 0) {
+    rec.venuePayoutStatus = 'held';
+    rec.venuePayoutCents = bd?.venueLocationFeeCents ?? 0;
+  }
   if ((rec.hasMasterRecording || rec.externalMasterLink) && !rec.balanceDeadlineAt) {
     rec.balanceDeadlineAt = now + (db.pricing.engineerMarketplace.balanceDeadlineHours || 72) * 3600 * 1000;
   }
@@ -868,6 +1052,12 @@ function toPublicSubmission(
     hostPayoutCents: rec.hostPayoutCents,
     hostPayoutReleasedAt: rec.hostPayoutReleasedAt,
     payoutError: isHostView ? rec.payoutError : undefined,
+    venuePayoutCents: rec.venuePayoutCents,
+    venuePayoutStatus: rec.venuePayoutStatus,
+    venueStripeTransferId: isHostView ? rec.venueStripeTransferId : undefined,
+    venuePayoutSettledAt: rec.venuePayoutSettledAt,
+    venuePayoutNote: isHostView ? rec.venuePayoutNote : undefined,
+    venuePayoutError: isHostView ? rec.venuePayoutError : undefined,
     refundId: isHostView ? rec.refundId : undefined,
     refundedAt: rec.refundedAt,
     feeCents: rec.feeCents,
@@ -1106,6 +1296,8 @@ export function buildLiveEngineerOfferBroadcast(
     engineerBio:
       engineerAccount.engineerBio ||
       'Live multi-input board capture, vocal/band mixing, and synced stage video production.',
+    venueDisplayName: (mkt.venueDisplayName || 'Hosting Venue').trim() || 'Hosting Venue',
+    venueLocationFeePercent: mkt.venueLocationFeePercent ?? 15,
     currency: pricing.currency || 'CAD',
     startingAudioPriceCents: audioSingle.artistTotalCents,
     startingAudioVideoPriceCents: videoSingle.artistTotalCents,
@@ -1157,6 +1349,9 @@ function buildAllTierPriceBreakdowns(pricing: RecordingSessionPricing) {
 function buildServiceAgreementRecord(params: {
   engineerDisplayName: string;
   engineerId?: string;
+  venueDisplayName?: string;
+  venueLocationFeePercent?: number;
+  venueLocationFeeCents?: number;
   performerLegalName: string;
   bandOrActName: string;
   songTitle: string;
@@ -1175,9 +1370,18 @@ function buildServiceAgreementRecord(params: {
   const meta = PACKAGE_TIER_META[params.packageTier];
   const fmtMoney = (cents: number) => `$${(cents / 100).toFixed(2)} ${params.currency}`;
   const formatLabel = params.format === 'audio_video' ? 'Audio + Synced Stage Video' : 'Audio Master Only (.WAV)';
+  const venueName = (params.venueDisplayName || 'Hosting Venue').trim() || 'Hosting Venue';
+  const venuePct = params.venueLocationFeePercent ?? 0;
+  const venueFeeCents = params.venueLocationFeeCents ?? 0;
+
   const clauses: string[] = [
     `Scope of Work: Independent Engineer "${params.engineerDisplayName}" agrees to record, mix, and deliver "${params.songTitle}" for "${params.bandOrActName}" under the ${meta.label} (${formatLabel}) package on or around ${params.sessionDate}.`,
     `Agreed Pricing & Escrow: Total fee is ${fmtMoney(params.agreedTotalCents)} (Stage 1 Deposit: ${fmtMoney(params.depositCents)}; Remaining Balance upon delivery: ${fmtMoney(params.balanceCents)}). Funds are processed via ShowDrive escrow; the engineer receives 100% of their set engineering fee upon master delivery and release/balance settlement.`,
+    ...(venueFeeCents > 0 && venuePct > 0
+      ? [
+          `Venue / House Location Share (${venuePct}%): Total includes ${fmtMoney(venueFeeCents)} allocated directly to "${venueName}" as a fair venue location fee supporting dedicated live recording & video shoot nights.`,
+        ]
+      : []),
     `Delivery & Final Balance Window: Engineer commits to deliver the reviewed master link within ${params.turnaroundDays} day(s) of the live capture. Performer agrees to review and settle any remaining balance within ${params.balanceDeadlineHours} hours of master delivery.`,
     `100% Artist Copyright Ownership: Performer/Band warrants that the song and backing tracks are 100% original or properly licensed and retains full copyright and master ownership upon payment. Engineer acts solely as an independent audio/video contractor.`,
   ];
@@ -1186,8 +1390,11 @@ function buildServiceAgreementRecord(params: {
   }
 
   const hashPayload = JSON.stringify({
-    v: '2026-01',
+    v: '2026-02',
     engineer: params.engineerDisplayName,
+    venue: venueName,
+    venuePct,
+    venueFeeCents,
     performer: params.performerLegalName,
     band: params.bandOrActName,
     song: params.songTitle,
@@ -1201,10 +1408,13 @@ function buildServiceAgreementRecord(params: {
   const agreementHash = crypto.createHash('sha256').update(hashPayload).digest('hex').slice(0, 16).toUpperCase();
 
   return {
-    agreementVersion: '2026.1',
+    agreementVersion: '2026.2',
     agreementHash,
     engineerDisplayName: params.engineerDisplayName,
     engineerId: params.engineerId,
+    venueDisplayName: venueFeeCents > 0 ? venueName : undefined,
+    venueLocationFeePercent: venueFeeCents > 0 ? venuePct : 0,
+    venueLocationFeeCents: venueFeeCents > 0 ? venueFeeCents : 0,
     performerLegalName: params.performerLegalName,
     bandOrActName: params.bandOrActName,
     songTitle: params.songTitle,
@@ -1248,7 +1458,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     const liveOffer = buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount);
     res.json({
       liveOffer,
-      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount, db.venueAccount),
       tierBreakdowns: buildAllTierPriceBreakdowns(db.pricing),
       stripeConfigured: isStripeConfigured(),
     });
@@ -1282,7 +1492,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       ok: true,
       liveOffer,
       engineerMarketplace: db.pricing.engineerMarketplace,
-      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount, db.venueAccount),
     });
   });
 
@@ -1290,7 +1500,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   router.get('/pricing', (_req: Request, res: Response) => {
     const db = loadDb();
     res.json({
-      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount, db.venueAccount),
       liveOffer: buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount),
       tierBreakdowns: buildAllTierPriceBreakdowns(db.pricing),
       stripeConfigured: isStripeConfigured(),
@@ -1306,7 +1516,7 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
     const db = loadDb();
     res.json({
-      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount, db.venueAccount),
       slotSummary: buildEventSlotSummary(sessionDate, db),
     });
   });
@@ -1386,34 +1596,56 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     });
 
     db.pricing = nextPricing;
+    if (nextPricing.engineerMarketplace?.venueDisplayName) {
+      db.venueAccount.venueDisplayName = nextPricing.engineerMarketplace.venueDisplayName;
+    }
     saveDb(db);
     emitLiveOfferUpdate(db);
     res.json({
       ok: true,
       liveOffer: buildLiveEngineerOfferBroadcast(db.pricing, db.engineerAccount),
-      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount),
+      pricing: withPublicEngineerSummary(db.pricing, db.engineerAccount, db.venueAccount),
     });
   });
 
-  // --- STRIPE CONNECT EXPRESS CONTRACTOR ENGINEER ENDPOINTS ---
+  // --- STRIPE CONNECT EXPRESS CONTRACTOR ENGINEER & VENUE HOUSE-CUT ENDPOINTS ---
 
-  // Host fetches Stripe Connect Express payout status, escrow ledger & tier breakdown
+  // Host fetches Stripe Connect Express payout status, escrow ledger, venue house-cut ledger & tier breakdown
   router.get('/connect/status', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
     await settleExpiredDeadlines().catch(() => {});
     const db = loadDb();
     const shouldRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
 
-    if (shouldRefresh && db.engineerAccount.stripeAccountId && isStripeConfigured()) {
-      try {
-        const synced = await syncConnectAccountFromStripe(db.engineerAccount.stripeAccountId);
-        db.engineerAccount = {
-          ...db.engineerAccount,
-          ...synced,
-          lastSyncedAt: Date.now(),
-        };
+    if (shouldRefresh && isStripeConfigured()) {
+      let updatedAny = false;
+      if (db.engineerAccount.stripeAccountId) {
+        try {
+          const synced = await syncConnectAccountFromStripe(db.engineerAccount.stripeAccountId);
+          db.engineerAccount = {
+            ...db.engineerAccount,
+            ...synced,
+            lastSyncedAt: Date.now(),
+          };
+          updatedAny = true;
+        } catch (err) {
+          console.warn('[Stripe Connect] Live engineer account sync warning:', err instanceof Error ? err.message : err);
+        }
+      }
+      if (db.venueAccount.stripeAccountId) {
+        try {
+          const syncedVenue = await syncConnectAccountFromStripe(db.venueAccount.stripeAccountId);
+          db.venueAccount = {
+            ...db.venueAccount,
+            ...syncedVenue,
+            lastSyncedAt: Date.now(),
+          };
+          updatedAny = true;
+        } catch (err) {
+          console.warn('[Stripe Connect] Live venue account sync warning:', err instanceof Error ? err.message : err);
+        }
+      }
+      if (updatedAny) {
         saveDb(db);
-      } catch (err) {
-        console.warn('[Stripe Connect] Live account sync warning:', err instanceof Error ? err.message : err);
       }
     }
 
@@ -1421,6 +1653,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     let releasedPayoutCents = 0;
     let heldCount = 0;
     let releasedCount = 0;
+    let venueHeldCents = 0;
+    let venueOwedCents = 0;
+    let venueSettledCents = 0;
+    let venueSessionsCount = 0;
 
     for (const s of db.submissions) {
       if (s.paymentStatus === 'paid_held') {
@@ -1437,11 +1673,38 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
             : s.priceBreakdown?.hostEngineeringFeeCents ?? 0);
         releasedCount += 1;
       }
+
+      // Track Venue / House Location Share ledger independently
+      if (s.paymentStatus && s.paymentStatus !== 'unpaid' && s.paymentStatus !== 'refunded') {
+        const isDeposit =
+          s.paymentStatus === 'deposit_paid_held' ||
+          s.paymentStatus === 'balance_checkout_pending' ||
+          s.paymentStatus === 'deposit_forfeited';
+        const computedVenueCents = isDeposit
+          ? s.priceBreakdown?.venueDepositShareCents ?? 0
+          : s.priceBreakdown?.venueLocationFeeCents ?? 0;
+        const venueCents = s.venuePayoutCents ?? computedVenueCents;
+        if (venueCents > 0) {
+          venueSessionsCount += 1;
+          if (s.venuePayoutStatus === 'transferred_stripe' || s.venuePayoutStatus === 'settled_manually') {
+            venueSettledCents += venueCents;
+          } else if (
+            s.venuePayoutStatus === 'owed_to_venue' ||
+            s.paymentStatus === 'payout_released' ||
+            s.paymentStatus === 'deposit_forfeited'
+          ) {
+            venueOwedCents += venueCents;
+          } else {
+            venueHeldCents += venueCents;
+          }
+        }
+      }
     }
 
     res.json({
       stripeConfigured: isStripeConfigured(),
       engineerAccount: db.engineerAccount,
+      venueAccount: db.venueAccount,
       engineerMarketplace: db.pricing.engineerMarketplace,
       tierMeta: PACKAGE_TIER_META,
       ledger: {
@@ -1449,6 +1712,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         releasedPayoutCents,
         heldCount,
         releasedCount,
+        venueHeldCents,
+        venueOwedCents,
+        venueSettledCents,
+        venueSessionsCount,
         currency: db.pricing.currency,
       },
     });
@@ -1548,10 +1815,192 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     }
   });
 
+  // Venue / Bar Owner profile update for House Location Share
+  router.post('/connect/venue/profile', deps.requireHostMutationAuth, (req: Request, res: Response) => {
+    const body = req.body || {};
+    const db = loadDb();
+    const venueDisplayName = sanitizeText(body.venueDisplayName, 120);
+    const venueContactEmail = sanitizeText(body.venueContactEmail, 254);
+
+    db.venueAccount = {
+      ...db.venueAccount,
+      ...(venueDisplayName ? { venueDisplayName } : {}),
+      venueContactEmail:
+        body.venueContactEmail !== undefined ? venueContactEmail || undefined : db.venueAccount.venueContactEmail,
+    };
+    if (venueDisplayName) {
+      db.pricing = normalizePricing({
+        ...db.pricing,
+        engineerMarketplace: {
+          ...db.pricing.engineerMarketplace,
+          venueDisplayName,
+        },
+      });
+    }
+    saveDb(db);
+    emitLiveOfferUpdate(db);
+    res.json({
+      ok: true,
+      venueAccount: db.venueAccount,
+      engineerMarketplace: db.pricing.engineerMarketplace,
+    });
+  });
+
+  // Optional Venue Stripe Connect Express onboarding (direct automatic venue house-cut bank transfers)
+  router.post('/connect/venue/onboard', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    try {
+      const db = loadDb();
+      const body = req.body || {};
+      if (!isStripeConfigured()) {
+        res.status(503).json({
+          error: 'Stripe is not configured on this server yet. Add STRIPE_SECRET_KEY in your hosting environment variables to activate direct venue transfers.',
+        });
+        return;
+      }
+
+      const venueDisplayName =
+        sanitizeText(body.venueDisplayName, 120) ||
+        db.pricing.engineerMarketplace?.venueDisplayName ||
+        db.venueAccount.venueDisplayName ||
+        'Hosting Venue';
+      const venueEmail =
+        sanitizeText(body.venueContactEmail, 254) || db.venueAccount.venueContactEmail || undefined;
+
+      const baseUrl = resolveSafeAppBaseUrl(req.get('host'), req.protocol);
+      const result = await createOrResumeVenueConnectExpressOnboarding({
+        existingAccountId: db.venueAccount.stripeAccountId,
+        venueEmail,
+        venueDisplayName,
+        baseUrl,
+      });
+
+      db.venueAccount.stripeAccountId = result.stripeAccountId;
+      db.venueAccount.venueDisplayName = venueDisplayName;
+      if (venueEmail) db.venueAccount.venueContactEmail = venueEmail;
+      db.venueAccount.lastSyncedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        stripeAccountId: result.stripeAccountId,
+        onboardingUrl: result.onboardingUrl,
+      });
+    } catch (err) {
+      console.error('[Stripe Connect] Venue onboarding error:', err);
+      res.status(500).json({
+        error: formatStripeConnectError(err, 'Unable to start Venue Stripe Connect onboarding.'),
+      });
+    }
+  });
+
+  // Venue owner opens their Stripe Express payout dashboard
+  router.post('/connect/venue/dashboard', deps.requireHostMutationAuth, async (_req: Request, res: Response) => {
+    try {
+      const db = loadDb();
+      if (!db.venueAccount.stripeAccountId) {
+        res.status(400).json({ error: 'Connect the Venue Stripe Express account first.' });
+        return;
+      }
+      const url = await createConnectExpressLoginLink(db.venueAccount.stripeAccountId);
+      res.json({ ok: true, url });
+    } catch (err) {
+      console.error('[Stripe Connect] Venue login link error:', err);
+      res.status(500).json({
+        error: formatStripeConnectError(err, 'Unable to open Venue Stripe Express dashboard.'),
+      });
+    }
+  });
+
+  // Host settles an owed Venue Location Share (via Stripe Transfer if venue connected, or mark paid via e-Transfer/Cash/House Tab)
+  router.post('/:id/settle-venue', deps.requireHostMutationAuth, async (req: Request, res: Response) => {
+    try {
+      const id = sanitizeText(req.params.id, 64);
+      const body = req.body || {};
+      const mode = body.mode === 'stripe' ? 'stripe' : 'manual';
+      const note = sanitizeText(body.note, 200);
+
+      const db = loadDb();
+      const rec = db.submissions.find((s) => s.id === id);
+      if (!rec) {
+        res.status(404).json({ error: 'Session not found.' });
+        return;
+      }
+
+      const isForfeit = rec.paymentStatus === 'deposit_forfeited';
+      const venueShareCents =
+        rec.venuePayoutCents ??
+        (isForfeit
+          ? rec.priceBreakdown?.venueDepositShareCents ?? 0
+          : rec.priceBreakdown?.venueLocationFeeCents ?? 0);
+
+      if (venueShareCents <= 0) {
+        res.status(400).json({ error: 'This session has no Venue / House Location Share to settle.' });
+        return;
+      }
+
+      if (rec.venuePayoutStatus === 'transferred_stripe' || rec.venuePayoutStatus === 'settled_manually') {
+        res.json({ ok: true, alreadySettled: true, submission: toPublicSubmission(rec, true, true) });
+        return;
+      }
+
+      if (mode === 'stripe') {
+        if (!db.venueAccount.stripeAccountId || !db.venueAccount.payoutsEnabled) {
+          res.status(400).json({
+            error: 'Venue Stripe Express account is not connected and verified yet. Connect the venue account or mark as settled manually.',
+          });
+          return;
+        }
+        const isSplit = Boolean(rec.depositChargeId && rec.balanceChargeId);
+        const result = await trySettleVenueLocationShare(db, rec, {
+          reason: isForfeit ? 'deposit_forfeit' : 'full_release',
+          singleChargeId: isSplit ? undefined : rec.stripeChargeId,
+        });
+        saveDb(db);
+        if (!result.transferred) {
+          res.status(400).json({ error: result.message || 'Unable to transfer venue share via Stripe.' });
+          return;
+        }
+        res.json({
+          ok: true,
+          transferId: result.transferId,
+          amountCents: result.amountCents,
+          submission: toPublicSubmission(rec, true, true),
+        });
+        return;
+      }
+
+      // Manual settlement (e.g., paid to bar manager at close via e-Transfer, cash, or cheque)
+      rec.venuePayoutCents = venueShareCents;
+      rec.venuePayoutStatus = 'settled_manually';
+      rec.venuePayoutSettledAt = Date.now();
+      rec.venuePayoutNote = note || 'Settled directly with venue';
+      rec.venuePayoutError = undefined;
+      rec.updatedAt = Date.now();
+      saveDb(db);
+
+      res.json({
+        ok: true,
+        amountCents: venueShareCents,
+        submission: toPublicSubmission(rec, true, true),
+      });
+    } catch (err) {
+      console.error('[SundaySessions] Venue settle error:', err);
+      res.status(500).json({
+        error: formatStripeConnectError(err, 'Unable to settle venue location share right now.'),
+      });
+    }
+  });
+
+  // Safe CSV cell sanitizer (neutralizes spreadsheet formula injection)
+  const escCsv = (v: unknown) => {
+    const raw = String(v ?? '');
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
   // Canadian T2125 contractor payout statement CSV export
   router.get('/connect/payouts-csv', deps.requireHostMutationAuth, (_req: Request, res: Response) => {
     const db = loadDb();
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows: string[] = [
       [
         'Submission ID',
@@ -1563,11 +2012,13 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         'Payment Status',
         'Artist Total (CAD)',
         'ShowDrive Base +30% (CAD)',
+        'Venue House Share %',
+        'Venue House Share (CAD)',
         'Host Engineering Payout (CAD)',
         'Stripe Transfer ID',
         'Payout Released At',
       ]
-        .map(esc)
+        .map(escCsv)
         .join(','),
     ];
 
@@ -1585,17 +2036,74 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
           s.paymentStatus,
           ((bd?.artistTotalCents ?? s.totalBilledCents) / 100).toFixed(2),
           ((bd?.showDriveBaseCents ?? 0) / 100).toFixed(2),
+          `${bd?.venueLocationFeePercentApplied ?? 0}%`,
+          ((s.venuePayoutCents ?? bd?.venueLocationFeeCents ?? 0) / 100).toFixed(2),
           ((s.hostPayoutCents ?? bd?.hostEngineeringFeeCents ?? 0) / 100).toFixed(2),
           s.stripeTransferId || '',
           s.hostPayoutReleasedAt ? new Date(s.hostPayoutReleasedAt).toISOString() : '',
         ]
-          .map(esc)
+          .map(escCsv)
           .join(',')
       );
     }
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="ShowDrive-Engineer-Payouts-T2125.csv"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(rows.join('\n'));
+  });
+
+  // Venue / Bar Owner Location Share Settlement Statement CSV export
+  router.get('/connect/venue-payouts-csv', deps.requireHostMutationAuth, (_req: Request, res: Response) => {
+    const db = loadDb();
+    const defaultVenue =
+      db.pricing.engineerMarketplace?.venueDisplayName || db.venueAccount?.venueDisplayName || 'Hosting Venue';
+    const rows: string[] = [
+      [
+        'Submission ID',
+        'Session Date',
+        'Venue Name',
+        'Band / Artist',
+        'Song Title',
+        'Package Tier',
+        'Overall Shoot Total (CAD)',
+        'House Share %',
+        'Venue Location Share (CAD)',
+        'Venue Settlement Status',
+        'Venue Transfer ID / Note',
+        'Settled At',
+      ]
+        .map(escCsv)
+        .join(','),
+    ];
+
+    for (const s of db.submissions) {
+      if (!s.paymentStatus || s.paymentStatus === 'unpaid' || s.paymentStatus === 'refunded') continue;
+      const bd = s.priceBreakdown;
+      const venueShare = s.venuePayoutCents ?? bd?.venueLocationFeeCents ?? 0;
+      if (venueShare <= 0) continue;
+      rows.push(
+        [
+          s.id,
+          s.sessionDate,
+          bd?.venueDisplayName || defaultVenue,
+          s.bandName,
+          s.songTitle,
+          s.packageTier || 'single_song',
+          ((bd?.artistTotalCents ?? s.totalBilledCents) / 100).toFixed(2),
+          `${bd?.venueLocationFeePercentApplied ?? 0}%`,
+          (venueShare / 100).toFixed(2),
+          s.venuePayoutStatus || 'held',
+          s.venueStripeTransferId || s.venuePayoutNote || '',
+          s.venuePayoutSettledAt ? new Date(s.venuePayoutSettledAt).toISOString() : '',
+        ]
+          .map(escCsv)
+          .join(',')
+      );
+    }
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ShowDrive-Venue-Location-Share-Statement.csv"');
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(rows.join('\n'));
   });
@@ -1736,6 +2244,12 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       const serviceAgreement = buildServiceAgreementRecord({
         engineerDisplayName: db.engineerAccount.engineerDisplayName || 'ShowDrive House Engineer',
         engineerId: db.engineerAccount.stripeAccountId || 'house_engineer',
+        venueDisplayName:
+          priceBreakdown?.venueDisplayName ||
+          db.pricing.engineerMarketplace.venueDisplayName ||
+          db.venueAccount.venueDisplayName,
+        venueLocationFeePercent: priceBreakdown?.venueLocationFeePercentApplied ?? 0,
+        venueLocationFeeCents: priceBreakdown?.venueLocationFeeCents ?? 0,
         performerLegalName: performerSignedName,
         bandOrActName: bandName,
         songTitle,
@@ -2174,6 +2688,12 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       rec.serviceAgreement = buildServiceAgreementRecord({
         engineerDisplayName: engineerSignedName,
         engineerId: db.engineerAccount.stripeAccountId || 'house_engineer',
+        venueDisplayName:
+          rec.priceBreakdown?.venueDisplayName ||
+          db.pricing.engineerMarketplace.venueDisplayName ||
+          db.venueAccount.venueDisplayName,
+        venueLocationFeePercent: rec.priceBreakdown?.venueLocationFeePercentApplied ?? 0,
+        venueLocationFeeCents: rec.priceBreakdown?.venueLocationFeeCents ?? 0,
         performerLegalName: rec.singerName || rec.bandName,
         bandOrActName: rec.bandName,
         songTitle: rec.songTitle,
@@ -2989,6 +3509,8 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
       }
 
       rec.paymentStatus = 'refunded';
+      rec.venuePayoutStatus = 'none';
+      rec.venuePayoutCents = 0;
       rec.refundId = lastRefundId;
       rec.refundedAt = Date.now();
       rec.updatedAt = Date.now();

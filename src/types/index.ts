@@ -1847,6 +1847,18 @@ export interface EngineerPayoutAccountStatus {
   lastSyncedAt?: number;
 }
 
+export interface VenuePayoutAccountStatus {
+  stripeAccountId?: string;
+  country: string;
+  onboardingComplete: boolean;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  venueDisplayName: string;
+  venueContactEmail?: string;
+  lastSyncedAt?: number;
+}
+
 export interface EngineerTierAmountsCents {
   single_song: number;
   jam_set: number;
@@ -1857,6 +1869,10 @@ export interface EngineerTierAmountsCents {
 export interface EngineerMarketplaceConfig {
   enabled: boolean;
   platformMarkupPercent: number; // Locked at 30% over production cost
+  /** Percentage of the overall shoot charge (0–35%) automatically allocated to the hosting venue/bar */
+  venueLocationFeePercent?: number;
+  /** Display name of the hosting venue/bar receiving the house location share */
+  venueDisplayName?: string;
   productionCostCents: EngineerTierAmountsCents;
   hostEngineeringFeeCents: EngineerTierAmountsCents;
   videoAddonProductionCents: number;
@@ -1882,6 +1898,8 @@ export interface EngineerLiveOfferBroadcast {
   engineerId?: string;
   engineerDisplayName: string;
   engineerBio: string;
+  venueDisplayName?: string;
+  venueLocationFeePercent?: number;
   currency: string;
   startingAudioPriceCents: number;
   startingAudioVideoPriceCents: number;
@@ -1898,6 +1916,9 @@ export interface ServiceContractAgreement {
   agreementHash: string;
   engineerDisplayName: string;
   engineerId?: string;
+  venueDisplayName?: string;
+  venueLocationFeePercent?: number;
+  venueLocationFeeCents?: number;
   performerLegalName: string;
   bandOrActName: string;
   songTitle: string;
@@ -1926,15 +1947,19 @@ export interface SessionPriceBreakdown {
   platformMarginCents: number; // 30% of productionCostCents
   showDriveBaseCents: number; // productionCostCents + platformMarginCents (paid immediately on Stage 1)
   hostEngineeringFeeCents: number; // 100% of host's set engineering fee
+  venueLocationFeePercentApplied: number; // 0–35% of overall pre-Stripe shoot subtotal
+  venueLocationFeeCents: number; // House / venue location share
+  venueDepositShareCents: number; // Venue's proportional share held in deposit escrow
+  venueDisplayName?: string;
   stripeProcessingCents: number;
   artistTotalCents: number;
   // 2-stage Deposit + Balance fields
   depositPercentApplied: number;
-  depositSubtotalCents: number; // showDriveBaseCents + hostDepositShareCents
+  depositSubtotalCents: number; // showDriveBaseCents + venueDepositShareCents + hostDepositShareCents
   hostDepositShareCents: number; // Held in escrow for host from deposit
   depositStripeFeeCents: number;
   depositDueCents: number; // What singer pays in Stage 1 Deposit Checkout
-  remainingBalanceSubtotalCents: number; // Remaining host engineering fee
+  remainingBalanceSubtotalCents: number; // Remaining host + venue share
   balanceStripeFeeCents: number;
   remainingBalanceDueCents: number; // What singer pays in Stage 2 Balance Checkout to unlock master
   currency: string;
@@ -1959,6 +1984,10 @@ export interface RecordingSessionPricing {
     payoutsEnabled: boolean;
     engineerDisplayName: string;
     engineerBio: string;
+  };
+  venueAccount?: {
+    payoutsEnabled: boolean;
+    venueDisplayName: string;
   };
 }
 
@@ -2024,6 +2053,12 @@ export interface SundayRecordingSubmission {
   hostPayoutCents?: number;
   hostPayoutReleasedAt?: number;
   payoutError?: string;
+  venuePayoutCents?: number;
+  venuePayoutStatus?: 'none' | 'held' | 'owed_to_venue' | 'transferred_stripe' | 'settled_manually';
+  venueStripeTransferId?: string;
+  venuePayoutSettledAt?: number;
+  venuePayoutNote?: string;
+  venuePayoutError?: string;
   refundId?: string;
   refundedAt?: number;
   feeCents: number; // Base starting fee (One-Shot + optional Video add-on)

@@ -23,6 +23,7 @@ import type {
   PaymentStructureMode,
   RecordingPackageTierId,
   SundayRecordingSubmission,
+  VenuePayoutAccountStatus,
 } from '../types';
 
 interface TierMetaInfo {
@@ -41,6 +42,10 @@ interface ConnectLedger {
   releasedPayoutCents: number;
   heldCount: number;
   releasedCount: number;
+  venueHeldCents?: number;
+  venueOwedCents?: number;
+  venueSettledCents?: number;
+  venueSessionsCount?: number;
   currency: string;
 }
 
@@ -72,11 +77,17 @@ function computeClientPreview(
   prodCents: number,
   hostFeeCents: number,
   includeStripePassThrough: boolean,
-  depositPercent = 50
+  depositPercent = 50,
+  venueLocationFeePercent = 15
 ) {
   const platformMarginCents = Math.round(prodCents * 0.3);
   const showDriveBaseCents = prodCents + platformMarginCents;
-  const subtotal = showDriveBaseCents + hostFeeCents;
+  const venuePct = Math.max(0, Math.min(35, Math.round(venueLocationFeePercent || 0)));
+  const baseSubtotal = showDriveBaseCents + hostFeeCents;
+  const venueLocationFeeCents =
+    venuePct > 0 ? Math.round((baseSubtotal * venuePct) / (100 - venuePct)) : 0;
+  const subtotal = baseSubtotal + venueLocationFeeCents;
+
   const stripeFeeCents = includeStripePassThrough
     ? Math.max(0, Math.ceil((subtotal + 30) / (1 - 0.029)) - subtotal)
     : 0;
@@ -84,7 +95,13 @@ function computeClientPreview(
   const pct = Math.max(20, Math.min(90, Math.round(depositPercent || 50)));
   const rawDepositSubtotal = Math.round((subtotal * pct) / 100);
   const depositSubtotalCents = Math.min(subtotal, Math.max(showDriveBaseCents, rawDepositSubtotal));
-  const hostDepositShareCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const escrowPool = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const combinedStake = hostFeeCents + venueLocationFeeCents;
+  const venueDepositShareCents =
+    venueLocationFeeCents > 0 && combinedStake > 0
+      ? Math.min(venueLocationFeeCents, Math.round((escrowPool * venueLocationFeeCents) / combinedStake))
+      : 0;
+  const hostDepositShareCents = Math.max(0, escrowPool - venueDepositShareCents);
   const remainingBalanceSubtotalCents = Math.max(0, subtotal - depositSubtotalCents);
   const depositStripeFeeCents = includeStripePassThrough
     ? Math.max(0, Math.ceil((depositSubtotalCents + 30) / (1 - 0.029)) - depositSubtotalCents)
@@ -100,6 +117,9 @@ function computeClientPreview(
   return {
     platformMarginCents,
     showDriveBaseCents,
+    venueLocationFeePercentApplied: venuePct,
+    venueLocationFeeCents,
+    venueDepositShareCents,
     stripeFeeCents,
     artistTotalCents: subtotal + stripeFeeCents,
     depositDueCents: depositSubtotalCents + depositStripeFeeCents,
@@ -139,6 +159,7 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [stripeConfigured, setStripeConfigured] = useState(false);
   const [account, setAccount] = useState<EngineerPayoutAccountStatus | null>(null);
+  const [venueAccount, setVenueAccount] = useState<VenuePayoutAccountStatus | null>(null);
   const [marketplace, setMarketplace] = useState<EngineerMarketplaceConfig | null>(null);
   const [tierMeta, setTierMeta] = useState<Record<RecordingPackageTierId, TierMetaInfo> | null>(null);
   const [ledger, setLedger] = useState<ConnectLedger>({
@@ -146,6 +167,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
     releasedPayoutCents: 0,
     heldCount: 0,
     releasedCount: 0,
+    venueHeldCents: 0,
+    venueOwedCents: 0,
+    venueSettledCents: 0,
+    venueSessionsCount: 0,
     currency: 'CAD',
   });
 
@@ -154,6 +179,11 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
   const [bio, setBio] = useState('');
   const [gstNumber, setGstNumber] = useState('');
   const [agreementChecked, setAgreementChecked] = useState(false);
+
+  // Editable Venue / House Location Share (Bar Owner Cut)
+  const [venueDisplayName, setVenueDisplayName] = useState('Hosting Venue');
+  const [venueContactEmail, setVenueContactEmail] = useState('');
+  const [venueLocationFeePercent, setVenueLocationFeePercent] = useState('15');
 
   // Editable Marketplace Config
   const [enabled, setEnabled] = useState(true);
@@ -210,8 +240,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
 
       setStripeConfigured(Boolean(data.stripeConfigured));
       const acct: EngineerPayoutAccountStatus = data.engineerAccount;
+      const vAcct: VenuePayoutAccountStatus | null = data.venueAccount || null;
       const mkt: EngineerMarketplaceConfig = data.engineerMarketplace;
       setAccount(acct);
+      setVenueAccount(vAcct);
       setMarketplace(mkt);
       setTierMeta(data.tierMeta || null);
       if (data.ledger) setLedger(data.ledger);
@@ -220,6 +252,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       setBio(acct.engineerBio || '');
       setGstNumber(acct.gstHstNumber || '');
       setAgreementChecked(Boolean(acct.contractorAgreementAcceptedAt));
+
+      setVenueDisplayName(mkt.venueDisplayName || vAcct?.venueDisplayName || 'Hosting Venue');
+      setVenueContactEmail(vAcct?.venueContactEmail || '');
+      setVenueLocationFeePercent(String(mkt.venueLocationFeePercent ?? 15));
 
       setEnabled(Boolean(mkt.enabled));
       setIncludeStripeFee(Boolean(mkt.includeStripeFeePassThrough));
@@ -366,10 +402,16 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
         12,
         Math.min(336, Math.round(Number(balanceDeadlineHours) || 72))
       );
+      const parsedVenuePct = Math.max(
+        0,
+        Math.min(35, Math.round(Number(venueLocationFeePercent) || 0))
+      );
 
       const nextConfig: Partial<EngineerMarketplaceConfig> = {
         enabled,
         platformMarkupPercent: 30,
+        venueLocationFeePercent: parsedVenuePct,
+        venueDisplayName: venueDisplayName.trim() || 'Hosting Venue',
         includeStripeFeePassThrough: includeStripeFee,
         payoutReleaseMode,
         paymentStructure,
@@ -404,15 +446,119 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save engineering fee schedule.');
       setMarketplace(data.pricing?.engineerMarketplace || null);
+      setVenueLocationFeePercent(
+        String(data.pricing?.engineerMarketplace?.venueLocationFeePercent ?? parsedVenuePct)
+      );
+      setVenueDisplayName(
+        data.pricing?.engineerMarketplace?.venueDisplayName || venueDisplayName.trim() || 'Hosting Venue'
+      );
       setDepositPercent(String(data.pricing?.engineerMarketplace?.depositPercent ?? parsedDepositPct));
       setBalanceDeadlineHours(
         String(data.pricing?.engineerMarketplace?.balanceDeadlineHours ?? parsedDeadlineHrs)
       );
       setLiveForContracting(Boolean(data.pricing?.engineerMarketplace?.liveForContracting));
-      notify('ok', 'Engineering Fees, 2-Tier Deposit Rules & Contract Terms saved!');
+      notify('ok', 'Engineering Fees, Venue House-Cut Share & Deposit Rules saved!');
       await onRefreshHostData();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Unable to save fee schedule.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleStartVenueOnboarding = async () => {
+    setBusyAction('venue_onboard');
+    try {
+      const res = await fetch('/api/recording-sessions/connect/venue/onboard', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHostAuthHeaders(),
+        body: JSON.stringify({
+          venueDisplayName: venueDisplayName.trim() || 'Hosting Venue',
+          venueContactEmail: venueContactEmail.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to start Venue Stripe Express onboarding.');
+      if (data.onboardingUrl) {
+        window.location.assign(data.onboardingUrl);
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Unable to start venue onboarding.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleOpenVenueDashboard = async () => {
+    setBusyAction('venue_dashboard');
+    try {
+      const res = await fetch('/api/recording-sessions/connect/venue/dashboard', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHostAuthHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to open Venue Stripe Dashboard.');
+      if (data.url) {
+        window.location.assign(data.url);
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Unable to open Venue Stripe Dashboard.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSettleVenueShare = async (submissionId: string, mode: 'stripe' | 'manual') => {
+    setBusyAction(`venue_${mode}_${submissionId}`);
+    try {
+      const res = await fetch(`/api/recording-sessions/${encodeURIComponent(submissionId)}/settle-venue`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildHostAuthHeaders(),
+        body: JSON.stringify({
+          mode,
+          note: mode === 'manual' ? `Settled with ${venueDisplayName.trim() || 'Venue'}` : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to settle venue house cut.');
+      notify(
+        'ok',
+        mode === 'stripe'
+          ? `Venue house cut transferred via Stripe Express (${data.transferId || 'Confirmed'}).`
+          : 'Venue location share marked settled in ledger.'
+      );
+      await loadConnectStatus(false);
+      await onRefreshHostData();
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Venue settlement failed.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDownloadVenueCsv = async () => {
+    setBusyAction('venue_csv');
+    try {
+      const res = await fetch('/api/recording-sessions/connect/venue-payouts-csv', {
+        credentials: 'same-origin',
+        headers: buildHostAuthHeaders(),
+      });
+      if (!res.ok) throw new Error('Unable to export Venue Settlement CSV.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ShowDrive-Venue-Location-Share-Statement.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('ok', 'Downloaded Venue House-Cut Settlement Statement CSV for the bar owner.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Venue CSV export failed.');
     } finally {
       setBusyAction(null);
     }
@@ -556,6 +702,33 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
   }
 
   const payoutsReady = Boolean(account?.payoutsEnabled && account?.stripeAccountId);
+  const venuePayoutsReady = Boolean(venueAccount?.payoutsEnabled && venueAccount?.stripeAccountId);
+  const activeVenuePct = Math.max(0, Math.min(35, Math.round(Number(venueLocationFeePercent) || 0)));
+
+  // Live Bar Owner Nightly Pitch Preview (typical shoot night: 6 Single Songs + 2 Live Jam Sets + 1 Full Show)
+  const sampleSingle = computeClientPreview(
+    Math.round((Number(prodDollars.single_song) || 10) * 100),
+    Math.round((Number(hostFeeDollars.single_song) || 15) * 100),
+    includeStripeFee,
+    Number(depositPercent) || 50,
+    activeVenuePct
+  );
+  const sampleJam = computeClientPreview(
+    Math.round((Number(prodDollars.jam_set) || 25) * 100),
+    Math.round((Number(hostFeeDollars.jam_set) || 45) * 100),
+    includeStripeFee,
+    Number(depositPercent) || 50,
+    activeVenuePct
+  );
+  const sampleFull = computeClientPreview(
+    Math.round((Number(prodDollars.full_show) || 60) * 100),
+    Math.round((Number(hostFeeDollars.full_show) || 180) * 100),
+    includeStripeFee,
+    Number(depositPercent) || 50,
+    activeVenuePct
+  );
+  const nightlyVenueSampleCents = sampleSingle.venueLocationFeeCents * 6 + sampleJam.venueLocationFeeCents * 2;
+  const fullShowVenueSampleCents = sampleFull.venueLocationFeeCents;
 
   return (
     <div className="space-y-4">
@@ -688,7 +861,8 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                   Math.round((Number(prodDollars.single_song) || 10) * 100),
                   Math.round((Number(hostFeeDollars.single_song) || 15) * 100),
                   includeStripeFee,
-                  Number(depositPercent) || 50
+                  Number(depositPercent) || 50,
+                  activeVenuePct
                 ).artistTotalCents,
                 ledger.currency
               )}
@@ -700,8 +874,8 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
         </div>
       </div>
 
-      {/* TOP ESCROW & PAYOUT LEDGER SUMMARY */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      {/* TOP ESCROW, ENGINEER & VENUE HOUSE-CUT LEDGER SUMMARY */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="p-4 rounded-2xl bg-[#0b0f18] border border-slate-800 space-y-1">
           <div className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
             <Building2 className="w-3.5 h-3.5 text-cyan-400" />
@@ -735,26 +909,54 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
         <div className="p-4 rounded-2xl bg-[#0b0f18] border border-amber-500/30 space-y-1">
           <div className="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Held in Escrow (Pending Master Delivery)
+            Held in Escrow (Pending Delivery)
           </div>
           <div className="text-xl font-black text-white font-mono tabular-nums">
             {fmtCad(ledger.heldEscrowCents, ledger.currency)}
           </div>
           <p className="text-[11px] text-slate-400">
-            {ledger.heldCount} active escrow {ledger.heldCount === 1 ? 'session' : 'sessions'} · Includes deposits &amp; full balances
+            {ledger.heldCount} active escrow {ledger.heldCount === 1 ? 'session' : 'sessions'} · Deposits &amp; balances
           </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#0b0f18] border border-emerald-500/30 space-y-1">
           <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
             <BadgeDollarSign className="w-3.5 h-3.5" />
-            Released to Your Bank (Net Engineer Fees)
+            Released Engineer Fees
           </div>
           <div className="text-xl font-black text-emerald-300 font-mono tabular-nums">
             {fmtCad(ledger.releasedPayoutCents, ledger.currency)}
           </div>
           <p className="text-[11px] text-slate-400">
             {ledger.releasedCount} completed {ledger.releasedCount === 1 ? 'payout' : 'payouts'} · 100% of your set fee
+          </p>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-[#0b0f18] border border-fuchsia-500/35 space-y-1">
+          <div className="text-[11px] font-semibold text-fuchsia-300 flex items-center justify-between gap-1.5">
+            <span className="flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5" />
+              Venue House Share ({activeVenuePct}%)
+            </span>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleDownloadVenueCsv()}
+              className="text-[10px] font-bold text-fuchsia-200 hover:text-white underline cursor-pointer"
+              title="Export Venue Location Share Settlement CSV for the bar owner"
+            >
+              Venue CSV
+            </button>
+          </div>
+          <div className="text-xl font-black text-fuchsia-200 font-mono tabular-nums">
+            {fmtCad((ledger.venueOwedCents || 0) + (ledger.venueSettledCents || 0), ledger.currency)}
+          </div>
+          <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+            Owed {fmtCad(ledger.venueOwedCents || 0, ledger.currency)} · Settled{' '}
+            {fmtCad(ledger.venueSettledCents || 0, ledger.currency)}
+            {(ledger.venueHeldCents || 0) > 0
+              ? ` · Held ${fmtCad(ledger.venueHeldCents || 0, ledger.currency)}`
+              : ''}
           </p>
         </div>
       </div>
@@ -896,16 +1098,16 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
         </div>
       </div>
 
-      {/* SECTION 2: COMPETITIVE ENGINEERING FEE CALCULATOR (PRODUCTION COST + 30% + HOST FEE) */}
+      {/* SECTION 2: COMPETITIVE ENGINEERING FEE & VENUE HOUSE-CUT BUILDER */}
       <div className="p-4 rounded-2xl bg-[#0b0f18] border border-emerald-500/30 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-300" />
-              2. Competitive Engineering Fee Builder (Production Cost + 30% + Your Fee)
+              2. Fair 3-Way Shoot Pricing (ShowDrive +30% · Your Engineering Fee · Venue House Cut)
             </h3>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              Set your own engineering fee on top of ShowDrive&apos;s Production + 30% floor to stay competitive or charge a pro rate for your gear &amp; mixing skills.
+              Set your engineering rate and an automatic percentage for the house so bar owners earn passive revenue on every shoot—making dedicated recording nights an easy yes.
             </p>
           </div>
           <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
@@ -919,6 +1121,130 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
           </label>
         </div>
 
+        {/* HOUSE / VENUE LOCATION SHARE CONTROL PANEL (BAR OWNER SELLING POINT) */}
+        <div className="p-3.5 rounded-xl bg-fuchsia-950/20 border border-fuchsia-500/35 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-fuchsia-200 flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-fuchsia-400" />
+                Venue / House Location Share (% of Overall Shoot Charge)
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                Instead of awkward upfront location fees, the hosting venue automatically earns a fair percentage of every paid shoot—while you still keep 100% of your quoted engineering fee.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[0, 10, 15, 20, 25].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => setVenueLocationFeePercent(String(pct))}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                    activeVenuePct === pct
+                      ? 'bg-fuchsia-500 text-slate-950 border-fuchsia-300'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
+                  }`}
+                >
+                  {pct === 0 ? '0% Waived' : pct === 15 ? '15% Fair Split' : `${pct}%`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Hosting Venue / Bar Name
+              </label>
+              <input
+                type="text"
+                value={venueDisplayName}
+                onChange={(e) => setVenueDisplayName(e.target.value)}
+                maxLength={120}
+                placeholder="e.g. The Velvet Stage Bar & Grill"
+                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-fuchsia-400"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                House Percentage (0%–35% of Shoot Total)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={35}
+                  step={1}
+                  value={venueLocationFeePercent}
+                  onChange={(e) => setVenueLocationFeePercent(e.target.value)}
+                  className="w-24 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-fuchsia-500/50 text-xs text-white font-mono font-bold"
+                />
+                <span className="text-[11px] text-fuchsia-200 font-semibold">% to the House</span>
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                Bar Owner Payout Email (Optional Auto-Split)
+              </label>
+              <input
+                type="email"
+                value={venueContactEmail}
+                onChange={(e) => setVenueContactEmail(e.target.value)}
+                maxLength={254}
+                placeholder="owner@venue.ca (optional)"
+                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-fuchsia-400"
+              />
+            </div>
+          </div>
+
+          {/* Live Bar Owner Earnings Pitch + Optional Direct Stripe Express Split */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2 border-t border-fuchsia-500/20 text-[11px]">
+            <div className="text-slate-300 leading-relaxed">
+              <strong className="text-fuchsia-200">Bar Owner Nightly Preview:</strong> At{' '}
+              <span className="font-mono font-bold text-white">{activeVenuePct}%</span> house cut, a typical Sunday shoot night (6 Single Songs + 2 Jam Sets) pays{' '}
+              <strong className="text-white">{venueDisplayName.trim() || 'the venue'}</strong>{' '}
+              <span className="font-mono font-black text-fuchsia-300">
+                {fmtCad(nightlyVenueSampleCents, ledger.currency)}
+              </span>{' '}
+              (or{' '}
+              <span className="font-mono font-bold text-fuchsia-300">
+                {fmtCad(fullShowVenueSampleCents, ledger.currency)}
+              </span>{' '}
+              on a single Full Show shoot) — plus extra food &amp; bar tabs from performers and fans.
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleStartVenueOnboarding()}
+                className="px-3 py-1.5 rounded-lg bg-fuchsia-600/25 hover:bg-fuchsia-600/35 border border-fuchsia-400/45 text-fuchsia-100 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>
+                  {busyAction === 'venue_onboard'
+                    ? 'Opening Stripe...'
+                    : venuePayoutsReady
+                    ? 'Venue Auto-Split Verified'
+                    : venueAccount?.stripeAccountId
+                    ? 'Resume Venue Bank Setup'
+                    : 'Connect Venue Bank (Auto-Split)'}
+                </span>
+              </button>
+              {venuePayoutsReady && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleOpenVenueDashboard()}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Venue Dashboard</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -927,6 +1253,7 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                 <th className="py-2 px-2 font-semibold">Prod Cost</th>
                 <th className="py-2 px-2 font-semibold">ShowDrive (+30%)</th>
                 <th className="py-2 px-2 font-semibold text-cyan-300">Your Engineering Fee</th>
+                <th className="py-2 px-2 font-semibold text-fuchsia-300">House Cut ({activeVenuePct}%)</th>
                 <th className="py-2 px-2 font-semibold">Positioning</th>
                 <th className="py-2 px-2 font-semibold text-right">Artist Full</th>
                 <th className="py-2 px-2 font-semibold text-right text-amber-300">Deposit / Bal</th>
@@ -942,7 +1269,8 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                   prodCents,
                   hostCents,
                   includeStripeFee,
-                  Number(depositPercent) || 50
+                  Number(depositPercent) || 50,
+                  activeVenuePct
                 );
 
                 let positionLabel = 'Sweet Spot';
@@ -991,6 +1319,9 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                           className="w-20 px-2 py-1 rounded-lg bg-slate-950 border border-cyan-500/50 text-xs text-white font-bold font-mono focus:outline-none focus:border-cyan-300"
                         />
                       </div>
+                    </td>
+                    <td className="py-2.5 px-2 text-fuchsia-300 font-bold whitespace-nowrap">
+                      ${(preview.venueLocationFeeCents / 100).toFixed(2)}
                     </td>
                     <td className={`py-2.5 px-2 font-sans text-[11px] font-semibold whitespace-nowrap ${positionColor}`}>
                       {positionLabel}
@@ -1181,6 +1512,18 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
               const isDepositPhase =
                 sub.paymentStatus === 'deposit_paid_held' ||
                 sub.paymentStatus === 'balance_checkout_pending';
+              const venueShareCents =
+                sub.venuePayoutCents ??
+                (isDepositPhase || sub.paymentStatus === 'deposit_forfeited'
+                  ? sub.priceBreakdown?.venueDepositShareCents ?? 0
+                  : sub.priceBreakdown?.venueLocationFeeCents ?? 0);
+              const venueSharePct = sub.priceBreakdown?.venueLocationFeePercentApplied ?? 0;
+              const venueNeedsSettlement =
+                venueShareCents > 0 &&
+                (sub.venuePayoutStatus === 'owed_to_venue' ||
+                  ((sub.paymentStatus === 'payout_released' || sub.paymentStatus === 'deposit_forfeited') &&
+                    sub.venuePayoutStatus !== 'transferred_stripe' &&
+                    sub.venuePayoutStatus !== 'settled_manually'));
               const masterReady = Boolean(sub.hasMasterRecording || sub.externalMasterLink);
               const deadlineInfo = formatDeadlineSummary(sub.balanceDeadlineAt);
               const canClaimExpired =
@@ -1232,6 +1575,24 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                           </span>
                         </>
                       )}
+                      {venueShareCents > 0 && (
+                        <>
+                          {' '}
+                          · House Cut{venueSharePct > 0 ? ` (${venueSharePct}%)` : ''}{' '}
+                          <span className="text-fuchsia-300 font-semibold">
+                            {fmtCad(venueShareCents, sub.currency)}
+                          </span>
+                          {sub.venuePayoutStatus === 'transferred_stripe' && (
+                            <span className="text-emerald-300"> (Venue Paid via Stripe)</span>
+                          )}
+                          {sub.venuePayoutStatus === 'settled_manually' && (
+                            <span className="text-emerald-300"> (Venue Settled)</span>
+                          )}
+                          {venueNeedsSettlement && (
+                            <span className="text-amber-300"> (Owed to Venue)</span>
+                          )}
+                        </>
+                      )}
                     </div>
                     {deadlineInfo &&
                       (isDepositPhase || sub.paymentStatus === 'paid_held') && (
@@ -1250,6 +1611,9 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                     {sub.payoutError && (
                       <div className="text-[11px] text-red-300">{sub.payoutError}</div>
                     )}
+                    {sub.venuePayoutError && (
+                      <div className="text-[11px] text-amber-300">Venue transfer note: {sub.venuePayoutError}</div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1267,6 +1631,28 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
                         ? 'Refunded'
                         : 'Checkout Pending'}
                     </span>
+
+                    {venueNeedsSettlement && venuePayoutsReady && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleSettleVenueShare(sub.id, 'stripe')}
+                        className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        {busyAction === `venue_stripe_${sub.id}` ? 'Transferring...' : 'Send Venue Cut'}
+                      </button>
+                    )}
+
+                    {venueNeedsSettlement && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => void handleSettleVenueShare(sub.id, 'manual')}
+                        className="px-2.5 py-1.5 rounded-lg bg-fuchsia-950/70 hover:bg-fuchsia-900/70 border border-fuchsia-500/40 text-fuchsia-200 text-[11px] font-semibold cursor-pointer"
+                      >
+                        {busyAction === `venue_manual_${sub.id}` ? 'Saving...' : 'Mark Venue Paid'}
+                      </button>
+                    )}
 
                     {canClaimExpired && (
                       <button

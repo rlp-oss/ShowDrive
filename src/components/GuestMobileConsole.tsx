@@ -2244,7 +2244,11 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
                       <div>
                         <h4 className="text-sm font-black text-white">{tier.label}</h4>
                         <p className="text-[11px] text-neutral-400">
-                          Up to {tier.durationMinutes} min live capture · Includes ShowDrive cloud + engineer mix
+                          Up to {tier.durationMinutes} min live capture · Includes ShowDrive cloud
+                          {(activeLiveOffer.venueLocationFeePercent ?? 0) > 0
+                            ? `, ${activeLiveOffer.venueLocationFeePercent}% venue location share`
+                            : ''}{' '}
+                          &amp; engineer mix
                         </p>
                       </div>
                     </div>

@@ -6,9 +6,12 @@ import type {
   RecordingPackageTierId,
   RecordingSessionFormat,
   SessionPriceBreakdown,
+  VenuePayoutAccountStatus,
 } from '../types/index.js';
 
 export const PLATFORM_MARKUP_PERCENT = 30; // Locked: Production Cost + 30% ShowDrive floor
+export const DEFAULT_VENUE_LOCATION_FEE_PERCENT = 15; // Fair 15% house location share of overall shoot charge
+export const MAX_VENUE_LOCATION_FEE_PERCENT = 35;
 
 export const PACKAGE_TIER_META: Record<
   RecordingPackageTierId,
@@ -68,6 +71,8 @@ export const PACKAGE_TIER_META: Record<
 export const DEFAULT_ENGINEER_MARKETPLACE: EngineerMarketplaceConfig = {
   enabled: true,
   platformMarkupPercent: PLATFORM_MARKUP_PERCENT,
+  venueLocationFeePercent: DEFAULT_VENUE_LOCATION_FEE_PERCENT,
+  venueDisplayName: 'Hosting Venue',
   productionCostCents: {
     single_song: PACKAGE_TIER_META.single_song.defaultProductionCostCents,
     jam_set: PACKAGE_TIER_META.jam_set.defaultProductionCostCents,
@@ -103,6 +108,15 @@ export const DEFAULT_ENGINEER_ACCOUNT: EngineerPayoutAccountStatus = {
   engineerBio: 'Live multi-input board capture, vocal/band mixing, and synced stage video production.',
 };
 
+export const DEFAULT_VENUE_ACCOUNT: VenuePayoutAccountStatus = {
+  country: 'CA',
+  onboardingComplete: false,
+  chargesEnabled: false,
+  payoutsEnabled: false,
+  detailsSubmitted: false,
+  venueDisplayName: 'Hosting Venue',
+};
+
 export function isValidPackageTier(val: unknown): val is RecordingPackageTierId {
   return val === 'single_song' || val === 'jam_set' || val === 'half_show' || val === 'full_show';
 }
@@ -122,6 +136,16 @@ export function normalizeEngineerMarketplace(
     enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : DEFAULT_ENGINEER_MARKETPLACE.enabled,
     // Always enforce the 30% platform margin floor server-side
     platformMarkupPercent: PLATFORM_MARKUP_PERCENT,
+    venueLocationFeePercent: clamp(
+      raw?.venueLocationFeePercent,
+      DEFAULT_VENUE_LOCATION_FEE_PERCENT,
+      0,
+      MAX_VENUE_LOCATION_FEE_PERCENT
+    ),
+    venueDisplayName:
+      typeof raw?.venueDisplayName === 'string' && raw.venueDisplayName.trim()
+        ? raw.venueDisplayName.trim().slice(0, 120)
+        : DEFAULT_ENGINEER_MARKETPLACE.venueDisplayName,
     productionCostCents: {
       single_song: clamp(rawProd?.single_song, DEFAULT_ENGINEER_MARKETPLACE.productionCostCents.single_song, 200, 50000),
       jam_set: clamp(rawProd?.jam_set, DEFAULT_ENGINEER_MARKETPLACE.productionCostCents.jam_set, 500, 100000),
@@ -220,10 +244,11 @@ function calcStripeCardFeeCents(subtotalCents: number, passThrough: boolean): nu
 }
 
 /**
- * Authoritative Server-Side Pricing Breakdown (2-Tier Deposit + Balance Engine):
- * Production Cost + 30% Platform Margin + Host Custom Engineering Fee + optional Stripe processing pass-through.
+ * Authoritative Server-Side Pricing Breakdown (3-Way Fair Split + 2-Tier Deposit Engine):
+ * Production Cost + 30% Platform Margin + Host Custom Engineering Fee + House/Venue Location Share (% of overall subtotal)
+ * + optional Stripe processing pass-through.
  * Guarantees ShowDrive is ALWAYS paid 100% of its Base (+30%) immediately on Payment #1 (Deposit),
- * while the host's deposit share stays safely held until full balance/release or deadline forfeiture.
+ * while the Engineer's fee and Venue's house cut are protected in escrow and split cleanly to the cent.
  */
 export function computeSessionPriceBreakdown(params: {
   packageTier: RecordingPackageTierId;
@@ -246,7 +271,17 @@ export function computeSessionPriceBreakdown(params: {
   const videoHostFee = format === 'audio_video' ? config.hostVideoEngineeringFeeCents : 0;
   const hostEngineeringFeeCents = baseHostFee + videoHostFee;
 
-  const subtotalCents = showDriveBaseCents + hostEngineeringFeeCents;
+  // House / Venue Location Share as a true percentage of the overall pre-Stripe shoot subtotal
+  const venuePct =
+    typeof config.venueLocationFeePercent === 'number' && Number.isFinite(config.venueLocationFeePercent)
+      ? Math.max(0, Math.min(MAX_VENUE_LOCATION_FEE_PERCENT, Math.round(config.venueLocationFeePercent)))
+      : DEFAULT_VENUE_LOCATION_FEE_PERCENT;
+  const baseSubtotalCents = showDriveBaseCents + hostEngineeringFeeCents;
+  const venueLocationFeeCents =
+    venuePct > 0 ? Math.round((baseSubtotalCents * venuePct) / (100 - venuePct)) : 0;
+  const venueDisplayName = (config.venueDisplayName || 'Hosting Venue').trim() || 'Hosting Venue';
+
+  const subtotalCents = baseSubtotalCents + venueLocationFeeCents;
 
   // Full-upfront Stripe card processing (2.9% + $0.30 CAD)
   const stripeProcessingCents = calcStripeCardFeeCents(subtotalCents, config.includeStripeFeePassThrough);
@@ -255,7 +290,18 @@ export function computeSessionPriceBreakdown(params: {
   const depositPercent = Math.max(20, Math.min(90, Math.round(config.depositPercent || 50)));
   const rawDepositSubtotal = Math.round(subtotalCents * (depositPercent / 100));
   const depositSubtotalCents = Math.min(subtotalCents, Math.max(showDriveBaseCents, rawDepositSubtotal));
-  const hostDepositShareCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+
+  // Allocate deposit escrow pool above ShowDrive Base proportionally between Venue and Engineer
+  const escrowDepositPoolCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const combinedStakeCents = hostEngineeringFeeCents + venueLocationFeeCents;
+  const venueDepositShareCents =
+    venueLocationFeeCents > 0 && combinedStakeCents > 0
+      ? Math.min(
+          venueLocationFeeCents,
+          Math.round((escrowDepositPoolCents * venueLocationFeeCents) / combinedStakeCents)
+        )
+      : 0;
+  const hostDepositShareCents = Math.max(0, escrowDepositPoolCents - venueDepositShareCents);
   const remainingBalanceSubtotalCents = Math.max(0, subtotalCents - depositSubtotalCents);
 
   const depositStripeFeeCents = calcStripeCardFeeCents(depositSubtotalCents, config.includeStripeFeePassThrough);
@@ -271,6 +317,10 @@ export function computeSessionPriceBreakdown(params: {
     platformMarginCents,
     showDriveBaseCents,
     hostEngineeringFeeCents,
+    venueLocationFeePercentApplied: venuePct,
+    venueLocationFeeCents,
+    venueDepositShareCents,
+    venueDisplayName,
     stripeProcessingCents,
     artistTotalCents: subtotalCents + stripeProcessingCents,
     depositPercentApplied: subtotalCents > 0 ? Math.round((depositSubtotalCents / subtotalCents) * 100) : 100,
@@ -351,6 +401,55 @@ export async function createOrResumeConnectExpressOnboarding(params: {
   };
 }
 
+export async function createOrResumeVenueConnectExpressOnboarding(params: {
+  existingAccountId?: string;
+  venueEmail?: string;
+  venueDisplayName?: string;
+  baseUrl: string;
+}): Promise<{
+  stripeAccountId: string;
+  onboardingUrl: string;
+}> {
+  const stripe = getStripeClient();
+  if (!stripe || !isStripeConfigured()) {
+    throw new Error('Stripe is not configured on the server (set STRIPE_SECRET_KEY in environment variables).');
+  }
+
+  let accountId = (params.existingAccountId || '').trim();
+
+  if (!accountId) {
+    const account = await stripe.accounts.create({
+      type: 'express',
+      country: 'CA',
+      email: params.venueEmail || undefined,
+      capabilities: {
+        transfers: { requested: true },
+      },
+      business_profile: {
+        product_description: 'Live music & recording venue hosting ShowDrive live shoot nights (Venue Location Share).',
+      },
+      metadata: {
+        platform: 'showdrive',
+        role: 'venue_house_partner',
+        venueDisplayName: (params.venueDisplayName || 'Hosting Venue').slice(0, 120),
+      },
+    });
+    accountId = account.id;
+  }
+
+  const accountLink = await stripe.accountLinks.create({
+    account: accountId,
+    refresh_url: `${params.baseUrl}/?view=host&connect_refresh=1&venue_connect=1`,
+    return_url: `${params.baseUrl}/?view=host&connect_return=1&venue_connect=1`,
+    type: 'account_onboarding',
+  });
+
+  return {
+    stripeAccountId: accountId,
+    onboardingUrl: accountLink.url,
+  };
+}
+
 export async function syncConnectAccountFromStripe(stripeAccountId: string): Promise<{
   chargesEnabled: boolean;
   payoutsEnabled: boolean;
@@ -418,6 +517,11 @@ export async function createRecordingSessionStripeCheckout(params: {
   let amountChargedCents = 0;
   let submitMessage = '';
 
+  const venueName = (breakdown.venueDisplayName || 'Hosting Venue').trim() || 'Hosting Venue';
+  const venueFeeCents = breakdown.venueLocationFeeCents || 0;
+  const venueDepositCents = breakdown.venueDepositShareCents || 0;
+  const venuePct = breakdown.venueLocationFeePercentApplied || 0;
+
   if (paymentStage === 'deposit') {
     lineItems.push({
       price_data: {
@@ -430,6 +534,19 @@ export async function createRecordingSessionStripeCheckout(params: {
       },
       quantity: 1,
     });
+    if (venueDepositCents > 0) {
+      lineItems.push({
+        price_data: {
+          currency,
+          unit_amount: venueDepositCents,
+          product_data: {
+            name: `Venue Location Deposit Share (${venuePct}% House Cut) — ${venueName}`,
+            description: `Supports live shoot nights at ${venueName} for ${params.sessionDate}. Held in escrow until session completion.`,
+          },
+        },
+        quantity: 1,
+      });
+    }
     if (breakdown.hostDepositShareCents > 0) {
       lineItems.push({
         price_data: {
@@ -437,7 +554,7 @@ export async function createRecordingSessionStripeCheckout(params: {
           unit_amount: breakdown.hostDepositShareCents,
           product_data: {
             name: `Engineer Booking Deposit (Held in Escrow) — ${params.engineerDisplayName}`,
-            description: `Held in escrow for ${params.sessionDate}. Remaining balance due within ${params.balanceDeadlineHours}h of master delivery to unlock download; unpaid balance forfeits deposit to engineer.`,
+            description: `Held in escrow for ${params.sessionDate}. Remaining balance due within ${params.balanceDeadlineHours}h of master delivery to unlock download; unpaid balance forfeits deposit.`,
           },
         },
         quantity: 1,
@@ -457,26 +574,44 @@ export async function createRecordingSessionStripeCheckout(params: {
       });
     }
     amountChargedCents = breakdown.depositDueCents;
-    submitMessage = `Deposit locks your Sunday slot. ShowDrive's studio base is paid immediately; remaining balance ($${(
+    submitMessage = `Deposit locks your shoot slot. ShowDrive's studio base is paid immediately; remaining balance ($${(
       breakdown.remainingBalanceDueCents / 100
     ).toFixed(2)} ${breakdown.currency}) is due within ${
       params.balanceDeadlineHours
-    }h of master delivery to unlock your download, or the deposit is forfeited to your engineer.`;
+    }h of master delivery to unlock your download, or the deposit is forfeited.`;
   } else if (paymentStage === 'balance') {
     if (breakdown.remainingBalanceSubtotalCents <= 0) {
       throw new Error('No remaining balance is due for this session.');
     }
-    lineItems.push({
-      price_data: {
-        currency,
-        unit_amount: breakdown.remainingBalanceSubtotalCents,
-        product_data: {
-          name: `Final Engineering Balance & Master Unlock — ${params.engineerDisplayName}`,
-          description: `Completes payment for "${params.songTitle}" (${params.bandName}), immediately unlocks your private download link, and releases full payout to your engineer.`,
+    const venueRemainingCents = Math.max(0, venueFeeCents - venueDepositCents);
+    const hostRemainingCents = Math.max(0, breakdown.remainingBalanceSubtotalCents - venueRemainingCents);
+
+    if (venueRemainingCents > 0) {
+      lineItems.push({
+        price_data: {
+          currency,
+          unit_amount: venueRemainingCents,
+          product_data: {
+            name: `Remaining Venue Location Share (${venuePct}% House Cut) — ${venueName}`,
+            description: `Final house location share for hosting "${params.songTitle}" (${params.bandName}) at ${venueName}.`,
+          },
         },
-      },
-      quantity: 1,
-    });
+        quantity: 1,
+      });
+    }
+    if (hostRemainingCents > 0) {
+      lineItems.push({
+        price_data: {
+          currency,
+          unit_amount: hostRemainingCents,
+          product_data: {
+            name: `Final Engineering Balance & Master Unlock — ${params.engineerDisplayName}`,
+            description: `Completes payment for "${params.songTitle}" (${params.bandName}), immediately unlocks your private download link, and releases full payout to your engineer.`,
+          },
+        },
+        quantity: 1,
+      });
+    }
     if (breakdown.balanceStripeFeeCents > 0) {
       lineItems.push({
         price_data: {
@@ -492,32 +627,43 @@ export async function createRecordingSessionStripeCheckout(params: {
     }
     amountChargedCents = breakdown.remainingBalanceDueCents;
     submitMessage =
-      'Completing this final balance immediately unlocks your full master recording download and releases 100% of your engineer’s fee.';
+      'Completing this final balance immediately unlocks your full master recording download and releases the engineer fee and venue location share.';
   } else {
-    lineItems.push(
-      {
-        price_data: {
-          currency,
-          unit_amount: breakdown.showDriveBaseCents,
-          product_data: {
-            name: `ShowDrive Studio Production — ${tierLabel}`,
-            description: `${formatLabel} • Paid immediately to ShowDrive for studio platform & copyright screening (${params.bandName} — "${params.songTitle}")`,
-          },
+    lineItems.push({
+      price_data: {
+        currency,
+        unit_amount: breakdown.showDriveBaseCents,
+        product_data: {
+          name: `ShowDrive Studio Production — ${tierLabel}`,
+          description: `${formatLabel} • Paid immediately to ShowDrive for studio platform & copyright screening (${params.bandName} — "${params.songTitle}")`,
         },
-        quantity: 1,
       },
-      {
+      quantity: 1,
+    });
+    if (venueFeeCents > 0) {
+      lineItems.push({
         price_data: {
           currency,
-          unit_amount: breakdown.hostEngineeringFeeCents,
+          unit_amount: venueFeeCents,
           product_data: {
-            name: `Live Engineering & Mix Fee (Held Until Release) — ${params.engineerDisplayName}`,
-            description: `Held safely in escrow until you confirm delivery (or ${params.balanceDeadlineHours}h after master link delivery) for ${params.sessionDate}.`,
+            name: `Venue Location Share (${venuePct}% House Cut) — ${venueName}`,
+            description: `Fair ${venuePct}% location share supporting live shoot nights at ${venueName} for ${params.sessionDate}.`,
           },
         },
         quantity: 1,
-      }
-    );
+      });
+    }
+    lineItems.push({
+      price_data: {
+        currency,
+        unit_amount: breakdown.hostEngineeringFeeCents,
+        product_data: {
+          name: `Live Engineering & Mix Fee (Held Until Release) — ${params.engineerDisplayName}`,
+          description: `Held safely in escrow until you confirm delivery (or ${params.balanceDeadlineHours}h after master link delivery) for ${params.sessionDate}.`,
+        },
+      },
+      quantity: 1,
+    });
     if (breakdown.stripeProcessingCents > 0) {
       lineItems.push({
         price_data: {
@@ -525,14 +671,18 @@ export async function createRecordingSessionStripeCheckout(params: {
           unit_amount: breakdown.stripeProcessingCents,
           product_data: {
             name: 'Secure Card Processing Fee',
-            description: 'Covers Stripe payment processing so your engineer receives 100% of their quoted fee.',
+            description: 'Covers Stripe payment processing so your engineer and venue receive 100% of their quoted shares.',
           },
         },
         quantity: 1,
       });
     }
     amountChargedCents = breakdown.artistTotalCents;
-    submitMessage = `ShowDrive's studio base is paid now; your engineer's fee is held safely until you release payment upon delivery (or automatically after the ${params.balanceDeadlineHours}h review window).`;
+    submitMessage = `ShowDrive's studio base is paid now; your engineer's fee${
+      venueFeeCents > 0 ? ` and ${venueName}'s ${venuePct}% venue share are` : ' is'
+    } held safely until you release payment upon delivery (or automatically after the ${
+      params.balanceDeadlineHours
+    }h review window).`;
   }
 
   const automaticTaxEnabled = process.env.STRIPE_AUTOMATIC_TAX === 'true';
@@ -555,6 +705,9 @@ export async function createRecordingSessionStripeCheckout(params: {
       packageTier: breakdown.packageTier,
       format: breakdown.format,
       showDriveBaseCents: String(breakdown.showDriveBaseCents),
+      venueLocationFeePercent: String(venuePct),
+      venueLocationFeeCents: String(venueFeeCents),
+      venueDepositShareCents: String(venueDepositCents),
       hostEngineeringFeeCents: String(breakdown.hostEngineeringFeeCents),
       hostDepositShareCents: String(breakdown.hostDepositShareCents),
       amountChargedCents: String(amountChargedCents),
@@ -566,6 +719,7 @@ export async function createRecordingSessionStripeCheckout(params: {
         kind: 'recording_session',
         paymentStage,
         submissionId: params.submissionId,
+        venueLocationFeeCents: String(venueFeeCents),
         hostEngineeringFeeCents: String(breakdown.hostEngineeringFeeCents),
         hostStripeAccountId: params.hostStripeAccountId,
       },
@@ -697,6 +851,62 @@ export async function releaseHostEngineeringPayoutTransfer(params: {
     {
       // Strict idempotency prevents duplicate transfers on retries or deadline sweeps
       idempotencyKey: `showdrive_engineer_payout_${params.submissionId}`,
+    }
+  );
+
+  return {
+    transferId: transfer.id,
+    amountCents: transfer.amount,
+  };
+}
+
+/**
+ * Venue / House Location Share Transfer:
+ * Sends the hosting venue's percentage cut straight to the venue's connected Stripe Express account
+ * on the same `transfer_group`, with a dedicated per-submission idempotency key so it can never double-pay.
+ */
+export async function releaseVenueLocationPayoutTransfer(params: {
+  submissionId: string;
+  venueStripeAccountId: string;
+  venueDisplayName: string;
+  amountCents: number;
+  currency?: string;
+  sourceChargeId?: string;
+  payoutReason?: 'full_release' | 'deposit_forfeit';
+  bandName: string;
+  songTitle: string;
+}): Promise<{ transferId: string; amountCents: number }> {
+  const stripe = getStripeClient();
+  if (!stripe) {
+    throw new Error('Stripe is not configured on the server.');
+  }
+  if (!params.venueStripeAccountId) {
+    throw new Error('Venue has not connected a Stripe Express payout account yet.');
+  }
+  if (!Number.isFinite(params.amountCents) || params.amountCents < 50) {
+    throw new Error('Venue payout amount must be at least $0.50 to transfer via Stripe.');
+  }
+
+  const isForfeit = params.payoutReason === 'deposit_forfeit';
+  const transfer = await stripe.transfers.create(
+    {
+      amount: Math.round(params.amountCents),
+      currency: (params.currency || 'cad').toLowerCase(),
+      destination: params.venueStripeAccountId,
+      transfer_group: `SESSION_${params.submissionId}`,
+      ...(params.sourceChargeId ? { source_transaction: params.sourceChargeId } : {}),
+      description: isForfeit
+        ? `ShowDrive Venue Location Share (Forfeited Deposit) — ${params.venueDisplayName} · ${params.bandName}: "${params.songTitle}"`
+        : `ShowDrive Venue Location Share — ${params.venueDisplayName} · ${params.bandName}: "${params.songTitle}"`,
+      metadata: {
+        platform: 'showdrive',
+        submissionId: params.submissionId,
+        venueDisplayName: params.venueDisplayName.slice(0, 120),
+        type: isForfeit ? 'venue_deposit_forfeit_share' : 'venue_location_fee_share',
+      },
+    },
+    {
+      idempotencyKey: `showdrive_venue_payout_${params.submissionId}`,
     }
   );
 

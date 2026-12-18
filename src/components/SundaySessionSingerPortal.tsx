@@ -112,6 +112,8 @@ const PACKAGE_TIER_LABELS: Record<RecordingPackageTierId, string> = {
 const DEFAULT_ENGINEER_MARKETPLACE: EngineerMarketplaceConfig = {
   enabled: true,
   platformMarkupPercent: 30,
+  venueLocationFeePercent: 15,
+  venueDisplayName: 'Hosting Venue',
   productionCostCents: {
     single_song: 1000,
     jam_set: 2500,
@@ -149,7 +151,16 @@ function computeSingerBreakdown(
   const videoHost = format === 'audio_video' ? config.hostVideoEngineeringFeeCents : 0;
   const hostEngineeringFeeCents = baseHost + videoHost;
 
-  const subtotalCents = showDriveBaseCents + hostEngineeringFeeCents;
+  const venuePct =
+    typeof config.venueLocationFeePercent === 'number' && Number.isFinite(config.venueLocationFeePercent)
+      ? Math.max(0, Math.min(35, Math.round(config.venueLocationFeePercent)))
+      : 15;
+  const baseSubtotalCents = showDriveBaseCents + hostEngineeringFeeCents;
+  const venueLocationFeeCents =
+    venuePct > 0 ? Math.round((baseSubtotalCents * venuePct) / (100 - venuePct)) : 0;
+  const venueDisplayName = (config.venueDisplayName || 'Hosting Venue').trim() || 'Hosting Venue';
+
+  const subtotalCents = baseSubtotalCents + venueLocationFeeCents;
   const stripeProcessingCents = config.includeStripeFeePassThrough
     ? Math.max(0, Math.ceil((subtotalCents + 30) / (1 - 0.029)) - subtotalCents)
     : 0;
@@ -160,7 +171,16 @@ function computeSingerBreakdown(
     subtotalCents,
     Math.max(showDriveBaseCents, rawDepositSubtotal)
   );
-  const hostDepositShareCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const escrowPoolCents = Math.max(0, depositSubtotalCents - showDriveBaseCents);
+  const combinedStakeCents = hostEngineeringFeeCents + venueLocationFeeCents;
+  const venueDepositShareCents =
+    venueLocationFeeCents > 0 && combinedStakeCents > 0
+      ? Math.min(
+          venueLocationFeeCents,
+          Math.round((escrowPoolCents * venueLocationFeeCents) / combinedStakeCents)
+        )
+      : 0;
+  const hostDepositShareCents = Math.max(0, escrowPoolCents - venueDepositShareCents);
   const remainingBalanceSubtotalCents = Math.max(0, subtotalCents - depositSubtotalCents);
   const depositStripeFeeCents = config.includeStripeFeePassThrough
     ? Math.max(0, Math.ceil((depositSubtotalCents + 30) / (1 - 0.029)) - depositSubtotalCents)
@@ -180,6 +200,10 @@ function computeSingerBreakdown(
     platformMarginCents,
     showDriveBaseCents,
     hostEngineeringFeeCents,
+    venueLocationFeePercentApplied: venuePct,
+    venueLocationFeeCents,
+    venueDepositShareCents,
+    venueDisplayName,
     stripeProcessingCents,
     artistTotalCents: subtotalCents + stripeProcessingCents,
     depositPercentApplied: subtotalCents > 0 ? Math.round((depositSubtotalCents / subtotalCents) * 100) : 100,
@@ -1104,7 +1128,11 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-slate-800/80 text-xs">
+            <div
+              className={`grid grid-cols-1 ${
+                activeBreakdown.venueLocationFeeCents > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+              } gap-2 pt-1.5 border-t border-slate-800/80 text-xs`}
+            >
               <div className="px-2.5 py-2 rounded-xl bg-slate-900/90 border border-slate-800">
                 <div className="text-[10px] uppercase font-bold text-slate-400">
                   ShowDrive Studio &amp; Cloud
@@ -1114,6 +1142,19 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                 </div>
                 <div className="text-[10px] text-slate-500">Hosting, screening &amp; delivery</div>
               </div>
+              {activeBreakdown.venueLocationFeeCents > 0 && (
+                <div className="px-2.5 py-2 rounded-xl bg-slate-900/90 border border-fuchsia-500/35">
+                  <div className="text-[10px] uppercase font-bold text-fuchsia-300">
+                    Venue Share ({activeBreakdown.venueLocationFeePercentApplied}%)
+                  </div>
+                  <div className="font-mono font-black text-fuchsia-200 mt-0.5">
+                    {formatMoney(activeBreakdown.venueLocationFeeCents, pricing.currency)}
+                  </div>
+                  <div className="text-[10px] text-slate-500 truncate">
+                    Supports shoots at {activeBreakdown.venueDisplayName || 'Hosting Venue'}
+                  </div>
+                </div>
+              )}
               <div className="px-2.5 py-2 rounded-xl bg-slate-900/90 border border-cyan-500/30">
                 <div className="text-[10px] uppercase font-bold text-cyan-300">
                   Engineer Live Mix Fee
@@ -1361,6 +1402,13 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                 <span className="font-mono font-bold text-amber-300">
                   {formatMoney(activeBreakdown.artistTotalCents, pricing.currency)}
                 </span>
+                {activeBreakdown.venueLocationFeeCents > 0 && (
+                  <span className="text-fuchsia-300">
+                    {' '}
+                    (includes {activeBreakdown.venueLocationFeePercentApplied}% house location share for{' '}
+                    {activeBreakdown.venueDisplayName || 'Hosting Venue'})
+                  </span>
+                )}
               </div>
               <div>
                 <strong className="text-white">Rights &amp; Countersignature:</strong> You retain 100% copyright ownership of your composition and masters. Submitting attaches your digital signature; your engineer countersigns prior to capture to execute the agreement.
@@ -1609,8 +1657,14 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
                   <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-cyan-500/30 space-y-2.5">
                     <div className="text-[11px] text-slate-300">
                       <span className="font-bold text-white">Escrow-Protected Stripe Checkout:</span>{' '}
-                      ShowDrive Studio Base {formatMoney(subBreakdown.showDriveBaseCents, sub.currency)} + Engineer Fee{' '}
-                      {formatMoney(subBreakdown.hostEngineeringFeeCents, sub.currency)}
+                      ShowDrive Studio Base {formatMoney(subBreakdown.showDriveBaseCents, sub.currency)}
+                      {(subBreakdown.venueLocationFeeCents ?? 0) > 0
+                        ? ` + Venue Share (${subBreakdown.venueLocationFeePercentApplied}%) ${formatMoney(
+                            subBreakdown.venueLocationFeeCents,
+                            sub.currency
+                          )}`
+                        : ''}{' '}
+                      + Engineer Fee {formatMoney(subBreakdown.hostEngineeringFeeCents, sub.currency)}
                       {subBreakdown.stripeProcessingCents > 0
                         ? ` + Processing ${formatMoney(subBreakdown.stripeProcessingCents, sub.currency)}`
                         : ''}

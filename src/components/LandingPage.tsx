@@ -1148,10 +1148,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Sunday Original Sessions · Live Band Jam &amp; Full Show Recording
               </p>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white" style={{ textWrap: 'balance' }}>
-                Turn slow nights into a paid live audio &amp; video recording studio
+                Turn slow nights into a paid live audio &amp; video recording studio—with an automatic house cut for the bar
               </h2>
               <p className="text-sm text-neutral-400 leading-relaxed">
-                ShowDrive locks a predictable Production Cost + 30% platform base for hosting, copyright screening, and zero-storage link delivery—then every host sets their own competitive engineering fee on top. Built-in timers stop each take cleanly at the package cap.
+                Instead of awkward upfront venue location fees, ShowDrive builds a fair, configurable <strong className="text-neutral-200">Venue / House Share (default 15% of every shoot)</strong> directly into checkout alongside ShowDrive&apos;s locked +30% studio floor and the engineer&apos;s custom fee. Bar owners earn passive revenue on every song recorded—plus packed slow-night food &amp; drink tabs.
               </p>
             </div>
             <button
@@ -1260,6 +1260,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <p className="text-[11px] text-neutral-500 pt-1">
                   You set $50–$1,000 · Auto-stop 60:00
                 </p>
+              </div>
+            </div>
+          </div>
+
+          {/* BAR OWNER & VENUE REVENUE SHARE CALLOUT */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-neutral-900 border border-fuchsia-500/35 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-3xl">
+              <p className="text-xs font-semibold text-fuchsia-300">
+                Built for Bar Owners &amp; Live Music Venues · Automatic House Percentage (0%–35%)
+              </p>
+              <h3 className="text-lg font-bold text-white">
+                Fair for the venue, fair for the engineer, effortless for the artist
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                Set a transparent house percentage (like 15%) on every paid shoot so venues get compensated automatically without charging hosts a flat room fee upfront. Bar owners can connect their bank via Stripe Express for instant automatic transfers—or receive a clean nightly Venue Settlement CSV statement alongside extra food &amp; beverage sales on dedicated shoot nights.
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5 text-center shrink-0 font-mono tabular-nums">
+              <div className="px-3 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                <div className="text-sm font-black text-fuchsia-300">15%</div>
+                <div className="text-[10px] font-sans text-neutral-400 mt-0.5">Default House Cut</div>
+              </div>
+              <div className="px-3 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                <div className="text-sm font-black text-cyan-300">100%</div>
+                <div className="text-[10px] font-sans text-neutral-400 mt-0.5">Engineer Keeps Fee</div>
+              </div>
+              <div className="px-3 py-2.5 rounded-xl bg-neutral-950 border border-neutral-800">
+                <div className="text-sm font-black text-emerald-300">$0</div>
+                <div className="text-[10px] font-sans text-neutral-400 mt-0.5">Upfront Room Risk</div>
               </div>
             </div>
           </div>

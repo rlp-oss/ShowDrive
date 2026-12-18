@@ -205,6 +205,8 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
     engineerMarketplace: {
       enabled: true,
       platformMarkupPercent: 30,
+      venueLocationFeePercent: 15,
+      venueDisplayName: 'Hosting Venue',
       productionCostCents: {
         single_song: 1000,
         jam_set: 2500,
