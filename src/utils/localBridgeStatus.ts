@@ -176,12 +176,14 @@ export async function probeLocalBridge(manualCheck = false): Promise<LocalBridge
     return sharedSnapshot;
   }
 
-  // Only auto-probe passively if running locally OR if the user previously installed/connected the bridge
+  // Only auto-probe passively for host views when running locally OR if previously installed/connected
   const host = window.location.hostname;
   const isLoopbackOrigin = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const viewParam = new URLSearchParams(window.location.search).get('view');
+  const isGuestOrStageView = viewParam === 'guest' || viewParam === 'stage';
   const previouslyInstalled = readStorageFlag(INSTALLED_STORAGE_KEY);
 
-  if (!manualCheck && !isLoopbackOrigin && !previouslyInstalled) {
+  if (!manualCheck && (isGuestOrStageView || (!isLoopbackOrigin && !previouslyInstalled))) {
     sharedSnapshot = {
       ...sharedSnapshot,
       state: 'web_mode',

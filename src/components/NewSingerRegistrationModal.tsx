@@ -267,10 +267,27 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
     const printWindow = window.open('', '_blank', 'width=500,height=700');
     if (!printWindow) return;
 
+    const escapeHtml = (value: string) =>
+      value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const safeCode = escapeHtml(String(generatedCode || ''));
+    const safeRoomCode = escapeHtml(String(roomCode || ''));
+    const safeSingerName = escapeHtml(singerName.trim() || 'Guest Singer');
+    const safePoints = escapeHtml(initialPoints.toLocaleString());
+    const safeQrUrl =
+      /^https:\/\//i.test(qrImageUrl) || /^data:image\/(png|jpeg|webp);base64,/i.test(qrImageUrl)
+        ? escapeHtml(qrImageUrl)
+        : '';
+
     printWindow.document.write(`
       <html>
         <head>
-          <title>Singer Pass - ${generatedCode}</title>
+          <title>Singer Pass - ${safeCode}</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; text-align: center; padding: 24px; background: #fff; color: #111; }
             .card { border: 2px dashed #333; padding: 20px; border-radius: 12px; max-width: 360px; margin: 0 auto; }
@@ -286,11 +303,11 @@ export const NewSingerRegistrationModal: React.FC<NewSingerRegistrationModalProp
         <body>
           <div class="card">
             <h2>ShowDrive Karaoke</h2>
-            <div class="sub">VIP SINGER PASS &bull; ROOM #${roomCode}</div>
-            <div class="singer">${singerName.trim() || 'Guest Singer'}</div>
-            <div class="code">${generatedCode}</div>
-            <div class="points">&#9733; ${initialPoints.toLocaleString()} RUNNING POINTS &#9733;</div>
-            <img class="qr" src="${qrImageUrl}" width="180" height="180" />
+            <div class="sub">VIP SINGER PASS &bull; ROOM #${safeRoomCode}</div>
+            <div class="singer">${safeSingerName}</div>
+            <div class="code">${safeCode}</div>
+            <div class="points">&#9733; ${safePoints} RUNNING POINTS &#9733;</div>
+            ${safeQrUrl ? `<img class="qr" src="${safeQrUrl}" width="180" height="180" alt="Singer pass QR code" />` : ''}
             <div class="instructions">
               Scan this QR code with your phone camera to access your Singer Console, submit songs, and claim points!<br/>
               <strong>Point-Tracking System Active</strong>

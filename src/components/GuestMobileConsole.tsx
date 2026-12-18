@@ -558,7 +558,7 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
       )}
 
       {/* MOBILE GUEST PROFILE / STATUS BAR */}
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-3.5 shadow-xl flex items-center justify-between gap-3">
+      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-3.5 shadow-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={() => onViewSingerProfile && onViewSingerProfile(guestPlayerId, guestUsername)}
@@ -616,43 +616,43 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
         </div>
 
         {/* My Badges, Link History & Room Code */}
-        <div className="text-right shrink-0 flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           <button
             onClick={() => {
               setIsLinkHistoryModalOpen(true);
               setClaimError(null);
               setClaimSuccess(null);
             }}
-            className={`py-1 px-2 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition cursor-pointer ${
+            className={`py-1.5 px-2.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 whitespace-nowrap transition cursor-pointer ${
               isSingerLinked
                 ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
                 : 'bg-cyan-950/80 hover:bg-cyan-900 border-cyan-500/50 text-cyan-300'
             }`}
             title="Link past song history & keys from CompuHost, KaraFun, or DJ record"
           >
-            <Key className="w-3 h-3 text-cyan-400" />
+            <Key className="w-3 h-3 text-cyan-400 shrink-0" />
             <span>{isSingerLinked ? 'Linked History' : 'Link Past Songs'}</span>
           </button>
 
           {onViewSingerProfile && (
             <button
               onClick={() => onViewSingerProfile(guestPlayerId, guestUsername)}
-              className="py-1 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-amber-300 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer"
+              className="py-1.5 px-2.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-amber-300 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap transition cursor-pointer"
             >
-              <Award className="w-3 h-3" /> Badges ({myProfile?.badges?.length || 1})
+              <Award className="w-3 h-3 shrink-0" /> Badges ({myProfile?.badges?.length || 1})
             </button>
           )}
 
-          <div className="bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 text-center">
-            <span className="text-[9px] uppercase font-bold text-neutral-500 block">Venue Time</span>
-            <span className="text-xs font-mono font-black text-amber-300">
+          <div className="bg-neutral-950 px-2.5 py-1 rounded-xl border border-neutral-800 text-center shrink-0">
+            <span className="text-[9px] uppercase font-bold text-neutral-500 block leading-none mb-0.5">Time</span>
+            <span className="text-[11px] font-mono font-black text-amber-300 whitespace-nowrap">
               {new Date(Date.now() + (roomState.venueTimeOffsetMs || 0)).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
 
-          <div className="bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 text-center">
-            <span className="text-[9px] uppercase font-bold text-neutral-500 block">Room</span>
-            <span className="text-xs font-mono font-black text-fuchsia-400">#{roomState.roomCode}</span>
+          <div className="bg-neutral-950 px-2.5 py-1 rounded-xl border border-neutral-800 text-center shrink-0">
+            <span className="text-[9px] uppercase font-bold text-neutral-500 block leading-none mb-0.5">Room</span>
+            <span className="text-[11px] font-mono font-black text-fuchsia-400 whitespace-nowrap">#{roomState.roomCode}</span>
           </div>
         </div>
       </div>
@@ -911,6 +911,33 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           </button>
         )}
         <button
+          onClick={() => setActiveTab('songs')}
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+            activeTab === 'songs'
+              ? 'bg-fuchsia-600 text-white shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <span>🎤</span>
+          <span className="text-xs">Songs</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('my_songs')}
+          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+            activeTab === 'my_songs'
+              ? 'bg-gradient-to-r from-red-600 to-fuchsia-600 text-white shadow-md'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <Youtube className="w-3.5 h-3.5 text-red-400" />
+          <span className="text-xs">My List</span>
+          {savedSongs.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-white/15 text-white text-[9px] font-black font-mono">
+              {savedSongs.length}
+            </span>
+          )}
+        </button>
+        <button
           onClick={() => setActiveTab('music_bingo')}
           className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer relative ${
             activeTab === 'music_bingo'
@@ -950,33 +977,6 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
           <span className="text-xs">Contest</span>
           {roomState.karaokeCompetition?.currentPerformerId && (
             <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5" />
-          )}
-        </button>
-        <button
-          onClick={() => setActiveTab('songs')}
-          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
-            activeTab === 'songs'
-              ? 'bg-fuchsia-600 text-white shadow-md'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <span>🎤</span>
-          <span className="text-xs">Songs</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('my_songs')}
-          className={`py-2 px-3 rounded-xl flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
-            activeTab === 'my_songs'
-              ? 'bg-gradient-to-r from-red-600 to-fuchsia-600 text-white shadow-md'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <Youtube className="w-3.5 h-3.5 text-red-400" />
-          <span className="text-xs">My List</span>
-          {savedSongs.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-white/15 text-white text-[9px] font-black font-mono">
-              {savedSongs.length}
-            </span>
           )}
         </button>
         <button

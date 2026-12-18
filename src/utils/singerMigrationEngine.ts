@@ -442,7 +442,7 @@ export function buildSingerProfilesFromMigration(
 
     const assignedColor = existing?.avatarColor || AVATAR_COLORS[avatarIndex % AVATAR_COLORS.length];
     const activationCode = existing?.activationCode || generateActivationCode(displayName, avatarIndex);
-    const claimQrUrl = `https://rlmhub.ca?claim=${activationCode}`;
+    const claimQrUrl = `https://showdrive.ca?claim=${activationCode}`;
 
     const profile: SingerProfile = {
       id: existing ? existing.id : singerId,
@@ -498,7 +498,7 @@ export function exportSingerProfilesToCSV(profiles: Record<string, SingerProfile
 
   for (const profile of Object.values(profiles)) {
     const code = profile.activationCode || generateActivationCode(profile.username);
-    const claimUrl = profile.claimQrUrl || `https://rlmhub.ca?claim=${code}`;
+    const claimUrl = profile.claimQrUrl || `https://showdrive.ca?claim=${code}`;
 
     if (profile.performances.length === 0) {
       rows.push([

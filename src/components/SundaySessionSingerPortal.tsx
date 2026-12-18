@@ -530,7 +530,7 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
     }>(`/api/recording-sessions/${encodeURIComponent(sub.id)}/singer-release`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ singerId }),
+      body: JSON.stringify({ singerId, checkInCode: sub.checkInCode }),
     });
     setReleasingId(null);
     if (!res.ok) {

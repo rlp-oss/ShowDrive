@@ -87,7 +87,7 @@ function buildPoolConfig(connectionString: string, forceSsl?: boolean): PoolConf
 
   if (shouldUseSsl) {
     config.ssl = {
-      rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'true',
+      rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
     };
   }
 

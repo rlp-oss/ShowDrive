@@ -75,7 +75,7 @@ export const SongRequestSearchDrawer: React.FC<SongRequestSearchDrawerProps> = (
 
         <button
           onClick={() => setShowFullCatalogModal(true)}
-          className="text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300 flex items-center gap-1 transition cursor-pointer underline decoration-fuchsia-500/50"
+          className="text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300 flex items-center gap-1 transition cursor-pointer underline decoration-fuchsia-500/50 whitespace-nowrap shrink-0"
         >
           View Full List ({KARAOKE_CATALOG.length}) <ExternalLink className="w-3 h-3" />
         </button>
@@ -116,23 +116,23 @@ export const SongRequestSearchDrawer: React.FC<SongRequestSearchDrawerProps> = (
           </button>
           <button
             onClick={() => setFilterType('karaoke')}
-            className={`py-1 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+            className={`py-1 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
               filterType === 'karaoke'
                 ? 'bg-fuchsia-600 text-white shadow-sm'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <Mic className="w-3 h-3" /> 🎤 Karaoke ({KARAOKE_CATALOG.filter((s) => s.trackType === 'karaoke').length})
+            <Mic className="w-3 h-3" /> Karaoke ({KARAOKE_CATALOG.filter((s) => s.trackType === 'karaoke').length})
           </button>
           <button
             onClick={() => setFilterType('music')}
-            className={`py-1 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+            className={`py-1 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
               filterType === 'music'
                 ? 'bg-cyan-600 text-white shadow-sm'
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            <Music className="w-3 h-3" /> 🎵 Music ({KARAOKE_CATALOG.filter((s) => s.trackType === 'music').length})
+            <Music className="w-3 h-3" /> Music ({KARAOKE_CATALOG.filter((s) => s.trackType === 'music').length})
           </button>
         </div>
 
@@ -197,11 +197,11 @@ export const SongRequestSearchDrawer: React.FC<SongRequestSearchDrawerProps> = (
             <Sparkles className="w-3.5 h-3.5 animate-pulse" />
           </div>
           <div className="min-w-0">
-            <span className="block text-xs font-bold text-amber-200 truncate">
-              Song not in library? Please try to get!
+            <span className="block text-xs font-bold text-amber-200 leading-snug">
+              Can&apos;t find your song? Request it
             </span>
-            <span className="block text-[10px] text-neutral-400 truncate">
-              AI scans bi-weekly for 3 months to locate your track
+            <span className="block text-[10px] text-neutral-400 leading-snug">
+              Sent directly to your host&apos;s wishlist for upcoming shows
             </span>
           </div>
         </div>

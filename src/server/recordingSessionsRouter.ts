@@ -53,6 +53,7 @@ export interface TrialQuotaCheckResult {
 interface RecordingSessionsRouterDeps {
   requireHostMutationAuth: (req: Request, res: Response, next: () => void) => void;
   isRequestFromHost: (req: Request) => boolean;
+  getAuthenticatedUser?: (req: Request) => { id: string; email?: string; role?: string } | null;
   checkTrialQuota?: (req: Request, metric: TrialMeteredMetric) => TrialQuotaCheckResult;
   onLiveOfferChanged?: (offer: EngineerLiveOfferBroadcast | null) => void;
 }
@@ -73,7 +74,8 @@ interface StoredDatabase {
   submissions: StoredSubmissionRecord[];
 }
 
-const DATA_ROOT = path.resolve(process.cwd(), 'data', 'recording_sessions');
+const BASE_DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : process.cwd();
+const DATA_ROOT = path.resolve(BASE_DATA_DIR, 'data', 'recording_sessions');
 const FILES_ROOT = path.resolve(DATA_ROOT, 'files');
 const DB_FILE = path.resolve(DATA_ROOT, 'submissions.json');
 
@@ -2423,9 +2425,16 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     const singerId = sanitizeText(req.query.singerId, 120);
     const email = sanitizeText(req.query.email, 254).toLowerCase();
     const isHost = deps.isRequestFromHost(req);
+    const authUser = deps.getAuthenticatedUser ? deps.getAuthenticatedUser(req) : null;
+    const authEmail = String(authUser?.email || '').trim().toLowerCase();
 
     if (!singerId && !email) {
       res.status(400).json({ error: 'singerId or email is required.' });
+      return;
+    }
+
+    if (email && !isHost && (!authEmail || authEmail !== email)) {
+      res.status(401).json({ error: 'Sign in with the matching email address to view private session records.' });
       return;
     }
 
@@ -2439,8 +2448,12 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
 
     res.json({
       submissions: matches.map((m) => {
-        const ownsBySingerId = Boolean(singerId && m.singerId === singerId);
-        return toPublicSubmission(m, Boolean(isHost || ownsBySingerId), isHost);
+        const ownsByAuth = Boolean(
+          authUser &&
+            ((m.singerId && m.singerId === authUser.id) ||
+              (authEmail && m.singerEmail.toLowerCase() === authEmail))
+        );
+        return toPublicSubmission(m, Boolean(isHost || ownsByAuth), isHost);
       }),
     });
   });
@@ -2450,9 +2463,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
     try {
       const id = sanitizeText(req.params.id, 64);
       const body = req.body || {};
-      const singerId = sanitizeText(body.singerId, 120);
       const checkInCode = sanitizeText(body.checkInCode, 16).toUpperCase();
       const isHost = deps.isRequestFromHost(req);
+      const authUser = deps.getAuthenticatedUser ? deps.getAuthenticatedUser(req) : null;
+      const authEmail = String(authUser?.email || '').trim().toLowerCase();
 
       const db = loadDb();
       const rec = db.submissions.find((s) => s.id === id);
@@ -2461,13 +2475,18 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         return;
       }
 
+      const ownsByAuth = Boolean(
+        authUser &&
+          ((rec.singerId && rec.singerId === authUser.id) ||
+            (authEmail && rec.singerEmail.toLowerCase() === authEmail))
+      );
       const ownerMatches =
         isHost ||
-        (singerId && rec.singerId === singerId) ||
-        (checkInCode && rec.checkInCode && rec.checkInCode.toUpperCase() === checkInCode);
+        ownsByAuth ||
+        Boolean(checkInCode && rec.checkInCode && rec.checkInCode.toUpperCase() === checkInCode);
 
       if (!ownerMatches) {
-        res.status(403).json({ error: 'Only the approved artist or host can attach a phone video.' });
+        res.status(403).json({ error: 'Only the approved artist (signed in or with check-in code) or host can attach a phone video.' });
         return;
       }
 
@@ -3321,8 +3340,10 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
   router.post('/:id/singer-release', async (req: Request, res: Response) => {
     try {
       const id = sanitizeText(req.params.id, 64);
-      const singerId = sanitizeText(req.body?.singerId, 120);
+      const checkInCode = sanitizeText(req.body?.checkInCode, 16).toUpperCase();
       const isHost = deps.isRequestFromHost(req);
+      const authUser = deps.getAuthenticatedUser ? deps.getAuthenticatedUser(req) : null;
+      const authEmail = String(authUser?.email || '').trim().toLowerCase();
 
       const db = loadDb();
       const rec = db.submissions.find((s) => s.id === id);
@@ -3330,8 +3351,16 @@ export function createRecordingSessionsRouter(deps: RecordingSessionsRouterDeps)
         res.status(404).json({ error: 'Recording session not found.' });
         return;
       }
-      if (!isHost && (!singerId || rec.singerId !== singerId)) {
-        res.status(403).json({ error: 'Only the performing artist can release funds for this session.' });
+      const ownsByAuth = Boolean(
+        authUser &&
+          ((rec.singerId && rec.singerId === authUser.id) ||
+            (authEmail && rec.singerEmail.toLowerCase() === authEmail))
+      );
+      const codeMatches = Boolean(
+        checkInCode && rec.checkInCode && rec.checkInCode.toUpperCase() === checkInCode
+      );
+      if (!isHost && !ownsByAuth && !codeMatches) {
+        res.status(403).json({ error: 'Sign in or provide your session check-in code to release funds.' });
         return;
       }
       if (rec.paymentStatus === 'payout_released') {

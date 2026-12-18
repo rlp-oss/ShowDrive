@@ -224,10 +224,17 @@ function loadOrCreateLocalJwtSecret(): string {
 }
 
 let activeJwtSecret = loadOrCreateLocalJwtSecret();
+if (process.env.NODE_ENV === 'production' && !process.env.STORAGE_ENCRYPTION_SECRET) {
+  console.warn(
+    '[ShowDrive Security] STORAGE_ENCRYPTION_SECRET is not set; deriving storage encryption key from JWT runtime secret. Set STORAGE_ENCRYPTION_SECRET in your environment for dedicated key rotation.'
+  );
+}
 const LEGACY_ENCRYPTION_KEY = crypto.scryptSync('pulsebeat-storage-key-salt', 'pulsebeat-salt', 32);
 const ENCRYPTION_KEY = crypto.scryptSync(
-  process.env.STORAGE_ENCRYPTION_SECRET || 'pulsebeat-storage-key-salt',
-  'pulsebeat-salt',
+  process.env.STORAGE_ENCRYPTION_SECRET && process.env.STORAGE_ENCRYPTION_SECRET.trim().length >= 16
+    ? process.env.STORAGE_ENCRYPTION_SECRET.trim()
+    : activeJwtSecret,
+  'showdrive-storage-kdf-v2',
   32
 );
 
@@ -412,7 +419,7 @@ const INITIAL_BADGES: Record<string, SingerBadge> = {
 const initialSingerProfiles: Record<string, SingerProfile> = {};
 
 // --- SINGER PROFILES PERSISTENCE ENGINE ---
-const SINGER_PROFILES_FILE = path.join(__dirname, '.singer_profiles_db.json');
+const SINGER_PROFILES_FILE = path.join(DATA_DIR, '.singer_profiles_db.json');
 const LEGACY_DEMO_SINGER_IDS = new Set([
   'player_alex',
   'player_sam',
@@ -459,9 +466,9 @@ function savePersistedSingerProfiles(profiles: Record<string, SingerProfile>) {
 }
 
 // --- MEDIA DATABASES & TRACKS STORAGE (Persisted on disk + PostgreSQL when enabled) ---
-const MEDIA_DATABASES_FILE = path.join(process.cwd(), '.media_databases_db.json');
-const MEDIA_TRACKS_FILE = path.join(process.cwd(), '.media_tracks_db.ndjson');
-const PLAYLISTS_DB_FILE = path.join(process.cwd(), '.playlists_db.json');
+const MEDIA_DATABASES_FILE = path.join(DATA_DIR, '.media_databases_db.json');
+const MEDIA_TRACKS_FILE = path.join(DATA_DIR, '.media_tracks_db.ndjson');
+const PLAYLISTS_DB_FILE = path.join(DATA_DIR, '.playlists_db.json');
 
 const mediaDatabases: MediaDatabase[] = [];
 const mediaTracks: MediaTrack[] = [];
@@ -956,7 +963,7 @@ const initialRoomState: RoomState = {
 };
 
 // --- VENUE MANAGEMENT REPOSITORY & PERSISTENCE ENGINE ---
-const VENUES_STORAGE_FILE = path.join(__dirname, '.venues_db.json');
+const VENUES_STORAGE_FILE = path.join(DATA_DIR, '.venues_db.json');
 const venuesDb = new Map<string, Venue>();
 
 const LEGACY_DEMO_VENUE_IDS = new Set([
@@ -1862,7 +1869,7 @@ function resolveUserHostPermissions(user: User | null) {
     canModifyLibraries: isHost,
     canModifyPlaylists: isHost,
     canManageVenues: isHost,
-    canAccessAdminConsole: isHost,
+    canAccessAdminConsole: false,
     venueHostCode: user.venueHostCode,
   };
 }
@@ -1892,8 +1899,10 @@ function enforceLibraryWriteAccess(
 ): boolean {
   const authUser = getAuthenticatedUserFromRequest(req);
   if (!authUser) {
-    // Allow local dev preview without sign-in only when no restricted user is signed in
-    return true;
+    res.status(401).json({
+      error: 'Host sign-in is required to modify libraries or playlists.',
+    });
+    return false;
   }
   const perms = resolveUserHostPermissions(authUser);
   if (scope === 'library' && !perms.canModifyLibraries) {
@@ -2027,16 +2036,25 @@ function requireHostMutationAuth(req: Request, res: Response, next: () => void):
   next();
 }
 
-app.use((_req: Request, res: Response, next) => {
+app.use((req: Request, res: Response, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(self)');
+  res.setHeader(
+    'Content-Security-Policy',
+    "base-uri 'self'; object-src 'none'; frame-ancestors 'self' https://*.ai.studio https://*.google.com https://*.googleusercontent.com"
+  );
+  if (process.env.NODE_ENV === 'production' || req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+// Tighter global body limit; reserve larger 50mb limit strictly for recording media uploads
+app.use('/api/recording-sessions', express.json({ limit: '50mb' }));
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ limit: '2mb', extended: true }));
 
 app.use('/api/auth/login', checkAuthRateLimit);
 app.use('/api/auth/register', checkAuthRateLimit);
@@ -2072,6 +2090,8 @@ interface ExtendedWebSocket extends WebSocket {
   playerId?: string;
   username?: string;
   role?: string;
+  isAuthenticatedHost?: boolean;
+  authenticatedUserId?: string;
 }
 
 const connectedSockets = new Set<ExtendedWebSocket>();
@@ -2373,7 +2393,7 @@ app.get('/api/storage/room-state', (_req: Request, res: Response): void => {
   });
 });
 
-app.get('/api/storage/singers', (_req: Request, res: Response): void => {
+app.get('/api/storage/singers', requireHostMutationAuth, (_req: Request, res: Response): void => {
   res.json({
     singerProfiles: currentRoomState.singerProfiles,
     count: Object.keys(currentRoomState.singerProfiles).length,
@@ -2492,9 +2512,8 @@ app.put('/api/users/me', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const { displayName, role, avatar, caslMarketingOptIn } = (req.body || {}) as {
+    const { displayName, avatar, caslMarketingOptIn } = (req.body || {}) as {
       displayName?: unknown;
-      role?: unknown;
       avatar?: unknown;
       caslMarketingOptIn?: unknown;
     };
@@ -2505,11 +2524,6 @@ app.put('/api/users/me', async (req: Request, res: Response): Promise<void> => {
     if (typeof displayName === 'string' && displayName.trim().length > 0) {
       user.username = displayName.trim().slice(0, 100);
       record.username = user.username;
-    }
-
-    if (role === 'host' || role === 'player' || role === 'guest') {
-      user.role = user.role === 'host' ? 'host' : role;
-      record.role = user.role;
     }
 
     if (avatar === null || avatar === '') {
@@ -3125,9 +3139,9 @@ app.get('/api/admin/system-overview', (req: Request, res: Response): void => {
     res.status(401).json({ error: 'Authentication required to inspect system overview.' });
     return;
   }
-  const isAdmin = isMasterAdminEmail(authUser.email) || authUser.role === 'host';
+  const isAdmin = isFullAdminUser(authUser);
   if (!isAdmin) {
-    res.status(403).json({ error: 'Host or Master Admin account required.' });
+    res.status(403).json({ error: 'Master Admin account required.' });
     return;
   }
 
@@ -6636,7 +6650,7 @@ app.get('/api/promotions/report/csv', (_req: Request, res: Response) => {
   res.send(csvContent);
 });
 
-app.post('/api/venues/:id/songs', (req: Request, res: Response) => {
+app.post('/api/venues/:id/songs', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id } = req.params;
   const { title, artist, genre = 'Pop', isHouseFavorite = false } = req.body;
   const venue = venuesDb.get(id);
@@ -6668,7 +6682,7 @@ app.post('/api/venues/:id/songs', (req: Request, res: Response) => {
   res.json({ success: true, song: newSong });
 });
 
-app.delete('/api/venues/:id/songs/:songId', (req: Request, res: Response) => {
+app.delete('/api/venues/:id/songs/:songId', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id, songId } = req.params;
   const venue = venuesDb.get(id);
   if (!venue) {
@@ -6690,7 +6704,7 @@ app.delete('/api/venues/:id/songs/:songId', (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-app.post('/api/venues/:id/singers', (req: Request, res: Response) => {
+app.post('/api/venues/:id/singers', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id } = req.params;
   const { username, topGenre = 'General', favoriteSongs = [], badge = 'Regular' } = req.body;
   const venue = venuesDb.get(id);
@@ -6980,7 +6994,7 @@ ShowDrive features an auto-indexing migration engine with **Zero Data Loss**, ke
 4. Loyalty milestone badges (*First Mic*, *Crowd Magnet*, *Stage Veteran*, *VIP Royalty*) are dynamically awarded.
 
 #### 3. Patron Linking & Magic QR Activation Pass
-- Each imported singer is automatically assigned a unique 6-character code (e.g. \`CP-8492\`) and magic QR link (\`https://rlmhub.ca?claim=CP-8492\`).
+- Each imported singer is automatically assigned a unique 6-character code (e.g. \`SD-8492\`) and magic QR link (\`https://showdrive.ca?claim=SD-8492\`).
 - **Live Efficiency Tip**: In a loud bar, scanning the host console QR code with a phone camera takes **1 second**, instantly linking their past history and maintaining persistent sign-in without typing friction or email latency!
 - **Backup OTP**: Hosts can also click "Email Pass" to send a 6-digit one-time passcode directly to the patron.`;
         parsedActions = [
@@ -7041,7 +7055,7 @@ What would you like to set up or run right now?`;
 // ============================================================================
 
 // 1. Migrate raw text or structured records into singerProfiles
-app.post('/api/singers/migrate', (req: Request, res: Response) => {
+app.post('/api/singers/migrate', requireHostMutationAuth, (req: Request, res: Response) => {
   try {
     const { rawText, softwarePreset = 'compuhost', fallbackVenue, records, mergeStrategy = 'merge' } = req.body;
     let recordsToProcess = records;
@@ -7263,12 +7277,13 @@ app.post('/api/singers/quick-register', (req: Request, res: Response) => {
   }
 });
 
-// 4. Send email OTP / magic link to customer
-app.post('/api/singers/send-otp', (req: Request, res: Response) => {
+// 4. Send email OTP / magic link to customer (host-only, cryptographically random, never returned or logged)
+app.post('/api/singers/send-otp', requireHostMutationAuth, async (req: Request, res: Response) => {
   try {
-    const { singerId, email } = req.body;
-    if (!singerId || !email) {
-      res.status(400).json({ error: 'Singer ID and email are required.' });
+    const { singerId, email } = req.body || {};
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!singerId || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Valid singer ID and email address are required.' });
       return;
     }
 
@@ -7278,31 +7293,37 @@ app.post('/api/singers/send-otp', (req: Request, res: Response) => {
       return;
     }
 
-    // Generate 6-digit numeric OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate cryptographically random 6-digit numeric OTP
+    const otp = crypto.randomInt(100000, 1000000).toString();
     profile.emailOtp = otp;
     profile.emailOtpExpiresAt = Date.now() + 15 * 60 * 1000; // 15 mins expiry
     currentRoomState.singerProfiles[singerId] = profile;
     savePersistedSingerProfiles(currentRoomState.singerProfiles);
 
-    const magicLink = `https://rlmhub.ca?claim=${profile.activationCode || otp}`;
+    const magicLink = `https://showdrive.ca?claim=${encodeURIComponent(profile.activationCode || '')}`;
 
-    console.log(`[SingerOTP] Generated passcode for ${profile.username} (${email}): ${otp} | Magic: ${magicLink}`);
+    await sendShowDriveEmail({
+      fromRole: 'contact',
+      to: cleanEmail,
+      subject: 'Your ShowDrive Singer History Passcode',
+      text: `Hi ${profile.username},\n\nUse this one-time 6-digit passcode to link your karaoke history on ShowDrive: ${otp}\nThis code expires in 15 minutes.\n\nOr open: ${magicLink}`,
+      html: `<p>Hi ${profile.username.replace(/[<>&"']/g, '')},</p><p>Use this one-time 6-digit passcode to link your karaoke history on ShowDrive:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px;">${otp}</p><p>This code expires in 15 minutes.</p><p><a href="${magicLink}">Open ShowDrive Claim Link</a></p>`,
+    }).catch((mailErr) => {
+      console.error('[SingerOTP] Failed to send email:', mailErr);
+    });
 
     res.json({
       success: true,
-      otp,
-      magicLink,
-      message: `Passcode sent to ${email}! Singer can enter code "${otp}" or scan QR to link history.`,
+      message: `One-time passcode dispatched to ${cleanEmail}. Expires in 15 minutes.`,
     });
   } catch (err: any) {
     console.error('Send OTP error:', err);
-    res.status(500).json({ error: err.message || 'Failed to generate passcode.' });
+    res.status(500).json({ error: 'Failed to generate and send passcode.' });
   }
 });
 
-// 5. Export singer database to CSV
-app.get('/api/singers/export', (_req: Request, res: Response) => {
+// 5. Export singer database to CSV (host-only)
+app.get('/api/singers/export', requireHostMutationAuth, (_req: Request, res: Response) => {
   try {
     const csvContent = exportSingerProfilesToCSV(currentRoomState.singerProfiles);
     res.setHeader('Content-Type', 'text/csv');
@@ -7321,9 +7342,13 @@ const COMPLIANCE_CONTACT_EMAIL = SHOWDRIVE_EMAILS.privacy;
 const SUPPORT_CONTACT_EMAIL = SHOWDRIVE_EMAILS.contact;
 const ADMIN_NOTIFICATION_EMAIL = SHOWDRIVE_EMAILS.admin;
 const COMPLIANCE_HOME_WEBSITE = 'https://showdrive.ca';
+const envMasterAdmins = (process.env.MASTER_ADMIN_EMAILS || '')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 const MASTER_ADMIN_EMAILS = new Set([
-  'codygermain032@gmail.com',
-  SHOWDRIVE_EMAILS.admin,
+  SHOWDRIVE_EMAILS.admin.toLowerCase(),
+  ...envMasterAdmins,
 ]);
 
 function isMasterAdminEmail(email?: string | null): boolean {
@@ -9405,8 +9430,13 @@ function generatePersonalizedWinBackContent(
   }
 }
 
-// 1. GET ALL WIN-BACK CAMPAIGNS & STATS
+// 1. GET ALL WIN-BACK CAMPAIGNS & STATS (admin-only)
 app.get('/api/subscriptions/winback/campaigns', (req: Request, res: Response) => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!isFullAdminUser(authUser)) {
+    res.status(authUser ? 403 : 401).json({ error: 'Master Admin access required.' });
+    return;
+  }
   const campaignsList = Array.from(winBackCampaignsDb.values());
   const totalCancelled = unsubscribeReviewsDb.size + campaignsList.length;
   const activeCampaigns = campaignsList.filter((c) => c.status === 'active' || c.status === 'sent').length;
@@ -9426,8 +9456,13 @@ app.get('/api/subscriptions/winback/campaigns', (req: Request, res: Response) =>
   });
 });
 
-// 2. TRIGGER A PERSONALIZED WIN-BACK EMAIL SEQUENCE
+// 2. TRIGGER A PERSONALIZED WIN-BACK EMAIL SEQUENCE (admin-only)
 app.post('/api/subscriptions/winback/trigger', (req: Request, res: Response) => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!isFullAdminUser(authUser)) {
+    res.status(authUser ? 403 : 401).json({ error: 'Master Admin access required.' });
+    return;
+  }
   try {
     const {
       userId = 'host_user',
@@ -9503,8 +9538,13 @@ app.post('/api/subscriptions/winback/trigger', (req: Request, res: Response) => 
   }
 });
 
-// 3. CLAIM 3-MONTH DISCOUNTED WIN-BACK TRIAL
+// 3. CLAIM 3-MONTH DISCOUNTED WIN-BACK TRIAL (admin-only unless tied to verified Stripe coupon)
 app.post('/api/subscriptions/winback/claim', (req: Request, res: Response) => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!isFullAdminUser(authUser)) {
+    res.status(authUser ? 403 : 401).json({ error: 'Master Admin access required.' });
+    return;
+  }
   try {
     const { userId, userEmail = STRIPE_RECIPIENT_EMAIL, promoCode = 'WINBACK-3M50' } = req.body;
     const now = Date.now();
@@ -9696,8 +9736,13 @@ app.post('/api/referrals/invite', (req: Request, res: Response): void => {
   }
 });
 
-// 3. VERIFY REFERRAL EMAIL (STEP 1 OF VERIFICATION PIPELINE)
+// 3. VERIFY REFERRAL EMAIL (admin-only)
 app.post('/api/referrals/verify-email', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!isFullAdminUser(authUser)) {
+    res.status(authUser ? 403 : 401).json({ error: 'Master Admin access required.' });
+    return;
+  }
   try {
     const { referralId, email, token } = req.body;
     let target = referralId ? referralsDb.get(referralId) : null;
@@ -9742,8 +9787,13 @@ app.post('/api/referrals/verify-email', (req: Request, res: Response): void => {
   }
 });
 
-// 4. ACTIVATE REFERRAL SUBSCRIPTION (STEP 2 OF VERIFICATION PIPELINE)
+// 4. ACTIVATE REFERRAL SUBSCRIPTION (admin-only)
 app.post('/api/referrals/activate-subscription', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!isFullAdminUser(authUser)) {
+    res.status(authUser ? 403 : 401).json({ error: 'Master Admin access required.' });
+    return;
+  }
   try {
     const { referralId, email, tier = 'pro_dj' } = req.body;
     let target = referralId ? referralsDb.get(referralId) : null;
@@ -9788,8 +9838,8 @@ app.post('/api/referrals/activate-subscription', (req: Request, res: Response): 
   }
 });
 
-// 5. CLAIM 1 FREE MONTH EXTENSION ON HOST SUBSCRIPTION
-app.post('/api/referrals/claim-month', (req: Request, res: Response): void => {
+// 5. CLAIM 1 FREE MONTH EXTENSION ON HOST SUBSCRIPTION (authenticated host-only)
+app.post('/api/referrals/claim-month', requireHostMutationAuth, (req: Request, res: Response): void => {
   try {
     const { userId = '', referrerEmail = '' } = req.body;
 
@@ -9856,8 +9906,13 @@ app.post('/api/referrals/claim-month', (req: Request, res: Response): void => {
   }
 });
 
-// 6. SIMULATE / TEST REFERRAL STEP (FOR AUDITING & TESTING THE VERIFICATION SYSTEM)
+// 6. SIMULATE / TEST REFERRAL STEP (admin-only & blocked in production)
 app.post('/api/referrals/simulate-step', (req: Request, res: Response): void => {
+  const authUser = getAuthenticatedUserFromRequest(req);
+  if (!isFullAdminUser(authUser)) {
+    res.status(authUser ? 403 : 401).json({ error: 'Master Admin access required.' });
+    return;
+  }
   if (runtimeSecuritySettings.blockSimulationEndpoints) {
     res.status(403).json({
       error: 'Simulation endpoints are locked by Security Management policy.',
@@ -10056,18 +10111,54 @@ app.get('/api/sync/state', (_req: Request, res: Response) => {
   });
 });
 
+const GUEST_ALLOWED_WS_TYPES = new Set<string>([
+  'JOIN_ROOM',
+  'SUBMIT_SONG',
+  'UPVOTE_SONG',
+  'SUBMIT_ANSWER',
+  'RECORD_PROFILE_VISIT',
+  'TOGGLE_FOLLOW_SINGER',
+  'SEND_REACTION',
+  'SEND_STREAM_CHAT',
+  'VOTE_POLL',
+  'SUBMIT_WISHLIST_REQUEST',
+  'UPVOTE_WISHLIST',
+  'LIKE_SOCIAL_POST',
+  'SINGER_CONFIRM_READY',
+  'SUBMIT_CROWD_RATING',
+  'GENERATE_BINGO_CARD',
+  'DAUB_BINGO_CELL',
+  'CLAIM_BINGO',
+  'CLAIM_MONTHLY_BONUS_POINTS',
+  'REDEEM_VENUE_POINTS_DEAL',
+  'CLAIM_SINGER_PROFILE',
+  'PING',
+]);
+
+function isHostAuthorizedForWsAction(isAuthenticatedHost: boolean): boolean {
+  if (!runtimeSecuritySettings.requireHostAuthForMutations) return true;
+  return isAuthenticatedHost;
+}
+
 // Atomic idempotent batch sync for queued offline outbox mutations
 app.post('/api/sync/batch', (req: Request, res: Response) => {
   try {
+    const authUser = getAuthenticatedUserFromRequest(req);
+    const isAuthenticatedHost = Boolean(
+      authUser && (authUser.role === 'host' || isMasterAdminEmail(authUser.email))
+    );
     const rawMutations = Array.isArray(req.body?.mutations) ? req.body.mutations : [];
     const cappedMutations = rawMutations.slice(0, 100);
     const appliedIds: string[] = [];
     const deduplicatedIds: string[] = [];
+    const rejectedIds: string[] = [];
 
     // Lightweight virtual socket adapter so HTTP fallback mutations reuse the exact authoritative WS processor
     const virtualWs = {
       readyState: WebSocket.CLOSED,
       isAlive: false,
+      isAuthenticatedHost,
+      authenticatedUserId: authUser?.id,
       send: () => {},
     } as unknown as ExtendedWebSocket;
 
@@ -10077,6 +10168,11 @@ app.post('/api/sync/batch', (req: Request, res: Response) => {
         typeof item.clientMutationId === 'string' && item.clientMutationId.trim()
           ? item.clientMutationId.trim()
           : undefined;
+
+      if (!GUEST_ALLOWED_WS_TYPES.has(item.type) && !isHostAuthorizedForWsAction(isAuthenticatedHost)) {
+        if (mutationId) rejectedIds.push(mutationId);
+        continue;
+      }
 
       if (mutationId && !claimMutationId(mutationId)) {
         deduplicatedIds.push(mutationId);
@@ -10093,6 +10189,7 @@ app.post('/api/sync/batch', (req: Request, res: Response) => {
       ok: true,
       appliedIds,
       deduplicatedIds,
+      rejectedIds,
       state: currentRoomState,
       serverTime: Date.now(),
     });
@@ -10103,8 +10200,13 @@ app.post('/api/sync/batch', (req: Request, res: Response) => {
 });
 
 // --- WEBSOCKET EVENT HANDLING ---
-wss.on('connection', (ws: ExtendedWebSocket) => {
+wss.on('connection', (ws: ExtendedWebSocket, req: Request) => {
   ws.isAlive = true;
+  const authUser = getAuthenticatedUserFromRequest(req);
+  ws.isAuthenticatedHost = Boolean(
+    authUser && (authUser.role === 'host' || isMasterAdminEmail(authUser.email))
+  );
+  ws.authenticatedUserId = authUser?.id;
   connectedSockets.add(ws);
 
   currentRoomState.connectedClientsCount = connectedSockets.size;
@@ -10117,6 +10219,22 @@ wss.on('connection', (ws: ExtendedWebSocket) => {
   ws.on('message', (data: string) => {
     try {
       const parsed = JSON.parse(data.toString()) as WsMessage & { clientMutationId?: string };
+      if (
+        !parsed ||
+        typeof parsed.type !== 'string' ||
+        (!GUEST_ALLOWED_WS_TYPES.has(parsed.type) &&
+          !isHostAuthorizedForWsAction(Boolean(ws.isAuthenticatedHost)))
+      ) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: 'ERROR',
+              payload: { message: 'Host sign-in required for this live-show action.' },
+            })
+          );
+        }
+        return;
+      }
       if (parsed.clientMutationId && !claimMutationId(parsed.clientMutationId)) {
         // Duplicate retry from flaky venue Wi-Fi — acknowledge by returning latest state cleanly
         if (ws.readyState === WebSocket.OPEN) {
@@ -13126,6 +13244,7 @@ app.use(
   '/api/recording-sessions',
   createRecordingSessionsRouter({
     requireHostMutationAuth,
+    getAuthenticatedUser: getAuthenticatedUserFromRequest,
     isRequestFromHost: (req: Request) => {
       if (!runtimeSecuritySettings.requireHostAuthForMutations) return true;
       const authUser = getAuthenticatedUserFromRequest(req);

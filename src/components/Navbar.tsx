@@ -178,22 +178,33 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Center: Unified Quick-Search + Saved Playlists Dropdown */}
-          <div className="flex-1 max-w-5xl mx-auto min-w-0">
-            <SiteWideSearchBar
-              onNavigateToView={(view) => onChangeView(view)}
-              onNavigateToHostTab={onNavigateToHostTab}
-              onQueueSong={onQueueSong}
-              onOpenAuthModal={onOpenAuthModal}
-              onOpenSubscriptionModal={onOpenSubscriptionModal}
-              className="w-full"
-            />
-          </div>
+          {/* Center & Right: Host DJ Quick-Search + Local Bridge (hidden on Guest & Stage views) */}
+          {currentView !== 'guest' && currentView !== 'stage' ? (
+            <>
+              <div className="flex-1 max-w-5xl mx-auto min-w-0">
+                <SiteWideSearchBar
+                  onNavigateToView={(view) => onChangeView(view)}
+                  onNavigateToHostTab={onNavigateToHostTab}
+                  onQueueSong={onQueueSong}
+                  onOpenAuthModal={onOpenAuthModal}
+                  onOpenSubscriptionModal={onOpenSubscriptionModal}
+                  className="w-full"
+                />
+              </div>
 
-          {/* Right: Local Bridge Connection Status Indicator */}
-          <div className="flex items-center shrink-0">
-            <LocalBridgeStatusPill variant="header" />
-          </div>
+              <div className="flex items-center shrink-0">
+                <LocalBridgeStatusPill variant="header" />
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center gap-2 shrink-0">
+              {currentView === 'guest' && (
+                <span className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-[11px] font-mono font-bold text-fuchsia-300 whitespace-nowrap">
+                  Room #{activeVenue?.code || 'LIVE'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </header>
 

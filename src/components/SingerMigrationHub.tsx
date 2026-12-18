@@ -699,7 +699,7 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
               <div className="p-2.5 rounded-xl bg-white shrink-0 shadow-md">
                 <img
                   src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                    `https://rlmhub.ca?claim=${selectedProfileForPass.activationCode}`
+                    `https://showdrive.ca?claim=${selectedProfileForPass.activationCode}`
                   )}`}
                   alt="Singer Activation QR Code"
                   className="w-32 h-32 block rounded"
@@ -736,14 +736,14 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
                   <button
                     onClick={() => {
                       navigator.clipboard.writeText(
-                        `https://rlmhub.ca?claim=${selectedProfileForPass.activationCode}`
+                        `https://showdrive.ca?claim=${selectedProfileForPass.activationCode}`
                       );
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 2000);
                     }}
                     className="mt-1 text-xs text-fuchsia-400 hover:text-fuchsia-300 flex items-center justify-center sm:justify-start gap-1 font-mono transition cursor-pointer"
                   >
-                    <span>rlmhub.ca?claim={selectedProfileForPass.activationCode}</span>
+                    <span>showdrive.ca?claim={selectedProfileForPass.activationCode}</span>
                     {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   </button>
                 </div>
@@ -783,7 +783,7 @@ export const SingerMigrationHub: React.FC<SingerMigrationHubProps> = ({
                       });
                       const data = await res.json();
                       if (res.ok) {
-                        setEmailStatus(`✓ Passcode "${data.otp}" sent to ${emailInput.trim()}! Valid for 15 minutes.`);
+                        setEmailStatus(`✓ ${data.message || `One-time passcode sent to ${emailInput.trim()}! Valid for 15 minutes.`}`);
                       } else {
                         setEmailStatus(`⚠️ ${data.error || 'Failed to send OTP'}`);
                       }
