@@ -37,7 +37,7 @@ import {
   playLiveSyncClapPulse,
   saveExternalDawConfig,
 } from '../utils/integrations/externalDawBridge';
-import { LocalBridgeCalloutBanner, LocalBridgeStatusPill } from './LocalBridgeNotice';
+import { ObsStudioPanel } from './ObsStudioPanel';
 import { formatDuration as formatSec } from '../utils/core/formatters';
 
 export interface ExternalDawStemEntry {
@@ -227,14 +227,9 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
     setLastMidiLog(
       res.outputs.length > 0
         ? `Connected (${res.outputs.length} output${res.outputs.length === 1 ? '' : 's'}, SysEx ${res.sysex ? 'ON' : 'OFF'}).`
-        : 'MIDI active, but 0 virtual MIDI ports found. On Windows, open loopMIDI and click "+" to create a port, then click Rescan MIDI.'
+        : 'MIDI active, but 0 virtual MIDI ports found. Most booths skip virtual MIDI and use OBS Studio or WAV Upload + Waveform Auto-Sync above.'
     );
   }, []);
-
-  // Auto-scan Web MIDI ports as soon as External DAW Bridge opens so virtual MIDI ports appear immediately
-  useEffect(() => {
-    void handleConnectMidi();
-  }, [handleConnectMidi]);
 
   // Listen for hot-plugged MIDI ports & inbound transport sync from External DAW
   useEffect(() => {
@@ -608,20 +603,17 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 bg-slate-950/70">
-      {/* TOP BAR: BRIDGE STATUS & SESSION CONTEXT */}
-      <div className="rounded-xl border border-indigo-500/35 bg-gradient-to-r from-indigo-950/60 via-slate-900 to-slate-950 p-3 flex flex-wrap items-center justify-between gap-3">
+      {/* TOP BAR: WORKFLOW HEADER & SESSION CONTEXT */}
+      <div className="rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-950/50 via-slate-900 to-slate-950 p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-indigo-500/20 border border-indigo-400/50 flex items-center justify-center shrink-0">
-            <Cable className="w-4 h-4 text-indigo-300" />
+          <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
+            <FileAudio className="w-4 h-4 text-emerald-300" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xs font-black uppercase tracking-wider text-white">
-                External DAW Bridge
+                DAW .WAV Uploader &amp; OBS Studio Sync
               </h3>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/40 text-indigo-200">
-                {activeProfile.name}
-              </span>
               {selectedSession && !jamModeActive ? (
                 <span className="text-[11px] font-semibold text-cyan-300 truncate">
                   Active Session: {selectedSession.bandName} — {selectedSession.songTitle}
@@ -632,14 +624,13 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Keep using your existing DAW for tracking &amp; mixing while ShowDrive handles singer queue, phone video auto-sync, and paid client delivery.
+            <p className="text-[11px] text-slate-300 mt-0.5">
+              Keep your DAW (Mixcraft 10, Pro Tools, Ableton, etc.) completely separate — no virtual MIDI drivers needed. Drop your finished <strong>.WAV</strong> here and let <strong>Video Studio Auto-Sync</strong> match it to your video, or capture your DAW + cameras locked together through <strong>OBS Studio</strong>.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <LocalBridgeStatusPill variant="toolbar" />
           <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 flex items-center gap-1.5 whitespace-nowrap">
             <Clock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <span>
@@ -653,31 +644,246 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
           {hasPhoneVideo ? (
             <span className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-[10px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1 whitespace-nowrap">
               <CheckCircle2 className="w-3 h-3 shrink-0" />
-              Phone Video Ready
+              Video Ready for Sync
             </span>
           ) : (
             <span className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[10px] font-bold text-slate-400 whitespace-nowrap">
-              Audio-Only / Waiting for Phone Video
+              Ready for Video File / Phone / URL
             </span>
           )}
         </div>
       </div>
 
-      {/* DISMISSIBLE LOCAL INSTALLATION NOTICE BANNER (WHEN BRIDGE NOT DETECTED) */}
-      <LocalBridgeCalloutBanner context="daw" />
-
-      {/* MAIN 2x2 BRIDGE GRID */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-        {/* STEP 1: MIDI TRANSPORT & PHONE-VIDEO CLOCK SYNC */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3.5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
+      {/* PRIMARY WORKFLOWS: 1) SEPARATE DAW .WAV UPLOADER  +  2) OBS STUDIO ALL-IN-ONE CAPTURE */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
+        {/* LEFT (5 COLS): UPLOAD FINISHED DAW WAV MASTER + OPTIONAL STEM EXPORT */}
+        <div className="xl:col-span-5 flex flex-col gap-3">
+          <div className="rounded-xl border border-emerald-500/35 bg-slate-900/85 p-3.5 flex flex-col gap-3">
             <div>
-              <div className="text-[10px] font-black uppercase tracking-wider text-indigo-300">
-                Step 1 • Transport &amp; Sync
+              <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                Option 1 • Separate DAW (No Virtual Drivers Needed)
               </div>
               <h4 className="text-sm font-black text-white">
-                Web MIDI DAW Transport &amp; Phone-Video Sync
+                Upload Finished DAW Master (.WAV) → Video Auto-Sync
               </h4>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Record in Mixcraft 10 or any DAW separately, export your stereo .WAV, and drop it here. Send it to <strong>Video Studio</strong> and click <strong>Auto-Sync Audio &amp; Video</strong> — even if the camera started earlier or later.
+              </p>
+            </div>
+
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(true);
+              }}
+              onDragLeave={() => setIsDraggingFile(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) void processImportedMasterFile(file);
+              }}
+              className={`rounded-xl border-2 border-dashed p-5 text-center cursor-pointer transition flex flex-col items-center justify-center gap-1.5 ${
+                isDraggingFile
+                  ? 'border-emerald-400 bg-emerald-950/40'
+                  : 'border-slate-700 hover:border-emerald-500/60 bg-slate-950/70'
+              }`}
+            >
+              <input
+                type="file"
+                accept=".wav,.mp3,.flac,.m4a,.aiff,.ogg,audio/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void processImportedMasterFile(file);
+                  e.target.value = '';
+                }}
+              />
+              <Upload className="w-6 h-6 text-emerald-400" />
+              <div className="text-xs font-bold text-white">
+                {isDecodingImport
+                  ? 'Decoding DAW Master...'
+                  : 'Drop Finished DAW .WAV Here or Click to Browse'}
+              </div>
+              <div className="text-[10px] text-slate-400">
+                Supports .WAV (44.1 / 48kHz), .MP3, .FLAC, .M4A, .AIFF
+              </div>
+            </label>
+
+            {activeMasterReady && (
+              <div className="rounded-xl bg-slate-950 border border-emerald-500/40 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileAudio className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-emerald-200 truncate">
+                        {activeMasterReady.fileName}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        {formatSec(activeMasterReady.buffer.duration)} •{' '}
+                        {(activeMasterReady.blob.size / (1024 * 1024)).toFixed(1)} MB •{' '}
+                        {importedMaster ? 'Uploaded DAW Master' : 'Captured Return Bus'}
+                      </div>
+                    </div>
+                  </div>
+                  <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+                </div>
+
+                <div className="h-10 rounded-lg bg-slate-900 border border-slate-800 px-1.5 flex items-center gap-[1px] overflow-hidden">
+                  {activeMasterReady.peaks.map((pk, idx) => (
+                    <div
+                      key={idx}
+                      className="flex-1 bg-emerald-400/80 rounded-full min-w-[1px]"
+                      style={{ height: `${Math.max(8, Math.round(pk * 100))}%` }}
+                    />
+                  ))}
+                </div>
+
+                <audio controls src={activeMasterReady.url} className="w-full h-8" />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onImportExternalMaster({
+                        blob: activeMasterReady.blob,
+                        audioBuffer: activeMasterReady.buffer,
+                        fileName: activeMasterReady.fileName,
+                        latencyOffsetMs: config.latencyOffsetMs,
+                        targetView: 'video_studio',
+                      })
+                    }
+                    className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    Open in Video Studio &amp; Auto-Sync
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onImportExternalMaster({
+                        blob: activeMasterReady.blob,
+                        audioBuffer: activeMasterReady.buffer,
+                        fileName: activeMasterReady.fileName,
+                        latencyOffsetMs: config.latencyOffsetMs,
+                        targetView: 'daw',
+                      })
+                    }
+                    className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    Load into Mini-DAW
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Export Session Stems & Optional 2-Pop Sync Clap */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3.5 flex flex-col gap-2.5">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                Session Stems &amp; Optional Sync Slate
+              </div>
+              <h4 className="text-xs font-black text-white">
+                Download Backing Tracks or 2-Pop Slate for Your DAW
+              </h4>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={isExportingClap}
+                onClick={() => void handleDownloadSyncClap()}
+                className="px-3 py-2 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/40 text-left transition cursor-pointer flex items-center justify-between gap-2 disabled:opacity-50"
+              >
+                <div>
+                  <div className="text-[11px] font-black text-amber-200">
+                    2-Pop Sync-Clap WAV
+                  </div>
+                  <div className="text-[10px] text-amber-300/70">
+                    Optional count-in ({config.bpm} BPM)
+                  </div>
+                </div>
+                <Download className="w-4 h-4 text-amber-300 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadSessionNotes}
+                className="px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left transition cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div>
+                  <div className="text-[11px] font-bold text-slate-200">Session Notes (.txt)</div>
+                  <div className="text-[10px] text-slate-400">Artist, BPM &amp; offset info</div>
+                </div>
+                <Download className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            </div>
+            {allAvailableStems.length > 0 && (
+              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                {allAvailableStems.map((stem) => (
+                  <div
+                    key={stem.id}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-white truncate">{stem.label}</div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        {formatSec(stem.buffer.duration)} • {stem.buffer.sampleRate} Hz
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadAudioBuffer(stem.buffer, stem.fileName)}
+                      className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-[10px] font-bold text-cyan-200 cursor-pointer flex items-center gap-1 shrink-0"
+                    >
+                      <Download className="w-3 h-3" />
+                      WAV
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT (7 COLS): OBS STUDIO ALL-IN-ONE CAPTURE (DAW AUDIO + CAMERAS LOCKED TOGETHER) */}
+        <div className="xl:col-span-7 rounded-xl border border-cyan-500/35 bg-slate-900/75 p-3.5 space-y-3">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+              Option 2 • Recommended for Live Shows (Zero Sync Drift)
+            </div>
+            <h4 className="text-sm font-black text-white">
+              Run Your DAW + Cameras Through OBS Studio
+            </h4>
+            <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+              Add Mixcraft 10 (via <strong>Application Audio Capture</strong> or your audio interface) + your stage cameras in OBS Studio so video &amp; DAW audio record locked together from frame 1. Control OBS recording/scenes right here, then drop the finished OBS video into <strong>Video Studio</strong> for branding &amp; client link delivery.
+            </p>
+          </div>
+          <ObsStudioPanel />
+        </div>
+      </div>
+
+      {/* OPTIONAL COLLAPSED ADVANCED SECTION: DIRECT VIRTUAL MIDI & LOOPBACK BRIDGE */}
+      <details className="rounded-xl border border-slate-800 bg-slate-900/50 group">
+        <summary className="px-3.5 py-2.5 text-xs font-bold text-slate-400 hover:text-slate-200 cursor-pointer flex items-center justify-between list-none select-none">
+          <span className="inline-flex items-center gap-2">
+            <Cable className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Optional Advanced: Direct Virtual MIDI &amp; Loopback Audio Bridge (macOS IAC / Windows LoopBe)</span>
+          </span>
+          <ChevronDown className="w-4 h-4 text-slate-500 group-open:rotate-180 transition-transform" />
+        </summary>
+        <div className="p-3 pt-1 grid grid-cols-1 xl:grid-cols-2 gap-3 border-t border-slate-800/80">
+          {/* STEP 1: MIDI TRANSPORT & PHONE-VIDEO CLOCK SYNC */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3.5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-black uppercase tracking-wider text-indigo-300">
+                  Advanced • MIDI Transport Sync
+                </div>
+                <h4 className="text-sm font-black text-white">
+                  Web MIDI DAW Transport &amp; Phone-Video Sync
+                </h4>
             </div>
             <button
               type="button"
@@ -1213,219 +1419,8 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
             </div>
           </div>
         </div>
-
-        {/* STEP 3: EXPORT DRY STEMS & SYNC-SLATE (SHOWDRIVE -> EXTERNAL DAW) */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3.5 flex flex-col gap-3">
-          <div>
-            <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-              Step 3 • ShowDrive → {activeProfile.name}
-            </div>
-            <h4 className="text-sm font-black text-white">
-              Export Session Stems &amp; 2-Pop Sync Slate
-            </h4>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Download the artist's backing track, captured takes, and a 48kHz 2-Pop count-in file to drop straight into your external DAW timeline.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={isExportingClap}
-              onClick={() => void handleDownloadSyncClap()}
-              className="px-3 py-2.5 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/40 text-left transition cursor-pointer flex items-center justify-between gap-2 disabled:opacity-50"
-            >
-              <div>
-                <div className="text-xs font-black text-amber-200">
-                  2-Pop Sync-Clap WAV ({config.bpm} BPM)
-                </div>
-                <div className="text-[10px] text-amber-300/70">
-                  4-beat count-in + 1kHz sync transient (48kHz)
-                </div>
-              </div>
-              <Download className="w-4 h-4 text-amber-300 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadSessionNotes}
-              className="px-3 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left transition cursor-pointer flex items-center justify-between gap-2"
-            >
-              <div>
-                <div className="text-xs font-bold text-slate-200">Session Sync Sheet (.txt)</div>
-                <div className="text-[10px] text-slate-400">
-                  Artist, BPM, take timestamp &amp; offset metadata
-                </div>
-              </div>
-              <Download className="w-4 h-4 text-slate-400 shrink-0" />
-            </button>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Loaded Session Audio Stems ({allAvailableStems.length})
-            </div>
-            {allAvailableStems.length === 0 ? (
-              <div className="p-3 rounded-lg bg-slate-950/70 border border-dashed border-slate-800 text-[11px] text-slate-400">
-                No backing track or vocal takes loaded in the current session yet. Select an approved submission in{' '}
-                <strong className="text-slate-200">Approval &amp; Scan</strong> or record tracks in{' '}
-                <strong className="text-slate-200">Jam &amp; Mini-DAW</strong> to export dry WAV stems here.
-              </div>
-            ) : (
-              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                {allAvailableStems.map((stem) => (
-                  <div
-                    key={stem.id}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">{stem.label}</div>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        {formatSec(stem.buffer.duration)} • {stem.buffer.sampleRate} Hz •{' '}
-                        {stem.buffer.numberOfChannels}ch
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadAudioBuffer(stem.buffer, stem.fileName)}
-                      className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-[11px] font-bold text-cyan-200 cursor-pointer flex items-center gap-1 shrink-0"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Export WAV
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
-
-        {/* STEP 4: RE-IMPORT FINISHED EXTERNAL DAW MASTER -> VIDEO STUDIO & DELIVERY */}
-        <div className="rounded-xl border border-emerald-500/30 bg-slate-900/80 p-3.5 flex flex-col gap-3">
-          <div>
-            <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
-              Step 4 • {activeProfile.name} → ShowDrive Video Sync &amp; Delivery
-            </div>
-            <h4 className="text-sm font-black text-white">
-              Re-Import Finished External DAW Master
-            </h4>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Drop your mixed/mastered WAV from {activeProfile.name} (or use your live captured return bus) to sync with the singer's phone video and publish their private download link.
-            </p>
-          </div>
-
-          {/* Drag-and-Drop Zone */}
-          <label
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDraggingFile(true);
-            }}
-            onDragLeave={() => setIsDraggingFile(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDraggingFile(false);
-              const file = e.dataTransfer.files?.[0];
-              if (file) void processImportedMasterFile(file);
-            }}
-            className={`rounded-xl border-2 border-dashed p-4 text-center cursor-pointer transition flex flex-col items-center justify-center gap-1.5 ${
-              isDraggingFile
-                ? 'border-emerald-400 bg-emerald-950/40'
-                : 'border-slate-700 hover:border-emerald-500/60 bg-slate-950/70'
-            }`}
-          >
-            <input
-              type="file"
-              accept=".wav,.mp3,.flac,.m4a,.aiff,.ogg,audio/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void processImportedMasterFile(file);
-                e.target.value = '';
-              }}
-            />
-            <Upload className="w-5 h-5 text-emerald-400" />
-            <div className="text-xs font-bold text-white">
-              {isDecodingImport
-                ? 'Decoding External DAW Master...'
-                : 'Drop Finished DAW Master Here or Click to Browse'}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              Supports .WAV (44.1 / 48kHz), .MP3, .FLAC, .M4A, .AIFF
-            </div>
-          </label>
-
-          {/* Ready Master Preview & Handoff Actions */}
-          {activeMasterReady && (
-            <div className="rounded-xl bg-slate-950 border border-emerald-500/40 p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileAudio className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-emerald-200 truncate">
-                      {activeMasterReady.fileName}
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-400">
-                      {formatSec(activeMasterReady.buffer.duration)} •{' '}
-                      {(activeMasterReady.blob.size / (1024 * 1024)).toFixed(1)} MB •{' '}
-                      {importedMaster ? 'Imported DAW Export' : 'Captured Live Return Bus'}
-                    </div>
-                  </div>
-                </div>
-                <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
-              </div>
-
-              {/* Mini Waveform Preview */}
-              <div className="h-10 rounded-lg bg-slate-900 border border-slate-800 px-1.5 flex items-center gap-[1px] overflow-hidden">
-                {activeMasterReady.peaks.map((pk, idx) => (
-                  <div
-                    key={idx}
-                    className="flex-1 bg-emerald-400/80 rounded-full min-w-[1px]"
-                    style={{ height: `${Math.max(8, Math.round(pk * 100))}%` }}
-                  />
-                ))}
-              </div>
-
-              <audio controls src={activeMasterReady.url} className="w-full h-8" />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onImportExternalMaster({
-                      blob: activeMasterReady.blob,
-                      audioBuffer: activeMasterReady.buffer,
-                      fileName: activeMasterReady.fileName,
-                      latencyOffsetMs: config.latencyOffsetMs,
-                      targetView: 'video_studio',
-                    })
-                  }
-                  className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5 transition"
-                >
-                  <Film className="w-3.5 h-3.5" />
-                  Send to Video Studio &amp; Deliver
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    onImportExternalMaster({
-                      blob: activeMasterReady.blob,
-                      audioBuffer: activeMasterReady.buffer,
-                      fileName: activeMasterReady.fileName,
-                      latencyOffsetMs: config.latencyOffsetMs,
-                      targetView: 'daw',
-                    })
-                  }
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  Load into Mini-DAW
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      </details>
     </div>
   );
 };

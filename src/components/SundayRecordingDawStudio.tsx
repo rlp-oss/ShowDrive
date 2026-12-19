@@ -34,6 +34,7 @@ import {
   Timer,
   Wallet,
   Cable,
+  Upload,
 } from 'lucide-react';
 import type {
   CopyrightScanReport,
@@ -45,6 +46,7 @@ import type {
 import { safeFetchJson } from '../utils/core/apiHelper';
 import { formatMoney, formatDuration as formatSec, getNextWeekSundayIso } from '../utils/core/formatters';
 import { obsBridgeEngine } from '../utils/integrations/obsBridgeEngine';
+import { autoAlignDawAudioWithVideoUrl } from '../utils/audio/audioVideoAutoSync';
 import {
   blobToDataUrl,
   createStudioReverbImpulse,
@@ -276,6 +278,11 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
   const [deliveryMode, setDeliveryMode] = useState<'hosted' | 'external_link'>('hosted');
   const [externalLinkInput, setExternalLinkInput] = useState('');
   const [isPublishingApproval, setIsPublishingApproval] = useState(false);
+  const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [uploadedWavName, setUploadedWavName] = useState<string | null>(null);
+  const [isDecodingVideoStudioWav, setIsDecodingVideoStudioWav] = useState(false);
+  const [isAutoSyncingWaveform, setIsAutoSyncingWaveform] = useState(false);
+  const [autoSyncSummary, setAutoSyncSummary] = useState<string | null>(null);
 
   // --- COMPLETE JAM STUDIO: I/O PATCHBAY, AUDIO/VIDEO PLUG-INS & RECORDING TIME LIMITS ---
   const [jamModeActive, setJamModeActive] = useState(false);
@@ -1309,6 +1316,9 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
         renderAnalyser.connect(audioDest);
 
         const vid = document.createElement('video');
+        if (!phoneVideoUrl.startsWith('blob:')) {
+          vid.crossOrigin = 'anonymous';
+        }
         vid.src = phoneVideoUrl;
         vid.muted = true;
         vid.playsInline = true;
@@ -1925,6 +1935,108 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
+  const handleUploadDawWavInVideoStudio = async (file: File) => {
+    setIsDecodingVideoStudioWav(true);
+    setAutoSyncSummary(null);
+    try {
+      const ctx = getAudioCtx();
+      const arr = await file.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr.slice(0));
+      stopLiveTake();
+      stopMixPlayback();
+      setBackingBuffer(decoded);
+      setBackingPeaks(extractWaveformPeaks(decoded, 240));
+      setVocalBuffer(null);
+      setVocalPeaks([]);
+      setBackingGain(1.0);
+      setTrimStartSec(0);
+      setTrimEndSec(decoded.duration);
+      setUploadedWavName(file.name);
+      setBannerMsg({
+        type: 'ok',
+        text: phoneVideoUrl
+          ? `Loaded DAW master "${file.name}" (${formatSec(decoded.duration)}). Click "Auto-Sync Audio & Video" below to align it with your video!`
+          : `Loaded DAW master "${file.name}" (${formatSec(decoded.duration)}). Now import a video file, paste a video URL, or wait for the phone clip.`,
+      });
+    } catch {
+      setBannerMsg({
+        type: 'err',
+        text: 'Could not decode audio file. Please upload a standard .WAV, .MP3, .FLAC, or .M4A export from your DAW.',
+      });
+    } finally {
+      setIsDecodingVideoStudioWav(false);
+    }
+  };
+
+  const handleLoadVideoUrlInVideoStudio = () => {
+    const trimmed = videoUrlInput.trim();
+    if (!trimmed) return;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        setBannerMsg({ type: 'err', text: 'Enter a valid http:// or https:// direct video URL (.mp4, .webm, .mov).' });
+        return;
+      }
+      if (phoneVideoUrl && phoneVideoUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(phoneVideoUrl);
+      }
+      setPhoneVideoUrl(parsed.toString());
+      setVideoInputs((prev) => prev.map((v) => ({ ...v, active: false })));
+      setAutoSyncSummary(null);
+      setBannerMsg({
+        type: 'ok',
+        text: 'Loaded Video URL into Video Studio. Click "Auto-Sync Audio & Video" or "TEST LIP-SYNC" to preview alignment.',
+      });
+    } catch {
+      setBannerMsg({ type: 'err', text: 'Invalid video URL. Paste a direct link to an .mp4, .webm, or .mov video.' });
+    }
+  };
+
+  const handleRunWaveformAutoSync = async () => {
+    const primaryAudio =
+      backingBuffer ||
+      vocalBuffer ||
+      audioInputs.find((ch) => Boolean(ch.recordedBuffer))?.recordedBuffer ||
+      null;
+    if (!primaryAudio) {
+      setBannerMsg({
+        type: 'err',
+        text: 'Upload your DAW .WAV audio file first before running Auto-Sync.',
+      });
+      return;
+    }
+    if (!phoneVideoUrl) {
+      setBannerMsg({
+        type: 'err',
+        text: 'Import a video file, paste a video URL, or wait for the singer phone clip before running Auto-Sync.',
+      });
+      return;
+    }
+
+    setIsAutoSyncingWaveform(true);
+    setAutoSyncSummary(null);
+    try {
+      const result = await autoAlignDawAudioWithVideoUrl(primaryAudio, phoneVideoUrl, {
+        maxOffsetMs: 30000,
+      });
+      setVideoOffsetMs(result.offsetMs);
+      const sign = result.offsetMs >= 0 ? '+' : '';
+      const summary = `Auto-aligned ${sign}${result.offsetMs} ms (${result.confidencePct}% waveform match)`;
+      setAutoSyncSummary(summary);
+      setBannerMsg({
+        type: 'ok',
+        text: `${summary}. Click "TEST LIP-SYNC" to verify, then fine-tune with ±25ms if needed.`,
+      });
+    } catch (err: any) {
+      setBannerMsg({
+        type: 'err',
+        text: err?.message || 'Could not auto-align audio and video waveforms. Adjust the sync offset manually.',
+      });
+    } finally {
+      setIsAutoSyncingWaveform(false);
+    }
+  };
+
   const filteredSubmissions = submissions.filter((s) =>
     statusFilter === 'all' ? true : s.status === statusFilter
   );
@@ -2020,10 +2132,10 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
                 ? 'bg-indigo-500/25 border border-indigo-400/70 text-indigo-100'
                 : 'bg-slate-900 border border-slate-800 text-indigo-300/90 hover:text-white'
             }`}
-            title="Link Ableton Live, Logic Pro, Pro Tools, REAPER, Studio One, FL Studio, or Cubase via MIDI Transport Sync, Loopback Bus & Master Re-Import"
+            title="Upload a finished .WAV master from Mixcraft / any DAW, or capture audio + multi-cam locked together through OBS Studio"
           >
             <Cable className="w-3 h-3" />
-            External DAW Bridge
+            DAW .WAV &amp; OBS Sync
           </button>
           <button
             type="button"
@@ -3590,38 +3702,85 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0">
                 {/* Left: Real-Time Video FX Compositor Monitor & Alignment Controls */}
                 <div className="lg:col-span-6 bg-[#0b0f18] rounded-2xl border border-slate-800 p-2.5 flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-[10px] font-black uppercase">
-                    <span className="text-amber-300 flex items-center gap-1">
-                      <Video className="w-3.5 h-3.5" /> Live FX Monitor ({videoPlugins.filter((p) => p.enabled).length} Video Plug-Ins)
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {videoInputs.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVideoInputs((prev) => prev.map((v) => ({ ...v, active: false })))
-                          }
-                          className="text-slate-300 hover:text-white cursor-pointer normal-case font-bold"
-                        >
-                          Use Phone Clip
-                        </button>
+                  {/* Direct WAV Master + Video File / URL Loader Strip */}
+                  <div className="p-2 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <label className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/45 text-emerald-200 text-[10px] font-black cursor-pointer inline-flex items-center gap-1 transition">
+                          <Upload className="w-3 h-3" />
+                          <span>{isDecodingVideoStudioWav ? 'Loading WAV...' : 'Upload DAW .WAV'}</span>
+                          <input
+                            type="file"
+                            accept=".wav,.mp3,.flac,.m4a,.aiff,.ogg,audio/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleUploadDawWavInVideoStudio(f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        <label className="px-2.5 py-1 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/45 text-cyan-200 text-[10px] font-black cursor-pointer inline-flex items-center gap-1 transition">
+                          <Film className="w-3 h-3" />
+                          <span>Import Video / OBS File</span>
+                          <input
+                            type="file"
+                            accept="video/webm,video/mp4,video/quicktime,video/x-matroska,video/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              if (phoneVideoUrl && phoneVideoUrl.startsWith('blob:')) {
+                                URL.revokeObjectURL(phoneVideoUrl);
+                              }
+                              setPhoneVideoUrl(URL.createObjectURL(f));
+                              setVideoInputs((prev) => prev.map((v) => ({ ...v, active: false })));
+                              setAutoSyncSummary(null);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {videoInputs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVideoInputs((prev) => prev.map((v) => ({ ...v, active: false })))
+                            }
+                            className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white cursor-pointer text-[10px] font-bold"
+                          >
+                            Use Phone / Uploaded Clip
+                          </button>
+                        )}
+                      </div>
+                      {uploadedWavName && (
+                        <span className="text-[10px] font-mono text-emerald-300 truncate max-w-[200px]" title={uploadedWavName}>
+                          WAV: {uploadedWavName}
+                        </span>
                       )}
-                      <label className="text-cyan-300 hover:underline cursor-pointer normal-case font-bold">
-                        Import Video File
-                        <input
-                          type="file"
-                          accept="video/webm,video/mp4,video/quicktime"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
-                            if (phoneVideoUrl) URL.revokeObjectURL(phoneVideoUrl);
-                            setPhoneVideoUrl(URL.createObjectURL(f));
-                            setVideoInputs((prev) => prev.map((v) => ({ ...v, active: false })));
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={videoUrlInput}
+                        onChange={(e) => setVideoUrlInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleLoadVideoUrlInVideoStudio();
+                          }
+                        }}
+                        placeholder="Or paste direct Video URL (https://.../video.mp4 or .webm)"
+                        className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleLoadVideoUrlInVideoStudio}
+                        disabled={!videoUrlInput.trim()}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-cyan-600/40 border border-slate-700 hover:border-cyan-400/50 text-cyan-200 text-[10px] font-black cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      >
+                        Load URL
+                      </button>
                     </div>
                   </div>
 
@@ -3630,6 +3789,7 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
                     <video
                       ref={phoneVideoElRef}
                       src={phoneVideoUrl}
+                      crossOrigin={phoneVideoUrl.startsWith('blob:') ? undefined : 'anonymous'}
                       muted
                       playsInline
                       className="hidden"
@@ -3649,48 +3809,64 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
                     <div className="aspect-video rounded-xl bg-slate-950 border border-dashed border-slate-700 flex flex-col items-center justify-center text-center p-4 gap-2">
                       <Video className="w-7 h-7 text-slate-600" />
                       <div className="text-xs font-bold text-slate-300">
-                        Waiting for Singer&apos;s Phone Video or Stage Camera
+                        Waiting for Phone Video, OBS Recording, or Video URL
                       </div>
                       <div className="text-[11px] text-slate-500 max-w-sm">
-                        When a singer taps <strong>Stop</strong> on their phone, it arrives automatically — or click <strong>+ Camera</strong> above to plug in live USB cameras &amp; Video Plug-Ins.
+                        Upload your DAW <strong>.WAV</strong> + import your video file (or paste a Video URL) above, then click <strong>Auto-Sync Audio &amp; Video</strong> — even if you started recording at different times.
                       </div>
                     </div>
                   )}
 
                   {/* Precision Auto-Sync & Nudge Controls */}
                   <div className="p-2.5 rounded-xl bg-slate-950 border border-amber-500/25 space-y-2">
-                    <div className="flex items-center justify-between text-[10px]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[10px]">
                       <span className="font-black uppercase text-amber-300 flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> Video-to-Audio Sync Offset
+                        <Clock className="w-3 h-3" /> Video-to-Audio Sync Offset (±30s)
                       </span>
-                      <span className="font-mono font-black text-white">
-                        {videoOffsetMs > 0 ? `+${videoOffsetMs}` : videoOffsetMs} ms
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isAutoSyncingWaveform || !phoneVideoUrl || !activeJamHasTracks}
+                          onClick={() => void handleRunWaveformAutoSync()}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer transition"
+                          title="Automatically aligns your separate DAW .WAV with the video's room mic audio — no need to press Record at the exact same second"
+                        >
+                          <Wand2 className={`w-3 h-3 ${isAutoSyncingWaveform ? 'animate-spin' : ''}`} />
+                          <span>{isAutoSyncingWaveform ? 'Aligning Waveforms...' : 'Auto-Sync Audio & Video'}</span>
+                        </button>
+                        <span className="font-mono font-black text-white tabular-nums">
+                          {videoOffsetMs > 0 ? `+${videoOffsetMs}` : videoOffsetMs} ms
+                        </span>
+                      </div>
                     </div>
                     <p className="text-[10px] leading-snug text-slate-400">
-                      {phoneVideoUrl
-                        ? 'Shifts your recorded video clip against the audio mix during TEST LIP-SYNC playback and final video combine.'
-                        : 'Live camera preview always runs in real time. This offset applies once a take is recorded — during TEST LIP-SYNC and 1. Combine for Host Approval.'}
+                      {autoSyncSummary ? (
+                        <span className="text-emerald-300 font-semibold">{autoSyncSummary}</span>
+                      ) : phoneVideoUrl ? (
+                        'Click "Auto-Sync Audio & Video" to match your DAW .WAV against the video room audio automatically, or drag to fine-tune during TEST LIP-SYNC.'
+                      ) : (
+                        'Live camera preview always runs in real time. Once a phone/OBS clip is loaded, Auto-Sync aligns it with your DAW .WAV automatically.'
+                      )}
                     </p>
                     <input
                       type="range"
-                      min={-5000}
-                      max={5000}
+                      min={-30000}
+                      max={30000}
                       step={10}
                       value={videoOffsetMs}
                       onChange={(e) => setVideoOffsetMs(Number(e.target.value))}
                       className="w-full accent-amber-400"
                     />
                     <div className="flex items-center justify-between gap-1 flex-wrap">
-                      <div className="flex items-center gap-1">
-                        {[-100, -25, 25, 100].map((delta) => (
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {[-500, -100, -25, 25, 100, 500].map((delta) => (
                           <button
                             key={delta}
                             type="button"
                             onClick={() =>
-                              setVideoOffsetMs((v) => Math.max(-5000, Math.min(5000, v + delta)))
+                              setVideoOffsetMs((v) => Math.max(-30000, Math.min(30000, v + delta)))
                             }
-                            className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-200 cursor-pointer"
+                            className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-200 cursor-pointer"
                           >
                             {delta > 0 ? `+${delta}ms` : `${delta}ms`}
                           </button>
@@ -3698,16 +3874,17 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setAutoSyncSummary(null);
                           setVideoOffsetMs(
                             selectedSession && typeof selectedSession.autoSyncOffsetMs === 'number'
                               ? selectedSession.autoSyncOffsetMs
                               : 0
-                          )
-                        }
+                          );
+                        }}
                         className="px-2 py-0.5 rounded bg-cyan-950/60 border border-cyan-500/40 text-cyan-200 text-[10px] font-bold cursor-pointer"
                       >
-                        Reset Auto-Sync (
+                        Reset (
                         {selectedSession && typeof selectedSession.autoSyncOffsetMs === 'number'
                           ? `${selectedSession.autoSyncOffsetMs >= 0 ? '+' : ''}${selectedSession.autoSyncOffsetMs}ms`
                           : '0ms'}
