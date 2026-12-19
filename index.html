@@ -139,14 +139,16 @@
               "@id": "https://showdrive.ca/#organization"
             },
             "applicationCategory": "MultimediaApplication",
-            "operatingSystem": "Web, Windows, macOS, iOS, Android",
-            "browserRequirements": "Requires modern web browser with JavaScript, Web Audio API, and WebSocket support",
+            "softwareVersion": "1.0.0",
+            "operatingSystem": "Web, Windows 10, Windows 11, macOS, Linux, iOS, Android",
+            "browserRequirements": "Requires modern web browser with JavaScript, Web Audio API, and WebSocket support — or the ShowDrive Desktop App for Windows and macOS",
             "description": "Run dual-deck DJ & karaoke shows, sync external DAWs & OBS Studio, and book live band recordings with custom engineer pricing & contracts.",
             "featureList": [
               "Unified Dual-Deck Booth with one-click DJ Only, Karaoke Only, DJ + Karaoke Both, and Include Game Shows workflow switching",
+              "Native Windows and macOS Desktop App (Electron) synced to showdrive.ca with multi-monitor Stage Display auto-placement, system-browser Google Sign-In, and automatic offline venue fallback",
               "External DAW Bridge connecting Ableton Live, Logic Pro, Pro Tools, REAPER, Studio One, and FL Studio via Web MIDI and virtual audio loopback, with automatic Documents/ShowDrive + loopMIDI/VB-Cable/BlackHole local booth setup",
               "OBS Studio WebSocket v5 Pro Broadcast Bridge with remote scene switching, live stream & multi-cam recording transport, ShowDrive Auto-Scene Switching, synchronized OBS + DAW video recording, and 1920x1080 Browser Source overlays",
-              "Per-Engineer Live Contracting with one-click Go Live toggle, automatic scrolling Singer App offer ticker, live per-engineer pricing sheet, and Two-Party Digital Recording Services Agreements with performer signature and engineer countersignature",
+              "Per-Engineer Live Contracting with one-click Go Live toggle, automatic scrolling Singer App offer ticker, live per-engineer pricing sheet, optional Venue Location Share (0%–35%), and Two-Party Digital Recording Services Agreements with performer signature and engineer countersignature",
               "Glowing pulse Beat Grid with cue-length loop presets, visual Auto BPM Sync phase bar, 5-stem AI isolation, and Frequency Analyzer with Auto Room Tuning",
               "Contractor Engineer Marketplace with Stripe Connect Express Canadian bank payouts, custom host engineering fees above ShowDrive's production cost + 30% floor, escrow hold-until-delivery checkout, and CRA T2125 CSV tax exports",
               "Sunday Original Sessions portal with artist WAV & lyrics upload, proof of ownership, automated Copyright Infringement Scanner, auto-approval/denial emails via sales@showdrive.ca, and adjustable event recording slots",
@@ -173,6 +175,14 @@
                 "acceptedAnswer": {
                   "@type": "Answer",
                   "text": "ShowDrive runs all media from one dual-deck console with instant workflow switches for DJ Only, Karaoke Only, or DJ + Karaoke Both, plus an Include Game Shows checkbox so hosts never have to juggle separate apps during a gig."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is ShowDrive available as a native Windows and macOS desktop app?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. ShowDrive runs in any modern browser and as a native Windows (.exe) and macOS (.dmg) desktop app synced with showdrive.ca. The desktop app automatically places Stage Display and Video Output windows on secondary venue TVs/projectors, keeps background audio/video unthrottled, supports secure system-browser Google Sign-In, and falls back to an embedded local booth server if venue internet drops."
                 }
               },
               {
@@ -220,7 +230,7 @@
                 "name": "How can hosts set their own engineering fees and get paid through Stripe Connect Express?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Hosts act as independent contractor audio and video engineers on ShowDrive. Above ShowDrive's locked production cost plus 30% platform base, each host sets their own competitive engineering fee across Single Song (6 min), Live Jam Set (15 min), Half Live Show (30 min), and Full Live Show (60 min) tiers. After completing quick Canadian Stripe Connect Express bank verification, 100% of the host's engineering fee transfers directly to their bank account upon master delivery, with downloadable CRA T2125 CSV payout statements."
+                  "text": "Hosts act as independent contractor audio and video engineers on ShowDrive. Above ShowDrive's locked production cost plus 30% platform base, each host sets their own competitive engineering fee across Single Song (6 min), Live Jam Set (15 min), Half Live Show (30 min), and Full Live Show (60 min) tiers (plus optional 0%–35% Venue Location Share). After completing quick Canadian Stripe Connect Express bank verification, 100% of the host's engineering fee transfers directly to their bank account upon master delivery, with downloadable CRA T2125 CSV payout statements."
                 }
               },
               {

@@ -1,13 +1,14 @@
 {
   "id": "/",
-  "name": "ShowDrive – Live Karaoke, DJ Booth & Recording Studio",
+  "name": "ShowDrive – Live Karaoke, DJ Booth, DAW & OBS Studio",
   "short_name": "ShowDrive",
-  "description": "Run dual-deck DJ & karaoke shows, crowd trivia, live band recording, and earn custom contractor engineer payouts via Stripe Express on ShowDrive.",
+  "description": "Run dual-deck DJ & karaoke shows, sync external DAWs & OBS Studio, and book live band recordings with custom engineer pricing & contracts.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#09090b",
   "theme_color": "#09090b",
+  "categories": ["music", "entertainment", "multimedia", "utilities"],
   "icons": [
     {
       "src": "/favicon-192.png",

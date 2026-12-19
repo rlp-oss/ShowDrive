@@ -5,7 +5,7 @@ asar: false
 
 directories:
   output: release
-  buildResources: build
+  buildResources: electron/assets
 
 extraMetadata:
   main: electron/main.cjs
@@ -13,8 +13,6 @@ extraMetadata:
 files:
   - dist/**/*
   - electron/**/*
-  - build/icon.png
-  - build/icon.ico
   - package.json
   - node_modules/**/*
   - "!**/*.map"
@@ -25,7 +23,7 @@ files:
   - "!node_modules/vite/**"
 
 win:
-  icon: build/icon.ico
+  icon: electron/assets/icon.ico
   target:
     - target: nsis
       arch:
@@ -37,18 +35,23 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: ShowDrive
+  installerIcon: electron/assets/icon.ico
+  uninstallerIcon: electron/assets/icon.ico
+  installerHeaderIcon: electron/assets/icon.ico
 
 mac:
+  icon: electron/assets/icon.png
   category: public.app-category.music
   target:
     - dmg
   hardenedRuntime: true
-  entitlementsInherit: build/entitlements.mac.plist
+  entitlementsInherit: electron/assets/entitlements.mac.plist
   extendInfo:
     NSMicrophoneUsageDescription: ShowDrive needs microphone access for live room EQ tuning and vocal recording.
     NSCameraUsageDescription: ShowDrive needs camera access for live stage video capture.
 
 linux:
+  icon: electron/assets/icon.png
   category: AudioVideo
   target:
     - AppImage

@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /assets/aistudio/
+Disallow: /*?desktopAuthPort=
 
 Sitemap: https://showdrive.ca/sitemap.xml

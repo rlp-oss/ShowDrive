@@ -11,6 +11,7 @@ const {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeImage,
   screen,
   session,
   shell,
@@ -280,10 +281,17 @@ function stopEmbeddedServer() {
 
 function resolveWindowIcon() {
   const candidates = [
-    path.join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-    path.join(app.getAppPath(), 'build', 'icon.png'),
+    path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    path.join(__dirname, 'assets', 'icon.png'),
   ];
-  return candidates.find((p) => fs.existsSync(p));
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      const img = nativeImage.createFromPath(candidate);
+      if (!img.isEmpty()) return img;
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 function getSharedWebPreferences() {
