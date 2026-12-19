@@ -267,19 +267,52 @@ async function fetchGoogleUserInfo(accessToken: string): Promise<GoogleDriveSess
  * Optionally requests Google Drive read-only access in the same single popup so hosts
  * never have to sign in twice to scan their karaoke & music Drive folders.
  */
-export async function signInWithGoogleAccount(options?: { connectDrive?: boolean }): Promise<{
+export async function signInWithGoogleAccount(options?: {
+  connectDrive?: boolean;
+  forceBrowserPopup?: boolean;
+}): Promise<{
   user: GoogleDriveSessionUser;
   accessToken: string;
   driveConnected: boolean;
 }> {
   const connectDrive = options?.connectDrive === true;
+  const desktopBridge =
+    typeof window !== 'undefined' ? window.__SHOWDRIVE_DESKTOP__ : undefined;
+
+  // Inside Electron desktop, Google blocks embedded Chromium OAuth popups.
+  // Hand off cleanly to the user's real system browser (Chrome/Edge/Safari) and return the token via loopback.
+  if (!options?.forceBrowserPopup && desktopBridge?.startDesktopGoogleAuth) {
+    try {
+      isSigningIn = true;
+      const result = await desktopBridge.startDesktopGoogleAuth({ connectDrive });
+      const user: GoogleDriveSessionUser = {
+        displayName: result.user?.displayName || 'Google Account',
+        email: result.user?.email || null,
+        photoURL: result.user?.photoURL || null,
+      };
+      cachedUser = user;
+      if (connectDrive && result.accessToken) {
+        cachedAccessToken = result.accessToken;
+        cachedDriveScopeGranted = true;
+        notifyAuthSubscribers();
+      }
+      return {
+        user,
+        accessToken: result.accessToken,
+        driveConnected: Boolean(result.driveConnected),
+      };
+    } finally {
+      isSigningIn = false;
+    }
+  }
+
   if (!getConfiguredOAuthClientId()) {
     await loadRuntimeGoogleConfig();
   }
   const clientId = getConfiguredOAuthClientId();
   if (!clientId) {
     throw new Error(
-      'Google Sign-In is not configured on this server. Set VITE_GOOGLE_OAUTH_CLIENT_ID (or GOOGLE_OAUTH_CLIENT_ID) in Canner environment variables, or sign in with Email & Password.'
+      'Google Sign-In is not configured on this server. Set VITE_GOOGLE_OAUTH_CLIENT_ID (or GOOGLE_OAUTH_CLIENT_ID) in server environment variables, or sign in with Email & Password.'
     );
   }
 

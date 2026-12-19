@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
@@ -461,6 +462,186 @@ ipcMain.on('showdrive:open-external', (event, url) => {
   if (typeof url === 'string' && isSafeExternalUrl(url)) {
     shell.openExternal(url);
   }
+});
+
+let activeDesktopAuthCancel = null;
+
+function timingSafeStringEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+ipcMain.handle('showdrive:desktop-google-auth', async (event, payload) => {
+  const senderUrl = event.senderFrame?.url || '';
+  if (!isTrustedAppOrigin(senderUrl)) {
+    throw new Error('Unauthorized desktop auth origin.');
+  }
+
+  // Cancel any stale pending sign-in attempt before starting a new one
+  if (typeof activeDesktopAuthCancel === 'function') {
+    activeDesktopAuthCancel('Superseded by a newer Google Sign-In attempt.');
+  }
+
+  const connectDrive = Boolean(payload && payload.connectDrive);
+  const expectedState = crypto.randomBytes(32).toString('hex');
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timeoutHandle = null;
+
+    const cleanup = () => {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      if (activeDesktopAuthCancel === cancelPending) {
+        activeDesktopAuthCancel = null;
+      }
+      try {
+        callbackServer.close();
+      } catch {
+        // ignore
+      }
+    };
+
+    const finishResolve = (result) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+      }
+      resolve(result);
+    };
+
+    const finishReject = (message) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(message));
+    };
+
+    const cancelPending = (reason) => finishReject(reason || 'Google Sign-In was cancelled.');
+    activeDesktopAuthCancel = cancelPending;
+
+    const callbackServer = http.createServer((req, res) => {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+      const allowedOrigin = isTrustedAppOrigin(origin) ? origin : '';
+
+      const setCorsHeaders = () => {
+        if (allowedOrigin) {
+          res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+          res.setHeader('Vary', 'Origin');
+        }
+        res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Private-Network', 'true');
+      };
+
+      if (req.method === 'OPTIONS') {
+        setCorsHeaders();
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (req.method !== 'POST' || !req.url || !req.url.startsWith('/desktop-auth-callback')) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Not found' }));
+        return;
+      }
+
+      setCorsHeaders();
+      if (!allowedOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Untrusted origin' }));
+        return;
+      }
+
+      let rawBody = '';
+      let tooLarge = false;
+      req.on('data', (chunk) => {
+        rawBody += chunk.toString('utf8');
+        if (rawBody.length > 64 * 1024) {
+          tooLarge = true;
+          req.destroy();
+        }
+      });
+
+      req.on('end', () => {
+        if (tooLarge) return;
+        try {
+          const body = JSON.parse(rawBody || '{}');
+          if (!timingSafeStringEqual(String(body.state || ''), expectedState)) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Invalid auth state' }));
+            return;
+          }
+
+          if (body.error) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true }));
+            finishReject(String(body.error));
+            return;
+          }
+
+          const accessToken = typeof body.accessToken === 'string' ? body.accessToken.trim() : '';
+          if (!accessToken) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Missing accessToken' }));
+            return;
+          }
+
+          const user = {
+            displayName: typeof body.user?.displayName === 'string' ? body.user.displayName : 'Google Account',
+            email: typeof body.user?.email === 'string' ? body.user.email : null,
+            photoURL: typeof body.user?.photoURL === 'string' ? body.user.photoURL : null,
+          };
+
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true }));
+          finishResolve({
+            user,
+            accessToken,
+            driveConnected: Boolean(body.driveConnected),
+          });
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Invalid JSON payload' }));
+        }
+      });
+    });
+
+    callbackServer.on('error', (err) => {
+      finishReject(`Could not start desktop login listener: ${err.message}`);
+    });
+
+    callbackServer.listen(0, '127.0.0.1', () => {
+      const addr = callbackServer.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      if (!port) {
+        finishReject('Could not allocate local desktop auth callback port.');
+        return;
+      }
+
+      const handoffUrl = new URL('/', activeAppOrigin);
+      handoffUrl.searchParams.set('desktopAuthPort', String(port));
+      handoffUrl.searchParams.set('desktopAuthState', expectedState);
+      handoffUrl.searchParams.set('desktopAuthConnectDrive', connectDrive ? '1' : '0');
+
+      shell.openExternal(handoffUrl.toString()).catch((err) => {
+        finishReject(`Could not open system browser for Google Sign-In: ${err?.message || err}`);
+      });
+
+      timeoutHandle = setTimeout(() => {
+        finishReject('Google Sign-In in your browser timed out. Please try again.');
+      }, 3 * 60 * 1000);
+    });
+  });
 });
 
 // Single-instance lock prevents duplicate booth instances colliding

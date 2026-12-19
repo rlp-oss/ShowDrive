@@ -27,4 +27,9 @@ contextBridge.exposeInMainWorld('__SHOWDRIVE_DESKTOP__', {
       ipcRenderer.send('showdrive:open-external', url);
     }
   },
+  startDesktopGoogleAuth: (options) => {
+    return ipcRenderer.invoke('showdrive:desktop-google-auth', {
+      connectDrive: Boolean(options && options.connectDrive),
+    });
+  },
 });

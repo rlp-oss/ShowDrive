@@ -1,8 +1,19 @@
 declare global {
   interface Window {
     __SHOWDRIVE_DESKTOP__?: {
+      isElectron?: boolean;
+      platform?: string;
       openWindow?: (url: string, target: string, features?: string) => boolean;
       openExternal?: (url: string) => void;
+      startDesktopGoogleAuth?: (options?: { connectDrive?: boolean }) => Promise<{
+        user: {
+          displayName: string;
+          email: string | null;
+          photoURL: string | null;
+        };
+        accessToken: string;
+        driveConnected: boolean;
+      }>;
     };
   }
 }
