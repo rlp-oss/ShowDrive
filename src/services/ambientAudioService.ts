@@ -15,7 +15,7 @@ import {
   VolumeNormalizationStatus,
   VolumeNormalizationSettings,
 } from '../types';
-import { soundEngine, playVirtualHostAnnouncement } from '../utils/audio';
+import { soundEngine, playVirtualHostAnnouncement } from '../utils/audio/audio';
 
 export type AmbientAudioEventListener = (status: TransitionPreviewStatus) => void;
 

@@ -10,8 +10,8 @@ import {
   SessionPriceBreakdown,
   RecordingSessionPricing,
 } from '../types';
-import { safeFetchJson } from '../utils/apiHelper';
-import { readMigratedStorageItem } from '../utils/brandMigration';
+import { safeFetchJson } from '../utils/core/apiHelper';
+import { readMigratedStorageItem } from '../utils/core/brandMigration';
 import { SongQueueList } from './SongQueueList';
 import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
@@ -25,8 +25,8 @@ import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { SingerYouTubeSongbook } from './SingerYouTubeSongbook';
 import { SundaySessionSingerPortal } from './SundaySessionSingerPortal';
 import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video, Youtube, Disc3, Mic2, Clock } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
-import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
+import { soundEngine } from '../utils/audio/audio';
+import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/integrations/webcamEngine';
 
 interface GuestMobileConsoleProps {
   roomState: RoomState;

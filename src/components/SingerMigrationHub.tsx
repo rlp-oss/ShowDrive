@@ -40,7 +40,7 @@ import {
   buildSingerProfilesFromMigration,
   exportSingerProfilesToCSV,
   SAMPLE_MIGRATION_PRESETS,
-} from '../utils/singerMigrationEngine';
+} from '../utils/integrations/singerMigrationEngine';
 
 interface SingerMigrationHubProps {
   existingProfiles: Record<string, SingerProfile>;

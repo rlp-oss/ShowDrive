@@ -47,8 +47,8 @@ import {
   WEBCAM_STAGE_FILTERS,
   POPULAR_STREAM_PRESETS,
   getCameraErrorDetails,
-} from '../utils/webcamEngine';
-import { soundEngine } from '../utils/audio';
+} from '../utils/integrations/webcamEngine';
+import { soundEngine } from '../utils/audio/audio';
 
 interface HostWebcamMonitorProps {
   webcamConfig?: HostWebcamConfig;

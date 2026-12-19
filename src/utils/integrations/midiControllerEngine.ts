@@ -9,8 +9,8 @@ import {
   MidiMappingRule,
   MidiControlAction,
   ConnectedMidiDevice,
-} from '../types';
-import { readMigratedStorageItem } from './brandMigration';
+} from '../../types';
+import { readMigratedStorageItem } from '../core/brandMigration';
 
 // ============================================================================
 // HARDWARE DJ CONTROLLER PRESETS (PIONEER, NUMARK, HERCULES, DENON, AKAI)

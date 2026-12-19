@@ -6,7 +6,7 @@ import {
   loadOfflineSongbook,
   rebuildOfflineSongbookFromVault,
   subscribeToOfflineNetworkConfig,
-} from '../utils/offlineResilienceDb';
+} from '../utils/storage/offlineResilienceDb';
 import { socketClient, TransportStatusSnapshot } from '../services/socket';
 import {
   Search,

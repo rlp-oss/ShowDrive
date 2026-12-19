@@ -5,7 +5,7 @@ import {
   ParsedSingerMigrationRecord,
   MigrationSoftwarePreset,
   SingerMigrationSummary,
-} from '../types';
+} from '../../types';
 
 // Pre-defined badge templates for imported singers
 const MIGRATION_BADGES: Record<string, SingerBadge> = {

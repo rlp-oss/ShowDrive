@@ -14,7 +14,7 @@ import {
   Monitor,
   HardDrive,
 } from 'lucide-react';
-import { loadNormalizationPrefs, LOUDNESS_TARGETS } from '../utils/volumeNormalizationEngine';
+import { loadNormalizationPrefs, LOUDNESS_TARGETS } from '../utils/audio/volumeNormalizationEngine';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PreGigChecklistModalProps {

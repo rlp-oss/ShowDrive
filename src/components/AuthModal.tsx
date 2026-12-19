@@ -19,12 +19,12 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import showDriveLogo from '../assets/images/showdrive_logo_1795571433292.jpg';
-import { readMigratedStorageItem } from '../utils/brandMigration';
+import { readMigratedStorageItem } from '../utils/core/brandMigration';
 import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
   loadRuntimeGoogleConfig,
-} from '../utils/googleDriveScanner';
+} from '../utils/storage/googleDriveScanner';
 import { saveUserProfile } from '../services/storageApi';
 import { PuzzleGateModal } from './SliderPuzzleChallenge';
 

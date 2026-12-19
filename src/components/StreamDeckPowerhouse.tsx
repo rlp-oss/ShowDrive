@@ -44,8 +44,8 @@ import {
   SoundEffectTrigger,
   CustomFX,
 } from '../types';
-import { soundEngine, autopilotAudioEngine } from '../utils/audio';
-import { midiControllerEngine } from '../utils/midiControllerEngine';
+import { soundEngine, autopilotAudioEngine } from '../utils/audio/audio';
+import { midiControllerEngine } from '../utils/integrations/midiControllerEngine';
 
 interface StreamDeckPowerhouseProps {
   roomState: RoomState;

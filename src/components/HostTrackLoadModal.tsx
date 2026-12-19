@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Playlist, RoomState, SongRequest, User } from '../types';
-import { safeFetchJson } from '../utils/apiHelper';
+import { safeFetchJson } from '../utils/core/apiHelper';
 import {
   X,
   Mic2,

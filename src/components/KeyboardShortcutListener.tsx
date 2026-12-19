@@ -7,8 +7,8 @@ import React, { useEffect, useState } from 'react';
 import {
   keyboardShortcutEngine,
   KeyboardShortcutRule,
-} from '../utils/keyboardShortcutEngine';
-import { soundEngine } from '../utils/audio';
+} from '../utils/integrations/keyboardShortcutEngine';
+import { soundEngine } from '../utils/audio/audio';
 import { Sparkles, Zap, Keyboard } from 'lucide-react';
 
 interface KeyboardShortcutListenerProps {

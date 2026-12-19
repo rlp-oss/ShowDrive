@@ -13,7 +13,7 @@ import {
   SAMPLE_INDEXED_TRACKS,
 } from '../data/librarySeparationConfig';
 import { localLibraryIndexService, IndexedFileRecord } from '../services/localLibraryIndexService';
-import { readMigratedStorageItem } from '../utils/brandMigration';
+import { readMigratedStorageItem } from '../utils/core/brandMigration';
 import {
   X,
   Radio,
@@ -52,7 +52,7 @@ import {
   ListMusic,
   ExternalLink,
 } from 'lucide-react';
-import { soundEngine, autopilotAudioEngine, playVirtualHostAnnouncement } from '../utils/audio';
+import { soundEngine, autopilotAudioEngine, playVirtualHostAnnouncement } from '../utils/audio/audio';
 
 interface AmbientFillerConfigModalProps {
   isOpen: boolean;

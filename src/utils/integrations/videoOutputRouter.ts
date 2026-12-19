@@ -4,7 +4,7 @@
  * with assignable video outputs, assignable screen tabs, idle fallback tabs,
  * and live hot-swapping via BroadcastChannel + localStorage persistence.
  */
-import { openAppWindow } from './windowRouter';
+import { openAppWindow } from '../core/windowRouter';
 
 export type StageOutputRole =
   | 'karaoke_video'

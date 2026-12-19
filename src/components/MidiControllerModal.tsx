@@ -36,8 +36,8 @@ import {
   midiControllerEngine,
   MIDI_CONTROLLER_PRESETS,
   MidiPacketEvent,
-} from '../utils/midiControllerEngine';
-import { soundEngine } from '../utils/audio';
+} from '../utils/integrations/midiControllerEngine';
+import { soundEngine } from '../utils/audio/audio';
 import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
 
 interface MidiControllerModalProps {

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SingerProfile, SundayRecordingSubmission } from '../types';
 import { X, Trophy, Users, Eye, Mic2, Star, Plus, Trash2, Search, Check, Sliders, Disc3, Download } from 'lucide-react';
-import { safeFetchJson } from '../utils/apiHelper';
+import { safeFetchJson } from '../utils/core/apiHelper';
 
 interface SingerProfileModalProps {
   isOpen: boolean;

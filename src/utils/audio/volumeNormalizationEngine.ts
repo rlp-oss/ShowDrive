@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { SongRequest } from '../types';
+import { SongRequest } from '../../types';
 
 export type LoudnessTargetPreset = 'lounge_16' | 'standard_14' | 'club_11';
 

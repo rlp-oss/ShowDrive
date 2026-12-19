@@ -16,7 +16,7 @@ import {
   X,
   Trophy,
 } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 import { socketClient } from '../services/socket';
 
 interface QuickLaunchToolbarProps {

@@ -33,8 +33,8 @@ import type {
   SessionPriceBreakdown,
   SundayRecordingSubmission,
 } from '../types';
-import { safeFetchJson } from '../utils/apiHelper';
-import { formatMoney, getNextWeekSundayIso } from '../utils/formatters';
+import { safeFetchJson } from '../utils/core/apiHelper';
+import { formatMoney, getNextWeekSundayIso } from '../utils/core/formatters';
 
 interface SundaySessionSingerPortalProps {
   singerId: string;

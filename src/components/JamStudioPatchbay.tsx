@@ -32,7 +32,7 @@ import {
   type OutputBusRole,
   type VideoPluginInstance,
   type VideoPluginType,
-} from '../utils/jamPatchbayEngine';
+} from '../utils/integrations/jamPatchbayEngine';
 
 export type PatchbayTab = 'inputs' | 'outputs' | 'audio_plugins' | 'video_plugins';
 

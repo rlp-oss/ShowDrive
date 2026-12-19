@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { StreamingPlaylistItem, SongStatus } from '../types';
-import { autopilotAudioEngine } from '../utils/audio';
+import { autopilotAudioEngine } from '../utils/audio/audio';
 
 export interface StreamingPlaybackState {
   activeTrack: StreamingPlaylistItem | null;

@@ -1,5 +1,5 @@
-import type { RoomState, SongRequest, TriviaQuestion, WsMessage } from '../types';
-import { TRIVIA_DATABASE } from '../data/triviaPacks';
+import type { RoomState, SongRequest, TriviaQuestion, WsMessage } from '../../types';
+import { TRIVIA_DATABASE } from '../../data/triviaPacks';
 import {
   getVaultSummary,
   idbGetAllDatabases,

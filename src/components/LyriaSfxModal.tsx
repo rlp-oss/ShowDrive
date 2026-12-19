@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, Music, Play, Pause, Disc, Check, Wand2, X, AlertCircle, Volume2 } from 'lucide-react';
 import { SoundPadAssignment } from '../types';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 interface LyriaSfxModalProps {
   isOpen: boolean;

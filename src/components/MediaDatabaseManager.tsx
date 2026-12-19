@@ -8,13 +8,13 @@ import {
   MediaSourceType,
   SongRequest,
 } from '../types';
-import { safeFetchJson } from '../utils/apiHelper';
-import { readMigratedStorageItem } from '../utils/brandMigration';
+import { safeFetchJson } from '../utils/core/apiHelper';
+import { readMigratedStorageItem } from '../utils/core/brandMigration';
 import {
   buildTrackStemKey,
   listStemCatalogEntries,
   subscribeToStemCatalog,
-} from '../utils/stemCatalogDb';
+} from '../utils/audio/stemCatalogDb';
 import { TrackStatusPills } from './TrackStatusPill';
 import { LocalBridgeCalloutBanner } from './LocalBridgeNotice';
 import {
@@ -28,7 +28,7 @@ import {
   GoogleDriveDomainError,
   isGoogleOAuthConfigured,
   loadRuntimeGoogleConfig,
-} from '../utils/googleDriveScanner';
+} from '../utils/storage/googleDriveScanner';
 import {
   FolderSync,
   HardDrive,
@@ -100,9 +100,9 @@ import {
   idbGetAllPlaylists,
   readCachedPlaylistTracks,
   writeCachedPlaylistTracks,
-} from '../utils/localMediaVaultDb';
-import { yieldToMainThread } from '../utils/localFolderStorage';
-import { registerLocalMediaSource } from '../utils/sharedLocalMediaRegistry';
+} from '../utils/storage/localMediaVaultDb';
+import { yieldToMainThread } from '../utils/storage/localFolderStorage';
+import { registerLocalMediaSource } from '../utils/storage/sharedLocalMediaRegistry';
 
 interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;

@@ -49,7 +49,7 @@ import {
   normalizeVideoOutputConfig,
   openOutputWindow,
   saveVideoOutputConfig,
-} from '../utils/videoOutputRouter';
+} from '../utils/integrations/videoOutputRouter';
 
 interface VideoSettingsModalProps {
   isOpen: boolean;

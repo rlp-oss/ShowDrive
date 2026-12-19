@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { SongWishlistRequest } from '../types';
 import { Sparkles, ThumbsUp, RefreshCw, CheckCircle2, Clock, Search, FolderPlus, ChevronDown, ChevronUp, Music, Mic } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 interface SongWishlistManagerProps {
   wishlist: SongWishlistRequest[];

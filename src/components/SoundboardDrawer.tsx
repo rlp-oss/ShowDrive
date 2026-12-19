@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Volume2, VolumeX, Sparkles, Wand2, RotateCcw } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 import { socketClient } from '../services/socket';
 import { SoundPadAssignment, SoundEffectTrigger } from '../types';
 import { LyriaSfxModal } from './LyriaSfxModal';

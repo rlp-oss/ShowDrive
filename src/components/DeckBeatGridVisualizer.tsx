@@ -23,7 +23,7 @@ import {
   RoomEqProfile,
   computeBeatPhase,
   formatBeatPresetLabel,
-} from '../utils/beatGridAndRoomEq';
+} from '../utils/audio/beatGridAndRoomEq';
 
 export type DeckVisualViewMode = 'beat_grid' | 'frequencies';
 

@@ -14,7 +14,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { useCachedTriviaPack } from '../hooks/useCachedAssets';
 import { socketClient } from '../services/socket';

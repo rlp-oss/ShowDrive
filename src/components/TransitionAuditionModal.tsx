@@ -8,7 +8,7 @@ import {
   SongRequest,
 } from '../types';
 import { ambientAudioService } from '../services/ambientAudioService';
-import { soundEngine, playVirtualHostAnnouncement } from '../utils/audio';
+import { soundEngine, playVirtualHostAnnouncement } from '../utils/audio/audio';
 import {
   X,
   Play,

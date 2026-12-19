@@ -35,15 +35,15 @@ import {
   DjDeckTrack,
 } from './types';
 import { socketClient, TransportStatusSnapshot } from './services/socket';
-import { soundEngine } from './utils/audio';
-import { signOutGoogleDrive } from './utils/googleDriveScanner';
+import { soundEngine } from './utils/audio/audio';
+import { signOutGoogleDrive } from './utils/storage/googleDriveScanner';
 import {
   checkStorageHealth,
   getCurrentUserSession,
   logoutSession,
 } from './services/storageApi';
-import { loadRoomStateSnapshot } from './utils/offlineResilienceDb';
-import { readMigratedStorageItem } from './utils/brandMigration';
+import { loadRoomStateSnapshot } from './utils/storage/offlineResilienceDb';
+import { readMigratedStorageItem } from './utils/core/brandMigration';
 import { Navbar } from './components/Navbar';
 import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
 import { UniversalGainStageBar } from './components/UniversalGainStageBar';
@@ -66,14 +66,14 @@ import {
   StageOutputRole,
   isValidFallbackTab,
   isValidStageOutputRole,
-} from './utils/videoOutputRouter';
+} from './utils/integrations/videoOutputRouter';
 import { HostSidebarMenu } from './components/HostSidebarMenu';
 import { RackPresetId, PRESET_RACKS } from './types/rack';
 import { LibrarySeparationSettings } from './types';
 import { DEFAULT_LIBRARY_SEPARATION_SETTINGS } from './data/librarySeparationConfig';
 import { useStreamingPlayback } from './hooks/useStreamingPlayback';
-import { obsBridgeEngine } from './utils/obsBridgeEngine';
-import { openLocalBridgeSetupGuide } from './utils/localBridgeStatus';
+import { obsBridgeEngine } from './utils/integrations/obsBridgeEngine';
+import { openLocalBridgeSetupGuide } from './utils/integrations/localBridgeStatus';
 import { ShowDriveHelpAgent } from './components/ShowDriveHelpAgent';
 import type { InstructionalCategoryId, InstructionalQuickAction } from './data/instructionalGuides';
 import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, Video, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal, Wrench, ChevronDown, ChevronRight, CalendarDays, CreditCard, Terminal, BookOpen } from 'lucide-react';

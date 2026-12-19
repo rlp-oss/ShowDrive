@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DraggableModalWrapper } from './DraggableModalWrapper';
-import { escapeHtml, isSafeQrImageUrl } from '../utils/escapeHtml';
-import { openAppWindow } from '../utils/windowRouter';
+import { escapeHtml, isSafeQrImageUrl } from '../utils/core/escapeHtml';
+import { openAppWindow } from '../utils/core/windowRouter';
 import {
   UserPlus,
   QrCode,

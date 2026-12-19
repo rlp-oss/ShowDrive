@@ -1,4 +1,4 @@
-import { StreamingPlaylistItem } from '../types/index.js';
+import { StreamingPlaylistItem } from '../../types/index.js';
 import { containsExplicitAdultContent, parseYouTubeUrl } from './youtubeParser.js';
 
 export type MultiPlatformSource =

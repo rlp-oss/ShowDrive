@@ -9,7 +9,7 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 import { TRIVIA_DATABASE } from './src/data/triviaPacks.js';
 import { KARAOKE_CATALOG } from './src/data/karaokeCatalog.js';
-import { isWsActionAllowed, resolveRolePermissions } from './src/utils/authPermissions.js';
+import { isWsActionAllowed, resolveRolePermissions } from './src/utils/core/authPermissions.js';
 import {
   generateVenueHostCode,
   generateQrActivationToken,
@@ -18,7 +18,7 @@ import {
   normalizeNameForComparison,
   phoneNumbersMatch,
   deriveAuthMethod,
-} from './src/server/hostRosterUtils.js';
+} from './src/server/core/hostRosterUtils.js';
 import {
   type StoredHostScheduleShowType,
   type StoredHostScheduleStatus,
@@ -32,15 +32,15 @@ import {
   sortHostSchedules,
   shiftsBelongToSameHost,
   shiftsOverlapInTime,
-} from './src/server/scheduleUtils.js';
+} from './src/server/core/scheduleUtils.js';
 import {
   parseYouTubeUrl,
   searchYouTubeVideos,
   isYouTubeDataApiConfigured,
   validateSongSubmissionSafety,
   containsExplicitAdultContent,
-} from './src/server/youtubeParser.js';
-import { parseMultiPlatformMusicUrl } from './src/server/streamingMusicParser.js';
+} from './src/server/media/youtubeParser.js';
+import { parseMultiPlatformMusicUrl } from './src/server/media/streamingMusicParser.js';
 import {
   STRIPE_PLAN_CATALOG,
   FREE_PLAN_ACCESS_LIMITS,
@@ -63,7 +63,7 @@ import {
   cancelStripeSubscriptionNow,
   cancelStripeSubscriptionAtPeriodEnd,
   issueStripeRefundForCustomer,
-} from './src/server/stripeService.js';
+} from './src/server/payments/stripeService.js';
 import {
   runTroubleshooterAgent,
   isGeminiTroubleshooterConfigured,
@@ -73,27 +73,27 @@ import {
   type ServerHealthSnapshot,
   type TroubleshooterTurn,
   type TroubleshooterDiagnosis,
-} from './src/server/troubleshooterAgent.js';
+} from './src/server/ai/troubleshooterAgent.js';
 import {
   runShowDriveHelpAgent,
   type HelpAgentTurn,
   type HelpAgentContext,
-} from './src/server/helpGuideAgent.js';
+} from './src/server/ai/helpGuideAgent.js';
 import {
   generateFactCheckedGameShowQuestions,
   type GameShowDifficulty,
-} from './src/server/gameShowEngine.js';
+} from './src/server/ai/gameShowEngine.js';
 import {
   SHOWDRIVE_EMAILS,
   sendShowDriveEmail,
   resolveInboundMailboxForTopic,
-} from './src/server/emailService.js';
+} from './src/server/core/emailService.js';
 import {
   createRecordingSessionsRouter,
   getCurrentLiveEngineerOffer,
   handleRecordingSessionCheckoutCompleted,
   handleStripeConnectAccountUpdated,
-} from './src/server/recordingSessionsRouter.js';
+} from './src/server/routes/recordingSessionsRouter.js';
 
 import {
   RoomState,
@@ -163,12 +163,12 @@ import {
   parseRawMigrationText,
   buildSingerProfilesFromMigration,
   exportSingerProfilesToCSV,
-} from './src/utils/singerMigrationEngine.js';
+} from './src/utils/integrations/singerMigrationEngine.js';
 import {
   renderSupportPageHtml,
   renderPrivacyPolicyPageHtml,
   renderTermsOfServicePageHtml,
-} from './src/server/legalPages.js';
+} from './src/server/core/legalPages.js';
 
 import {
   initPostgres,
@@ -199,7 +199,7 @@ import {
   findSubscriptionUserByCustomerIdInPg,
   deleteUserFromPg,
   deleteSubscriptionFromPg,
-} from './src/server/postgresStore.js';
+} from './src/server/core/postgresStore.js';
 import {
   hashPasswordScrypt,
   verifyPasswordHash,
@@ -214,7 +214,7 @@ import {
   renderPuzzleStageSvg,
   verifyPuzzleChallenge,
   consumeVerifiedPuzzleToken,
-} from './src/server/authSecurity.js';
+} from './src/server/core/authSecurity.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

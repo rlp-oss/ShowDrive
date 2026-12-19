@@ -35,7 +35,7 @@ import {
   Layers,
   Filter,
 } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 export interface DjMusicLibraryBrowserProps {
   onLoadTrackDeckA: (track: DjMusicTrack) => void;

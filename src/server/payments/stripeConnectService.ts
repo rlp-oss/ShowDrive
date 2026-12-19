@@ -4,7 +4,7 @@ import {
   DEFAULT_VENUE_SHARE_PERCENT,
   MAX_VENUE_SHARE_PERCENT,
   clampVenueSharePercent,
-} from '../utils/recordingPricing.js';
+} from '../../utils/integrations/recordingPricing.js';
 import type {
   EngineerMarketplaceConfig,
   EngineerPayoutAccountStatus,
@@ -12,7 +12,7 @@ import type {
   RecordingSessionFormat,
   SessionPriceBreakdown,
   VenuePayoutAccountStatus,
-} from '../types/index.js';
+} from '../../types/index.js';
 
 export const PLATFORM_MARKUP_PERCENT = 30; // Locked: Production Cost + 30% ShowDrive floor
 export const DEFAULT_VENUE_LOCATION_FEE_PERCENT = DEFAULT_VENUE_SHARE_PERCENT; // Fair 15% house location share of overall shoot charge

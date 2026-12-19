@@ -42,15 +42,15 @@ import type {
   RecordingSessionPricing,
   SundayRecordingSubmission,
 } from '../types';
-import { safeFetchJson } from '../utils/apiHelper';
-import { formatMoney, formatDuration as formatSec, getNextWeekSundayIso } from '../utils/formatters';
-import { obsBridgeEngine } from '../utils/obsBridgeEngine';
+import { safeFetchJson } from '../utils/core/apiHelper';
+import { formatMoney, formatDuration as formatSec, getNextWeekSundayIso } from '../utils/core/formatters';
+import { obsBridgeEngine } from '../utils/integrations/obsBridgeEngine';
 import {
   blobToDataUrl,
   createStudioReverbImpulse,
   encodeAudioBufferToWavBlob,
   extractWaveformPeaks,
-} from '../utils/wavEncoder';
+} from '../utils/audio/wavEncoder';
 import {
   connectAudioPluginChain,
   createAudioPlugin,
@@ -61,7 +61,7 @@ import {
   type JamAudioOutputBus,
   type JamVideoInputSource,
   type VideoPluginInstance,
-} from '../utils/jamPatchbayEngine';
+} from '../utils/integrations/jamPatchbayEngine';
 import { JamStudioPatchbay, type PatchbayTab } from './JamStudioPatchbay';
 import { EngineerPayoutsPanel } from './EngineerPayoutsPanel';
 import { ExternalDawBridge } from './ExternalDawBridge';

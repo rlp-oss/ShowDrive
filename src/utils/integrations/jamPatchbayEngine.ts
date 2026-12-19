@@ -1,4 +1,4 @@
-import { createStudioReverbImpulse } from './wavEncoder';
+import { createStudioReverbImpulse } from '../audio/wavEncoder';
 
 export type InputInstrumentRole = 'vocal' | 'guitar' | 'bass' | 'drums' | 'keys' | 'aux';
 export type OutputBusRole = 'main_pa' | 'stage_monitor' | 'headphones' | 'stream_bus';

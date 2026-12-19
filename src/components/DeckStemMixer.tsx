@@ -33,9 +33,9 @@ import {
   isFullMixUnity,
   toggleIsolateStem,
   toggleMuteStem,
-} from '../utils/stemSeparationEngine';
-import { AiStemProgressState } from '../utils/aiStemSeparator';
-import { SavedStemCatalogEntry } from '../utils/stemCatalogDb';
+} from '../utils/audio/stemSeparationEngine';
+import { AiStemProgressState } from '../utils/audio/aiStemSeparator';
+import { SavedStemCatalogEntry } from '../utils/audio/stemCatalogDb';
 
 interface DeckStemMixerProps {
   deck: 'A' | 'B';

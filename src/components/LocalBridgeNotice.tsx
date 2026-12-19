@@ -22,7 +22,7 @@ import {
   stopBridgeAutoPolling,
   subscribeToOpenLocalBridgeGuide,
   useLocalBridgeStatus,
-} from '../utils/localBridgeStatus';
+} from '../utils/integrations/localBridgeStatus';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { hasDawBridgeAccess } from '../data/subscriptionPlans';
 import type { HostSubscriptionStatus } from '../types';

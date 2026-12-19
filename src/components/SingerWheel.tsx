@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { WheelCandidate, WheelGameState, WheelPrizeTier } from '../types';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 import { Sparkles, Trophy, Award, Gift, Flame, CheckCircle2, Scale } from 'lucide-react';
 
 interface SingerWheelProps {

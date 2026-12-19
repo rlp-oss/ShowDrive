@@ -31,7 +31,7 @@ import {
   signInWithGoogleAccount,
   GoogleDriveDomainError,
   loadRuntimeGoogleConfig,
-} from '../utils/googleDriveScanner';
+} from '../utils/storage/googleDriveScanner';
 import { saveUserProfile } from '../services/storageApi';
 import { PuzzleGateModal } from './SliderPuzzleChallenge';
 

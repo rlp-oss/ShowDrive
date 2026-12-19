@@ -1,5 +1,5 @@
-import type { DjAudioSource, DjDeckTrack } from '../types';
-import { readMigratedStorageItem } from './brandMigration';
+import type { DjAudioSource, DjDeckTrack } from '../../types';
+import { readMigratedStorageItem } from '../core/brandMigration';
 
 export const DUAL_DECK_STORAGE_KEY = 'showdrive_dj_dual_deck_v1';
 export const DUAL_DECK_LEGACY_STORAGE_KEY = 'crowdpilot_dj_dual_deck_v1';
@@ -76,7 +76,7 @@ export const STARTER_DJ_TRACKS: DjDeckTrack[] = [
   },
 ];
 
-export { formatDuration as formatClock } from './formatters';
+export { formatDuration as formatClock } from '../core/formatters';
 
 export function getSourceLabel(source: DjAudioSource): string {
   switch (source) {

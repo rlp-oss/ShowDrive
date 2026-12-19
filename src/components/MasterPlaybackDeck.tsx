@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback } from 'react';
 import { SongRequest, SongStatus, VdjStageState } from '../types';
-import { autopilotAudioEngine } from '../utils/audio';
-import { formatDuration as formatClock } from '../utils/formatters';
+import { autopilotAudioEngine } from '../utils/audio/audio';
+import { formatDuration as formatClock } from '../utils/core/formatters';
 import {
   Play,
   Pause,
@@ -42,7 +42,7 @@ import {
   subscribeToNormalizationPrefs,
   subscribeToTrackTrims,
   updateNormalizationPrefs,
-} from '../utils/volumeNormalizationEngine';
+} from '../utils/audio/volumeNormalizationEngine';
 
 declare global {
   interface Window {

@@ -19,7 +19,7 @@ import {
   Bookmark,
   MonitorPlay,
 } from 'lucide-react';
-import { obsBridgeEngine, ObsBridgeState } from '../utils/obsBridgeEngine';
+import { obsBridgeEngine, ObsBridgeState } from '../utils/integrations/obsBridgeEngine';
 
 interface ObsStudioPanelProps {
   roomCode?: string;

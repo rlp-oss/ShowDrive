@@ -19,14 +19,14 @@ import {
   Pencil,
   Save,
 } from 'lucide-react';
-import { STEM_LIST, StemId } from '../utils/stemSeparationEngine';
+import { STEM_LIST, StemId } from '../utils/audio/stemSeparationEngine';
 import {
   SavedStemCatalogEntry,
   formatStorageBytes,
   searchStemCatalog,
-} from '../utils/stemCatalogDb';
+} from '../utils/audio/stemCatalogDb';
 import { TrackStatusPills } from './TrackStatusPill';
-import { formatDuration } from '../utils/formatters';
+import { formatDuration } from '../utils/core/formatters';
 
 interface StemVaultPanelProps {
   entries: SavedStemCatalogEntry[];

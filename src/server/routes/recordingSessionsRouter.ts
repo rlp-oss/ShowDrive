@@ -2,11 +2,11 @@ import express, { Request, Response, Router } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { sendShowDriveEmail, SHOWDRIVE_EMAILS, type SendShowDriveEmailResult } from './emailService.js';
-import { runCopyrightInfringementScan } from './copyrightScanner.js';
-import { isStripeConfigured, resolveSafeAppBaseUrl } from './stripeService.js';
-import { escapeHtml } from '../utils/escapeHtml.js';
-import { formatMoney } from '../utils/formatters.js';
+import { sendShowDriveEmail, SHOWDRIVE_EMAILS, type SendShowDriveEmailResult } from '../core/emailService.js';
+import { runCopyrightInfringementScan } from '../ai/copyrightScanner.js';
+import { isStripeConfigured, resolveSafeAppBaseUrl } from '../payments/stripeService.js';
+import { escapeHtml } from '../../utils/core/escapeHtml.js';
+import { formatMoney } from '../../utils/core/formatters.js';
 import {
   DEFAULT_ENGINEER_ACCOUNT,
   DEFAULT_ENGINEER_MARKETPLACE,
@@ -25,7 +25,7 @@ import {
   releaseVenueLocationPayoutTransfer,
   syncConnectAccountFromStripe,
   verifyRecordingSessionCheckout,
-} from './stripeConnectService.js';
+} from '../payments/stripeConnectService.js';
 import type {
   EngineerLiveOfferBroadcast,
   EngineerPayoutAccountStatus,
@@ -39,7 +39,7 @@ import type {
   SundayRecordingSubmission,
   TrialMeteredMetric,
   VenuePayoutAccountStatus,
-} from '../types/index.js';
+} from '../../types/index.js';
 
 export interface TrialQuotaCheckResult {
   allowed: boolean;

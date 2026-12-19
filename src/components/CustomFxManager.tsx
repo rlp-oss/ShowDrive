@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { CustomFX } from '../types';
 import { Upload, Video, Music, Sparkles, Play, Trash2, Film, Plus, CheckCircle2, AlertCircle } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 interface CustomFxManagerProps {
   customFxList: CustomFX[];

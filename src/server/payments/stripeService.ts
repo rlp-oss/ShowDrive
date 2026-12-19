@@ -6,7 +6,7 @@ import type {
   TrialMeteredMetric,
   TrialPayPerUsePack,
   User,
-} from '../types/index.js';
+} from '../../types/index.js';
 
 export interface ServerStripePlanDefinition {
   id: HostSubscriptionTier;

@@ -1,6 +1,6 @@
 // showdriveSfx.ts — Zero-dependency SFX synthesizer for ShowDrive
 
-import type { SoundEffectTrigger } from '../types';
+import type { SoundEffectTrigger } from '../../types';
 
 export type ShowDriveSfxId =
   | 'winner-fanfare'

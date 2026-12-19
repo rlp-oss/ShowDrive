@@ -9,9 +9,9 @@ import {
   KeyboardShortcutRule,
   ShortcutCategory,
   keyboardShortcutEngine,
-} from '../utils/keyboardShortcutEngine';
-import { soundEngine } from '../utils/audio';
-import { openAppWindow } from '../utils/windowRouter';
+} from '../utils/integrations/keyboardShortcutEngine';
+import { soundEngine } from '../utils/audio/audio';
+import { openAppWindow } from '../utils/core/windowRouter';
 import {
   Keyboard,
   RotateCcw,

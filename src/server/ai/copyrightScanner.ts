@@ -1,6 +1,6 @@
 import { getGeminiClient } from './geminiClient.js';
-import { KARAOKE_CATALOG } from '../data/karaokeCatalog.js';
-import type { CopyrightScanReport, CopyrightScanSource, CopyrightScanVerdict } from '../types/index.js';
+import { KARAOKE_CATALOG } from '../../data/karaokeCatalog.js';
+import type { CopyrightScanReport, CopyrightScanSource, CopyrightScanVerdict } from '../../types/index.js';
 
 export interface CopyrightScanInput {
   bandName: string;

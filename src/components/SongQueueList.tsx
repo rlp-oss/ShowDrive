@@ -4,7 +4,7 @@ import { Mic2, ThumbsUp, Play, CheckCircle2, Trash2, Music2, Zap, Search, User, 
 import { SmartAutoFillPanel } from './SmartAutoFillPanel';
 import { socketClient } from '../services/socket';
 import { KARAOKE_CATALOG, CatalogSong } from '../data/karaokeCatalog';
-import { openAppWindow } from '../utils/windowRouter';
+import { openAppWindow } from '../utils/core/windowRouter';
 
 interface SongQueueListProps {
   currentSong: SongRequest | null;

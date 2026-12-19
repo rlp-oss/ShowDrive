@@ -17,8 +17,8 @@ import {
   hasCommercialGameShowsAccess,
   hasSundayRecordingAccess,
 } from '../data/subscriptionPlans';
-import { soundEngine } from '../utils/audio';
-import { getVaultSummary } from '../utils/localMediaVaultDb';
+import { soundEngine } from '../utils/audio/audio';
+import { getVaultSummary } from '../utils/storage/localMediaVaultDb';
 import {
   OUTPUT_ROLE_GROUPS,
   STAGE_OUTPUT_ROLES,
@@ -33,7 +33,7 @@ import {
   openOutputWindow,
   saveVideoOutputConfig,
   subscribeToVideoOutputConfig,
-} from '../utils/videoOutputRouter';
+} from '../utils/integrations/videoOutputRouter';
 import {
   X,
   User as UserIcon,

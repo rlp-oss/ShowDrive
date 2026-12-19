@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { VenueDeal, PromotionsReceipt, UserRole } from '../types';
 import { STANDARD_VENUE_DEALS } from '../data/venueDeals';
 import { PrivacyContactButton } from './PrivacyContactButton';
-import { openSafeDownloadOrLink } from '../utils/windowRouter';
+import { openSafeDownloadOrLink } from '../utils/core/windowRouter';
 
 interface PromotionsReceiptModalProps {
   isOpen: boolean;

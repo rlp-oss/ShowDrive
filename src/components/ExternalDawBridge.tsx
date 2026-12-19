@@ -23,7 +23,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import type { SundayRecordingSubmission } from '../types';
-import { encodeAudioBufferToWavBlob, extractWaveformPeaks } from '../utils/wavEncoder';
+import { encodeAudioBufferToWavBlob, extractWaveformPeaks } from '../utils/audio/wavEncoder';
 import {
   EXTERNAL_DAW_PROFILES,
   ExternalDawBridgeConfig,
@@ -36,9 +36,9 @@ import {
   loadExternalDawConfig,
   playLiveSyncClapPulse,
   saveExternalDawConfig,
-} from '../utils/externalDawBridge';
+} from '../utils/integrations/externalDawBridge';
 import { LocalBridgeCalloutBanner, LocalBridgeStatusPill } from './LocalBridgeNotice';
-import { formatDuration as formatSec } from '../utils/formatters';
+import { formatDuration as formatSec } from '../utils/core/formatters';
 
 export interface ExternalDawStemEntry {
   id: string;

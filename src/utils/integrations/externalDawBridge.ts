@@ -1,4 +1,4 @@
-import { encodeAudioBufferToWavBlob } from './wavEncoder';
+import { encodeAudioBufferToWavBlob } from '../audio/wavEncoder';
 
 export type ExternalDawProfileId =
   | 'ableton'

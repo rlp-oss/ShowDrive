@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { SocialPost, SocialProfile, User } from '../types';
 import { Users, Heart, MessageSquare, Send, Sparkles, Disc, Mic, Award, Share2, Plus, Calendar, Radio, ThumbsUp } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 interface SocialHubProps {
   posts: SocialPost[];

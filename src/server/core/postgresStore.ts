@@ -7,7 +7,7 @@ import type {
   TrackFormat,
   MediaSourceType,
   HostSubscriptionStatus,
-} from '../types/index.js';
+} from '../../types/index.js';
 
 export interface EncryptedEnvelopeRecord {
   iv: string;

@@ -6,7 +6,7 @@ import {
   normalizePhoneDigits,
   normalizeVenueHostCode,
   phoneNumbersMatch,
-} from '../server/hostRosterUtils';
+} from '../../server/core/hostRosterUtils';
 import {
   addDaysToIsoDate,
   isValidIsoDate,
@@ -15,13 +15,13 @@ import {
   shiftsBelongToSameHost,
   shiftsOverlapInTime,
   sortHostSchedules,
-} from '../server/scheduleUtils';
+} from '../../server/core/scheduleUtils';
 import {
   formatClock,
   getSourceLabel,
   isProgrammaticallyMixable,
   STARTER_DJ_TRACKS,
-} from './dualDeckHelpers';
+} from '../audio/dualDeckHelpers';
 
 test('generateVenueHostCode generates SDH-XXXX-XXXX format', () => {
   const code = generateVenueHostCode();

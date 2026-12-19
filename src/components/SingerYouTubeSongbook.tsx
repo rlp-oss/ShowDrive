@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import type { SingerSavedSong, SongRequest } from '../types';
-import { formatPositiveDuration } from '../utils/formatters';
+import { formatPositiveDuration } from '../utils/core/formatters';
 import {
   Youtube,
   Link2,

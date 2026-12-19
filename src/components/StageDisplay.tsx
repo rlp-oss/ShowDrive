@@ -5,8 +5,8 @@ import { socketClient } from '../services/socket';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
-import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/webcamEngine';
-import { openAppWindow } from '../utils/windowRouter';
+import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/integrations/webcamEngine';
+import { openAppWindow } from '../utils/core/windowRouter';
 import {
   IdentifyScreensPayload,
   OUTPUT_ROLE_GROUPS,
@@ -17,7 +17,7 @@ import {
   loadVideoOutputConfig,
   subscribeToIdentifyScreens,
   subscribeToVideoOutputConfig,
-} from '../utils/videoOutputRouter';
+} from '../utils/integrations/videoOutputRouter';
 import {
   OfflineNetworkConfig,
   buildWifiQrPayload,
@@ -25,13 +25,13 @@ import {
   resolveLocalGuestJoinUrl,
   saveOfflineNetworkConfig,
   subscribeToOfflineNetworkConfig,
-} from '../utils/offlineResilienceDb';
+} from '../utils/storage/offlineResilienceDb';
 import {
   NormalizationPreferences,
   computeUniversalRoomScalar,
   loadNormalizationPrefs,
   subscribeToNormalizationPrefs,
-} from '../utils/volumeNormalizationEngine';
+} from '../utils/audio/volumeNormalizationEngine';
 import { QRCodeSVG } from 'qrcode.react';
 import confetti from 'canvas-confetti';
 

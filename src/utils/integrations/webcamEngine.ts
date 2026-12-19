@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { HostWebcamConfig, WebcamStageFilter, WebcamSourceType } from '../types';
+import { HostWebcamConfig, WebcamStageFilter, WebcamSourceType } from '../../types';
 
 export interface ConnectedVideoDevice {
   deviceId: string;

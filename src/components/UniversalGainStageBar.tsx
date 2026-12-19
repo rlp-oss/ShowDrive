@@ -6,9 +6,9 @@ import {
   loadNormalizationPrefs,
   subscribeToNormalizationPrefs,
   updateNormalizationPrefs,
-} from '../utils/volumeNormalizationEngine';
+} from '../utils/audio/volumeNormalizationEngine';
 import { SlidersHorizontal, ShieldCheck, RotateCcw, ChevronDown, RefreshCw } from 'lucide-react';
-import { autopilotAudioEngine } from '../utils/audio';
+import { autopilotAudioEngine } from '../utils/audio/audio';
 
 export const UniversalGainStageBar: React.FC = () => {
   const [prefs, setPrefs] = useState<NormalizationPreferences>(() => loadNormalizationPrefs());

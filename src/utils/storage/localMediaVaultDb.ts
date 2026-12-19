@@ -1,4 +1,4 @@
-import type { MediaDatabase, MediaTrack, Playlist } from '../types';
+import type { MediaDatabase, MediaTrack, Playlist } from '../../types';
 
 const DB_NAME = 'CrowdPilotMediaVaultV1';
 const DB_VERSION = 1;

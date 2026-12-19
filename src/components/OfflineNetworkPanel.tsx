@@ -14,9 +14,9 @@ import {
   saveOfflineNetworkConfig,
   subscribeToOfflineNetworkConfig,
   subscribeToOutbox,
-} from '../utils/offlineResilienceDb';
+} from '../utils/storage/offlineResilienceDb';
 import { socketClient, TransportStatusSnapshot } from '../services/socket';
-import { openAppWindow } from '../utils/windowRouter';
+import { openAppWindow } from '../utils/core/windowRouter';
 import {
   Wifi,
   WifiOff,

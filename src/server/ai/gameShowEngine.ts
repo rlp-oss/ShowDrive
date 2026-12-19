@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { getGeminiClient } from './geminiClient.js';
-import type { EraTarget, TriviaQuestion, TriviaTopic } from '../types/index.js';
+import type { EraTarget, TriviaQuestion, TriviaTopic } from '../../types/index.js';
 
 export type GameShowDifficulty = 'mixed' | 'easy' | 'medium' | 'hard';
 

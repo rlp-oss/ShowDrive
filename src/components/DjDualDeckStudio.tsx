@@ -66,9 +66,9 @@ import {
   ConnectedMidiDevice,
   VdjStageState,
 } from '../types';
-import { midiControllerEngine } from '../utils/midiControllerEngine';
-import { soundEngine } from '../utils/audio';
-import { readMigratedStorageItem } from '../utils/brandMigration';
+import { midiControllerEngine } from '../utils/integrations/midiControllerEngine';
+import { soundEngine } from '../utils/audio/audio';
+import { readMigratedStorageItem } from '../utils/core/brandMigration';
 import {
   DUAL_DECK_LEGACY_STORAGE_KEY,
   DUAL_DECK_STORAGE_KEY,
@@ -79,7 +79,7 @@ import {
   getSourceLabel,
   isProgrammaticallyMixable,
   loadSavedVdjOffsets,
-} from '../utils/dualDeckHelpers';
+} from '../utils/audio/dualDeckHelpers';
 import { MidiControllerModal } from './MidiControllerModal';
 import {
   isPersistentFolderSupported,
@@ -91,11 +91,11 @@ import {
   SavedFolderInfo,
   ScannedLocalMediaEntry,
   FolderScanProgress,
-} from '../utils/localFolderStorage';
+} from '../utils/storage/localFolderStorage';
 import {
   registerLocalMediaSource,
   findLocalMediaSource,
-} from '../utils/sharedLocalMediaRegistry';
+} from '../utils/storage/sharedLocalMediaRegistry';
 import {
   LOUDNESS_TARGETS,
   LoudnessTargetPreset,
@@ -112,7 +112,7 @@ import {
   subscribeToNormalizationPrefs,
   subscribeToTrackTrims,
   updateNormalizationPrefs,
-} from '../utils/volumeNormalizationEngine';
+} from '../utils/audio/volumeNormalizationEngine';
 import {
   DeckStemsState,
   StemId,
@@ -122,13 +122,13 @@ import {
   createWebAudioStemMatrix,
   isFullMixUnity,
   toggleIsolateStem,
-} from '../utils/stemSeparationEngine';
+} from '../utils/audio/stemSeparationEngine';
 import {
   AiStemProgressState,
   cancelActiveAiStemSeparation,
   getCachedAiStems,
   separateTrackWithAiDemucs,
-} from '../utils/aiStemSeparator';
+} from '../utils/audio/aiStemSeparator';
 import {
   SavedStemCatalogEntry,
   buildTrackStemKey,
@@ -138,8 +138,8 @@ import {
   saveSeparatedStemsToCatalog,
   subscribeToStemCatalog,
   updateStemCatalogMetadata,
-} from '../utils/stemCatalogDb';
-import { AiStemDeckPlayer } from '../utils/aiStemPlaybackEngine';
+} from '../utils/audio/stemCatalogDb';
+import { AiStemDeckPlayer } from '../utils/audio/aiStemPlaybackEngine';
 import { DeckStemMixer } from './DeckStemMixer';
 import { StemVaultPanel } from './StemVaultPanel';
 import { DualDeckSingerRotationPanel, DualDeckWorkflowMode } from './DualDeckSingerRotationPanel';
@@ -155,7 +155,7 @@ import {
   createDefaultDeckBeatGrid,
   detectLocalAudioBpmAndGrid,
   loadRoomEqProfile,
-} from '../utils/beatGridAndRoomEq';
+} from '../utils/audio/beatGridAndRoomEq';
 import { Layers } from 'lucide-react';
 
 export type ShowDriveWorkflowMode = DualDeckWorkflowMode;

@@ -27,7 +27,7 @@ import {
   Flame,
   Volume2,
 } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 interface SingerBingoJackpotHostProps {
   state?: SingerBingoJackpotGameState;

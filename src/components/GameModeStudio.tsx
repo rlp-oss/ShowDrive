@@ -22,7 +22,7 @@ import { KaraokeCompetitionHost } from './KaraokeCompetitionHost';
 import { HostPollController } from './HostPollController';
 import { Leaderboard } from './Leaderboard';
 import { socketClient } from '../services/socket';
-import { soundEngine, SFX_PAD } from '../utils/audio';
+import { soundEngine, SFX_PAD } from '../utils/audio/audio';
 import {
   Gamepad2,
   ChevronDown,

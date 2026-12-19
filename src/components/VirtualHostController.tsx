@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { VirtualHostConfig } from '../types';
 import { Mic, Radio, Sparkles, Volume2, Wand2, Power, Settings2, Play, Check } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 interface VirtualHostControllerProps {
   virtualHostConfig: VirtualHostConfig;

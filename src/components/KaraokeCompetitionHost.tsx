@@ -29,7 +29,7 @@ import {
   ArrowRight,
   Sliders,
 } from 'lucide-react';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 interface KaraokeCompetitionHostProps {
   competition: KaraokeCompetition;

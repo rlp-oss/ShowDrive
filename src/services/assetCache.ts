@@ -1,6 +1,6 @@
 import { SoundPadAssignment, TriviaQuestion, TriviaTopic, EraTarget } from '../types';
 import { TRIVIA_DATABASE } from '../data/triviaPacks';
-import { safeFetchJson } from '../utils/apiHelper';
+import { safeFetchJson } from '../utils/core/apiHelper';
 
 export const ASSET_CACHE_DB_NAME = 'crowdpilot_asset_cache';
 export const ASSET_CACHE_DB_VERSION = 1;

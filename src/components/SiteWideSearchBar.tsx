@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
 import { DjMusicTrack, loadAllDjTracks } from '../data/djMusicLibrary';
 import { DjDeckTrack, MediaTrack, Playlist } from '../types';
-import { soundEngine } from '../utils/audio';
-import { idbGetAllPlaylists, readCachedPlaylistTracks } from '../utils/localMediaVaultDb';
-import { formatPositiveDuration } from '../utils/formatters';
+import { soundEngine } from '../utils/audio/audio';
+import { idbGetAllPlaylists, readCachedPlaylistTracks } from '../utils/storage/localMediaVaultDb';
+import { formatPositiveDuration } from '../utils/core/formatters';
 import {
   Search,
   X,

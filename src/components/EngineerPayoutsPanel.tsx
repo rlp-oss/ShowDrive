@@ -17,7 +17,7 @@ import {
   Radio,
   FileSignature,
 } from 'lucide-react';
-import { readMigratedStorageItem } from '../utils/brandMigration';
+import { readMigratedStorageItem } from '../utils/core/brandMigration';
 import type {
   EngineerMarketplaceConfig,
   EngineerPayoutAccountStatus,

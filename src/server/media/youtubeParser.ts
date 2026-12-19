@@ -1,4 +1,4 @@
-import { StreamingPlaylistItem } from '../types/index.js';
+import { StreamingPlaylistItem } from '../../types/index.js';
 
 const ALLOWED_YOUTUBE_HOSTS = new Set([
   'youtube.com',

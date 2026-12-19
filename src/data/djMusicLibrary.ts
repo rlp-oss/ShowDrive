@@ -1,5 +1,5 @@
 import { TrackFormat } from '../types';
-import { readMigratedStorageItem } from '../utils/brandMigration';
+import { readMigratedStorageItem } from '../utils/core/brandMigration';
 
 export interface DjMusicTrack {
   id: string;

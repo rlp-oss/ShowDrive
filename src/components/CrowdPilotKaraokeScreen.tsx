@@ -6,8 +6,8 @@ import {
   User,
 } from '../types';
 import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
-import { openAppWindow } from '../utils/windowRouter';
-import { formatDuration as formatSec } from '../utils/formatters';
+import { openAppWindow } from '../utils/core/windowRouter';
+import { formatDuration as formatSec } from '../utils/core/formatters';
 import {
   Mic2,
   Tv,
@@ -46,7 +46,7 @@ import {
 import { DraggableModalWrapper, ModalNavItem } from './DraggableModalWrapper';
 import { NewSingerRegistrationModal } from './NewSingerRegistrationModal';
 import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
-import { soundEngine } from '../utils/audio';
+import { soundEngine } from '../utils/audio/audio';
 
 export interface CrowdPilotKaraokeScreenProps {
   roomState: RoomState;

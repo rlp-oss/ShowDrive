@@ -29,7 +29,7 @@ import {
   computeBeatPhase,
   runAutoRoomTuningCalibration,
   saveRoomEqProfile,
-} from '../utils/beatGridAndRoomEq';
+} from '../utils/audio/beatGridAndRoomEq';
 import { DeckVisualViewMode } from './DeckBeatGridVisualizer';
 
 interface BeatMatchPhaseBarProps {

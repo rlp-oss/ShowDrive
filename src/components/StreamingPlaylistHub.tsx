@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 
 import { PendingLibraryTrackLoad } from './HostTrackLoadModal';
-import { formatDuration } from '../utils/formatters';
+import { formatDuration } from '../utils/core/formatters';
 
 interface StreamingPlaylistHubProps {
   playback: StreamingPlaybackControls;

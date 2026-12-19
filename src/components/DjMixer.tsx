@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { SongRequest, CustomFX } from '../types';
-import { soundEngine, autopilotAudioEngine, FillerGenre } from '../utils/audio';
+import { soundEngine, autopilotAudioEngine, FillerGenre } from '../utils/audio/audio';
 import { DjMusicTrack, INITIAL_DJ_MUSIC_TRACKS } from '../data/djMusicLibrary';
 import { DjMusicLibraryBrowser } from './DjMusicLibraryBrowser';
 import {

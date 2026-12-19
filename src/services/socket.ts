@@ -1,5 +1,5 @@
 import { WsMessage, RoomState } from '../types';
-import { soundEngine, playVirtualHostAnnouncement } from '../utils/audio';
+import { soundEngine, playVirtualHostAnnouncement } from '../utils/audio/audio';
 import {
   OFFLINE_ROOM_SYNC_CHANNEL,
   OfflineNetworkConfig,
@@ -17,7 +17,7 @@ import {
   subscribeToOfflineNetworkConfig,
   subscribeToOutbox,
   updateOutboxEntryStatus,
-} from '../utils/offlineResilienceDb';
+} from '../utils/storage/offlineResilienceDb';
 
 type StateListener = (state: RoomState) => void;
 type ReactionListener = (emoji: string, sender: string) => void;
