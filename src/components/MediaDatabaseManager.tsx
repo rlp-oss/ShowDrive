@@ -2279,7 +2279,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       singerName: 'DJ Vault Selection',
       keyShift: 0,
       notes: `Source: ${track.format.toUpperCase()} (${track.filePath || track.folderUrl})`,
-      streamUrl: youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : undefined,
+      streamUrl: track.streamUrl || (youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : undefined),
       youtubeId,
       durationSec: track.durationSec,
       source:

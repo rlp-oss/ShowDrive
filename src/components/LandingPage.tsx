@@ -1567,6 +1567,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
           </div>
 
+          <div className="p-4 rounded-2xl border border-cyan-500/30 bg-cyan-950/20 text-xs text-neutral-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span className="font-bold text-cyan-200">Fair Pricing by Simultaneous Live Rooms:</span>{' '}
+              Solo DJs &amp; KJs working 6+ bars a week save <strong className="text-white">unlimited venue profiles</strong> on one flat plan (1 live show at a time). Multi-host companies &amp; bar groups running simultaneous shows get <strong className="text-white">3 concurrent live rooms</strong> on Commercial Business, plus <strong className="text-cyan-300">+$25 CAD/mo</strong> per extra simultaneous room.
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {HOST_SUBSCRIPTION_PLANS.map((plan) => (
               <div
@@ -1589,6 +1596,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <span className="text-2xl font-bold text-white">{plan.price}</span>
                     <span className="text-xs text-neutral-400 ml-1">{plan.period}</span>
                   </div>
+                  {plan.simultaneousRoomsLabel && (
+                    <p className="text-[11px] font-semibold text-cyan-300">
+                      {plan.simultaneousRoomsLabel}
+                    </p>
+                  )}
                   <ul className="space-y-1.5 pt-3 border-t border-neutral-800 text-xs text-neutral-300">
                     {plan.features.slice(0, 4).map((f, idx) => (
                       <li key={idx} className="flex items-start gap-2">

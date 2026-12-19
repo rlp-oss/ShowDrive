@@ -153,6 +153,7 @@ async function createSchema(activePool: Pool): Promise<void> {
       source TEXT NOT NULL DEFAULT 'local',
       disc_id TEXT,
       file_size_bytes BIGINT,
+      stream_url TEXT,
       added_at BIGINT NOT NULL,
       is_archived BOOLEAN NOT NULL DEFAULT FALSE,
       archived_at BIGINT,
@@ -160,6 +161,7 @@ async function createSchema(activePool: Pool): Promise<void> {
     );
 
     ALTER TABLE cp_media_tracks ADD COLUMN IF NOT EXISTS category TEXT;
+    ALTER TABLE cp_media_tracks ADD COLUMN IF NOT EXISTS stream_url TEXT;
 
     CREATE INDEX IF NOT EXISTS idx_cp_tracks_db_archived ON cp_media_tracks (database_id, is_archived);
     CREATE INDEX IF NOT EXISTS idx_cp_tracks_format ON cp_media_tracks (format);
@@ -409,6 +411,7 @@ function mapTrackRow(r: any): MediaTrack {
     databaseId: r.database_id,
     discId: r.disc_id || undefined,
     fileSizeBytes: r.file_size_bytes !== null && r.file_size_bytes !== undefined ? Number(r.file_size_bytes) : undefined,
+    streamUrl: r.stream_url || undefined,
     addedAt: Number(r.added_at),
     isArchived: Boolean(r.is_archived),
     archivedAt: r.archived_at !== null && r.archived_at !== undefined ? Number(r.archived_at) : undefined,
@@ -517,9 +520,9 @@ export async function bulkInsertTracksToPg(
 
     for (let i = 0; i < batch.length; i++) {
       const t = batch[i];
-      const base = i * 20;
+      const base = i * 21;
       placeholders.push(
-        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16}, $${base + 17}, $${base + 18}, $${base + 19}, $${base + 20})`
+        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16}, $${base + 17}, $${base + 18}, $${base + 19}, $${base + 20}, $${base + 21})`
       );
       values.push(
         t.id,
@@ -539,6 +542,7 @@ export async function bulkInsertTracksToPg(
         t.source || 'local',
         t.discId ?? null,
         t.fileSizeBytes !== undefined && Number.isFinite(t.fileSizeBytes) ? Math.floor(t.fileSizeBytes) : null,
+        t.streamUrl ?? null,
         t.addedAt || Date.now(),
         Boolean(t.isArchived),
         t.archivedAt ?? null
@@ -548,11 +552,13 @@ export async function bulkInsertTracksToPg(
     const insertRes = await pool.query(
       `INSERT INTO cp_media_tracks (
          id, database_id, path_key, title, artist, format, category, folder_url, file_path,
-         song_key, bpm, genre, era, duration_sec, source, disc_id, file_size_bytes,
+         song_key, bpm, genre, era, duration_sec, source, disc_id, file_size_bytes, stream_url,
          added_at, is_archived, archived_at
        )
        VALUES ${placeholders.join(', ')}
-       ON CONFLICT (database_id, path_key) DO NOTHING`,
+       ON CONFLICT (database_id, path_key) DO UPDATE SET
+         stream_url = COALESCE(EXCLUDED.stream_url, cp_media_tracks.stream_url),
+         file_size_bytes = COALESCE(EXCLUDED.file_size_bytes, cp_media_tracks.file_size_bytes)`,
       values
     );
     addedCount += insertRes.rowCount || 0;

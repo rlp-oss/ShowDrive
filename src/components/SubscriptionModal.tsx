@@ -1712,6 +1712,18 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 </div>
               )}
 
+              {/* FAIR SIMULTANEOUS ROOM PRICING BANNER */}
+              <div className="p-3.5 rounded-2xl bg-cyan-950/25 border border-cyan-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-cyan-200">
+                    Billed by Simultaneous Live Rooms — Never Per Bar Visited
+                  </div>
+                  <p className="text-[11px] text-neutral-300 leading-relaxed">
+                    Working 6 different bars a week? Save <strong className="text-white">unlimited venue profiles</strong> on one flat solo plan (1 live show at a time). Multi-host agencies &amp; bar groups running shows at the exact same time get <strong className="text-white">3 simultaneous live rooms</strong> on Commercial Business, plus <strong className="text-cyan-300">+$25 CAD/mo</strong> per additional simultaneous room.
+                  </p>
+                </div>
+              </div>
+
               {/* TIER SELECTION CARDS */}
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -1772,6 +1784,11 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                               </>
                             )}
                           </div>
+                          {plan.simultaneousRoomsLabel && (
+                            <div className="inline-block px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-semibold text-cyan-300">
+                              {plan.simultaneousRoomsLabel}
+                            </div>
+                          )}
                           <p className="text-[11px] text-neutral-400 leading-snug">{plan.tagline}</p>
 
                           <ul className="pt-2 border-t border-neutral-800 space-y-1.5 text-[11px] text-neutral-300">

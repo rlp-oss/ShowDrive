@@ -19,7 +19,9 @@ export interface HostPlanAccessLimits {
   autoRenews: boolean;
   isFreeTrial?: boolean;
   maxGuests: number | null;
-  maxVenues: number | null;
+  maxVenues: number | null; // Saved venue profiles (null = unlimited)
+  maxConcurrentLiveRooms: number; // Simultaneous active live shows/hosts at the exact same time
+  extraConcurrentRoomPriceCad?: number; // Add-on monthly CAD price per extra simultaneous live room/host seat
   maxYoutubeUrlImports?: number | null;
   maxYoutubeSearches?: number | null;
   maxAiTroubleshootMessages?: number | null;
@@ -187,6 +189,7 @@ export interface SubscriptionPlan {
   highlight?: boolean;
   targetAudience: string;
   description: string;
+  simultaneousRoomsLabel?: string;
   features: string[];
   stripePriceId?: string;
 }

@@ -1753,6 +1753,7 @@ function buildAssignedShowHostSubscription(email?: string, assignedVenue?: strin
       autoRenews: false,
       maxGuests: null,
       maxVenues: null,
+      maxConcurrentLiveRooms: 1,
       hostDeckAccess: true,
       youtubeSearch: true,
       multiVenue: false,
@@ -4867,6 +4868,22 @@ function generateUniqueTrackId(): string {
   return `track_${trackIdSequence}_${crypto.randomUUID()}`;
 }
 
+function sanitizeSafeStreamUrl(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== 'string') return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\x00-\x1f\x7f]/.test(trimmed)) return undefined;
+  if (trimmed.startsWith('/api/')) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
   if (!enforceLibraryWriteAccess(req, res, 'library')) return;
   const { databaseId, tracks, category: batchCategory } = req.body;
@@ -4909,6 +4926,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
         normalizeServerMediaCategory(t.category) ||
         normalizedBatchCategory ||
         resolveServerTrackCategory({ ...t, format: detectedFormat, filePath: resolvedFilePath }, db);
+      const safeStreamUrl = sanitizeSafeStreamUrl(t.streamUrl);
 
       if (isPostgresEnabled()) {
         if (batchSeenKeys.has(pathKey)) {
@@ -4924,6 +4942,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
           category: resolvedCategory,
           folderUrl: db.folderUrl,
           filePath: resolvedFilePath,
+          streamUrl: safeStreamUrl,
           key: t.key || 'C Maj',
           bpm: t.bpm || 120,
           genre: t.genre || 'General',
@@ -4951,6 +4970,7 @@ app.post('/api/media/scan-folder', async (req: Request, res: Response) => {
           category: resolvedCategory,
           folderUrl: db.folderUrl,
           filePath: resolvedFilePath,
+          streamUrl: safeStreamUrl,
           key: t.key || 'C Maj',
           bpm: t.bpm || 120,
           genre: t.genre || 'General',

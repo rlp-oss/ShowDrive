@@ -1958,6 +1958,11 @@ export default function App() {
       streamUrl: rawUrl || undefined,
       localObjectUrl: isLocalBlob ? rawUrl : undefined,
       localFileName: track.filePath || track.title,
+      isVideo:
+        track.category === 'video' ||
+        track.format === 'mp4' ||
+        track.format === 'avi' ||
+        track.format === 'wmv',
       genre: track.genre,
       bpm: track.bpm,
       addedAt: Date.now(),
