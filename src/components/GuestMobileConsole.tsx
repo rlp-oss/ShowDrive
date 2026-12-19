@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import {
   RoomState,
   User,
@@ -17,13 +17,18 @@ import { Leaderboard } from './Leaderboard';
 import { RequestSongModal } from './RequestSongModal';
 import { SongRequestSearchDrawer } from './SongRequestSearchDrawer';
 import { SongWishlistModal } from './SongWishlistModal';
-import { SongWishlistManager } from './SongWishlistManager';
 import { SingerWheel } from './SingerWheel';
 import { MonthlyPrizeModal } from './MonthlyPrizeModal';
 import { MusicBingoGuest } from './MusicBingoGuest';
 import { TriviaStandingsOverlay } from './TriviaStandingsOverlay';
 import { SingerYouTubeSongbook } from './SingerYouTubeSongbook';
-import { SundaySessionSingerPortal } from './SundaySessionSingerPortal';
+
+const SongWishlistManager = lazy(() =>
+  import('./SongWishlistManager').then((m) => ({ default: m.SongWishlistManager }))
+);
+const SundaySessionSingerPortal = lazy(() =>
+  import('./SundaySessionSingerPortal').then((m) => ({ default: m.SundaySessionSingerPortal }))
+);
 import { Trophy, HelpCircle, Flame, Sparkles, Send, Megaphone, Eye, Award, BarChart3, CheckCircle2, Star, Crown, Sliders, FileText, Check, ChevronRight, Users, Building2, Tag, Coins, Lock, Zap, QrCode, Key, ShieldCheck, Play, X, RotateCcw, Camera, Video, Youtube, Disc3, Mic2, Clock } from 'lucide-react';
 import { soundEngine } from '../utils/audio/audio';
 import { webcamEngine, WEBCAM_STAGE_FILTERS } from '../utils/integrations/webcamEngine';
@@ -1749,16 +1754,18 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
 
       {/* TAB 3: 3-MONTH AI SONG WISHLIST */}
       {activeTab === 'wishlist' && (
-        <SongWishlistManager
-          wishlist={songWishlist}
-          isHost={false}
-          currentPlayerId={guestPlayerId}
-          onUpvote={onUpvoteWishlist || (() => {})}
-          onOpenWishlistModal={() => {
-            setWishlistDefaultTitle('');
-            setIsWishlistModalOpen(true);
-          }}
-        />
+        <Suspense fallback={<div className="py-10 text-center text-xs text-neutral-400">Loading Song Wishlist…</div>}>
+          <SongWishlistManager
+            wishlist={songWishlist}
+            isHost={false}
+            currentPlayerId={guestPlayerId}
+            onUpvote={onUpvoteWishlist || (() => {})}
+            onOpenWishlistModal={() => {
+              setWishlistDefaultTitle('');
+              setIsWishlistModalOpen(true);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* TAB 4: LIVE HYPE & CHEER PAD */}
@@ -1876,13 +1883,15 @@ export const GuestMobileConsole: React.FC<GuestMobileConsoleProps> = ({
 
       {/* SUNDAY ORIGINAL SONG RECORDING SESSIONS PORTAL */}
       {activeTab === 'sunday_studio' && (
-        <SundaySessionSingerPortal
-          singerId={activeSingerId}
-          singerName={activeSingerName}
-          singerEmail={currentUser?.email}
-          preselectedTier={preselectedRecordingTier}
-          preselectedFormat={preselectedRecordingFormat}
-        />
+        <Suspense fallback={<div className="py-10 text-center text-xs text-neutral-400">Loading Sunday Studio…</div>}>
+          <SundaySessionSingerPortal
+            singerId={activeSingerId}
+            singerName={activeSingerName}
+            singerEmail={currentUser?.email}
+            preselectedTier={preselectedRecordingTier}
+            preselectedFormat={preselectedRecordingFormat}
+          />
+        </Suspense>
       )}
 
       {/* LIVE HOST & STAGE WEBCAM SCREEN */}

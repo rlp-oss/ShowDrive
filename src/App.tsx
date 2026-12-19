@@ -47,18 +47,11 @@ import { readMigratedStorageItem } from './utils/core/brandMigration';
 import { Navbar } from './components/Navbar';
 import { HostTrackLoadModal, PendingLibraryTrackLoad } from './components/HostTrackLoadModal';
 import { UniversalGainStageBar } from './components/UniversalGainStageBar';
-import { StageDisplay } from './components/StageDisplay';
-import { GuestMobileConsole } from './components/GuestMobileConsole';
-import { AuthModal } from './components/AuthModal';
-import { SingerProfileModal } from './components/SingerProfileModal';
 import { VideoFxOverlay } from './components/VideoFxOverlay';
-import { LandingPage } from './components/LandingPage';
-import { SocialHub } from './components/SocialHub';
 import { PromotionsReceiptModal } from './components/PromotionsReceiptModal';
 import { MonthlyPrizeModal } from './components/MonthlyPrizeModal';
 import type { SettingsAdminTab } from './components/SettingsAdminModal';
 import type { ShowDriveWorkflowMode } from './components/DjDualDeckStudio';
-import { VideoSettingsModal } from './components/VideoSettingsModal';
 import { LocalBridgeSetupModal } from './components/LocalBridgeNotice';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import {
@@ -78,7 +71,28 @@ import { ShowDriveHelpAgent } from './components/ShowDriveHelpAgent';
 import type { InstructionalCategoryId, InstructionalQuickAction } from './data/instructionalGuides';
 import { PanelLeftClose, PanelLeftOpen, Clock, Lock, ShieldCheck, Sparkles, Users, Tv2, Disc3, Zap, Gamepad2, Settings, Wifi, WifiOff, ClipboardCheck, Mic2, X, Camera, Video, FolderOpen, Radio, Trophy, Gift, SlidersHorizontal, Wrench, ChevronDown, ChevronRight, CalendarDays, CreditCard, Terminal, BookOpen } from 'lucide-react';
 
-// Code-split heavy host-only workspaces & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
+// Code-split heavy workspaces, separate full-screen views, & admin modals so guests on spotty bar Wi-Fi download a minimal bundle
+const StageDisplay = lazy(() =>
+  import('./components/StageDisplay').then((m) => ({ default: m.StageDisplay }))
+);
+const GuestMobileConsole = lazy(() =>
+  import('./components/GuestMobileConsole').then((m) => ({ default: m.GuestMobileConsole }))
+);
+const LandingPage = lazy(() =>
+  import('./components/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const SocialHub = lazy(() =>
+  import('./components/SocialHub').then((m) => ({ default: m.SocialHub }))
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const SingerProfileModal = lazy(() =>
+  import('./components/SingerProfileModal').then((m) => ({ default: m.SingerProfileModal }))
+);
+const VideoSettingsModal = lazy(() =>
+  import('./components/VideoSettingsModal').then((m) => ({ default: m.VideoSettingsModal }))
+);
 const DjDualDeckStudio = lazy(() =>
   import('./components/DjDualDeckStudio').then((m) => ({ default: m.DjDualDeckStudio }))
 );
@@ -2518,17 +2532,19 @@ export default function App() {
     return (
       <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans p-4">
         <WorkspaceErrorBoundary moduleName="Stage Display Output">
-          <StageDisplay
-            roomState={roomState}
-            isPopoutWindow={true}
-            outputId={popoutOutputConfig.outputId}
-            outputRole={popoutOutputConfig.outputRole}
-            outputFallbackTab={popoutOutputConfig.fallbackTab}
-            outputLabel={popoutOutputConfig.outputLabel}
-            outputAudioMuted={popoutOutputConfig.audioMuted}
-            outputShowWebcam={popoutOutputConfig.showWebcam}
-            outputShowTicker={popoutOutputConfig.showTicker}
-          />
+          <Suspense fallback={<WorkspaceLoader label="Stage Display" />}>
+            <StageDisplay
+              roomState={roomState}
+              isPopoutWindow={true}
+              outputId={popoutOutputConfig.outputId}
+              outputRole={popoutOutputConfig.outputRole}
+              outputFallbackTab={popoutOutputConfig.fallbackTab}
+              outputLabel={popoutOutputConfig.outputLabel}
+              outputAudioMuted={popoutOutputConfig.audioMuted}
+              outputShowWebcam={popoutOutputConfig.showWebcam}
+              outputShowTicker={popoutOutputConfig.showTicker}
+            />
+          </Suspense>
         </WorkspaceErrorBoundary>
         {isVideoOverlayAllowed && (
           <VideoFxOverlay
@@ -2544,38 +2560,44 @@ export default function App() {
   if (currentView === 'landing') {
     return (
       <>
-        <LandingPage
-          onSelectView={setCurrentView}
-          currentUser={currentUser}
-          currentSubscription={currentSubscription}
-          onOpenAuthModal={(role, mode) => openAuthModal(role || 'player', mode || 'login')}
-          onAuthSuccess={handleAuthSuccess}
-          onLogout={handleLogout}
-          onGuestEnter={handleGuestEnter}
-          onQuickDjLogin={handleQuickDjLogin}
-          onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
-          onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
-          onStartHostTrialAuth={handleStartHostTrialFlow}
-          onStartHostCheckoutAuth={handleStartHostCheckoutFlow}
-          onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
-          onOpenComplianceModal={(tab) => setComplianceModalTab(tab || 'terms')}
-          onOpenTutorials={(cat) => setTutorialsModalCategory(cat || 'all')}
-          onOpenHelpAgent={(prompt) => setHelpAgentOpenRequest({ nonce: Date.now(), prompt })}
-        />
-        <AuthModal
-          isOpen={isAuthModalOpen}
-          onClose={() => {
-            setIsAuthModalOpen(false);
-            setHostQrActivationToken(null);
-            setPendingAuthIntent(null);
-          }}
-          onAuthSuccess={handleAuthSuccess}
-          initialRole={authModalRole}
-          initialMode={authModalMode}
-          initialHostQrToken={hostQrActivationToken}
-          authIntent={pendingAuthIntent}
-          venuesList={roomState.venuesList || []}
-        />
+        <Suspense fallback={<WorkspaceLoader label="ShowDrive" />}>
+          <LandingPage
+            onSelectView={setCurrentView}
+            currentUser={currentUser}
+            currentSubscription={currentSubscription}
+            onOpenAuthModal={(role, mode) => openAuthModal(role || 'player', mode || 'login')}
+            onAuthSuccess={handleAuthSuccess}
+            onLogout={handleLogout}
+            onGuestEnter={handleGuestEnter}
+            onQuickDjLogin={handleQuickDjLogin}
+            onOpenAiExpert={() => setIsAiExpertModalOpen(true)}
+            onOpenSubscriptionModal={() => setIsSubscriptionModalOpen(true)}
+            onStartHostTrialAuth={handleStartHostTrialFlow}
+            onStartHostCheckoutAuth={handleStartHostCheckoutFlow}
+            onOpenLicensingGuide={() => setIsLicensingModalOpen(true)}
+            onOpenComplianceModal={(tab) => setComplianceModalTab(tab || 'terms')}
+            onOpenTutorials={(cat) => setTutorialsModalCategory(cat || 'all')}
+            onOpenHelpAgent={(prompt) => setHelpAgentOpenRequest({ nonce: Date.now(), prompt })}
+          />
+        </Suspense>
+        <Suspense fallback={null}>
+          {isAuthModalOpen && (
+            <AuthModal
+              isOpen={isAuthModalOpen}
+              onClose={() => {
+                setIsAuthModalOpen(false);
+                setHostQrActivationToken(null);
+                setPendingAuthIntent(null);
+              }}
+              onAuthSuccess={handleAuthSuccess}
+              initialRole={authModalRole}
+              initialMode={authModalMode}
+              initialHostQrToken={hostQrActivationToken}
+              authIntent={pendingAuthIntent}
+              venuesList={roomState.venuesList || []}
+            />
+          )}
+        </Suspense>
         <Suspense fallback={null}>
           {isSubscriptionModalOpen && (
             <SubscriptionModal
@@ -3686,11 +3708,13 @@ export default function App() {
 
         {currentView === 'stage' && (
           <WorkspaceErrorBoundary moduleName="Stage Display">
-            <StageDisplay
-              roomState={roomState}
-              onTriggerReaction={handleSendReaction}
-              onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
-            />
+            <Suspense fallback={<WorkspaceLoader label="Stage Display" />}>
+              <StageDisplay
+                roomState={roomState}
+                onTriggerReaction={handleSendReaction}
+                onOpenVideoSettings={() => setIsVideoSettingsOpen(true)}
+              />
+            </Suspense>
           </WorkspaceErrorBoundary>
         )}
 
@@ -3713,45 +3737,49 @@ export default function App() {
                 )}
               </div>
             )}
-            <GuestMobileConsole
-              roomState={roomState}
-              currentUser={currentUser}
-              guestPlayerId={currentUser?.id || guestPlayerId}
-              guestUsername={currentUser?.username || guestUsername}
-              onSetGuestUsername={handleSetGuestUsername}
-              onSelectTriviaAnswer={handleSelectTriviaAnswer}
-              onUpvoteSong={handleUpvoteSong}
-              onSubmitSong={handleSubmitSong}
-              onSendReaction={handleSendReaction}
-              onViewSingerProfile={handleViewSingerProfile}
-              onVotePoll={handleVotePoll}
-              onSubmitWishlist={handleWishlistSubmit}
-              onUpvoteWishlist={handleWishlistUpvote}
-              onTriggerAiSearch={handleTriggerAiWishlistSearch}
-              onSingerConfirmReady={handleSingerConfirmReady}
-              onResumePausedSong={handleResumePausedSong}
-              onSkipCallingSinger={handleSkipCallingSinger}
-              onSpinWheel={handleSpinWheel}
-              onSubmitCrowdRating={handleSubmitCrowdRating}
-              onSubmitJudgeScore={handleSubmitJudgeScore}
-              onGenerateBingoCard={handleGenerateBingoCard}
-              onDaubBingoCell={handleDaubBingoCell}
-              onClaimBingo={handleClaimBingo}
-              onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
-            />
+            <Suspense fallback={<WorkspaceLoader label="Guest Console" />}>
+              <GuestMobileConsole
+                roomState={roomState}
+                currentUser={currentUser}
+                guestPlayerId={currentUser?.id || guestPlayerId}
+                guestUsername={currentUser?.username || guestUsername}
+                onSetGuestUsername={handleSetGuestUsername}
+                onSelectTriviaAnswer={handleSelectTriviaAnswer}
+                onUpvoteSong={handleUpvoteSong}
+                onSubmitSong={handleSubmitSong}
+                onSendReaction={handleSendReaction}
+                onViewSingerProfile={handleViewSingerProfile}
+                onVotePoll={handleVotePoll}
+                onSubmitWishlist={handleWishlistSubmit}
+                onUpvoteWishlist={handleWishlistUpvote}
+                onTriggerAiSearch={handleTriggerAiWishlistSearch}
+                onSingerConfirmReady={handleSingerConfirmReady}
+                onResumePausedSong={handleResumePausedSong}
+                onSkipCallingSinger={handleSkipCallingSinger}
+                onSpinWheel={handleSpinWheel}
+                onSubmitCrowdRating={handleSubmitCrowdRating}
+                onSubmitJudgeScore={handleSubmitJudgeScore}
+                onGenerateBingoCard={handleGenerateBingoCard}
+                onDaubBingoCell={handleDaubBingoCell}
+                onClaimBingo={handleClaimBingo}
+                onOpenPromotionsModal={() => setIsPromotionsModalOpen(true)}
+              />
+            </Suspense>
           </div>
         )}
 
         {currentView === 'social' && (
-          <SocialHub
-            posts={roomState.socialPosts || []}
-            currentUser={currentUser}
-            currentUserId={currentUser?.id || guestPlayerId}
-            currentUsername={currentUser?.username || guestUsername}
-            onPostMessage={handleSocialPost}
-            onLikePost={handleLikeSocialPost}
-            onViewSingerProfile={handleViewSingerProfile}
-          />
+          <Suspense fallback={<WorkspaceLoader label="Social Hub" />}>
+            <SocialHub
+              posts={roomState.socialPosts || []}
+              currentUser={currentUser}
+              currentUserId={currentUser?.id || guestPlayerId}
+              currentUsername={currentUser?.username || guestUsername}
+              onPostMessage={handleSocialPost}
+              onLikePost={handleLikeSocialPost}
+              onViewSingerProfile={handleViewSingerProfile}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -3777,32 +3805,37 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Singer Profile & Badges Modal */}
-      <SingerProfileModal
-        isOpen={isSingerModalOpen}
-        onClose={() => setIsSingerModalOpen(false)}
-        profile={activeSingerProfile}
-        currentUserId={currentUser?.id || guestPlayerId}
-        onToggleFollow={handleToggleFollowSinger}
-        onAddSongToSingerProfile={handleAddSongToSingerProfile}
-        onRemoveSongFromSingerProfile={handleRemoveSongFromSingerProfile}
-      />
+      {/* Singer Profile & Badges Modal + Sign In / Sign Up Modal (Lazy-Loaded) */}
+      <Suspense fallback={null}>
+        {isSingerModalOpen && (
+          <SingerProfileModal
+            isOpen={isSingerModalOpen}
+            onClose={() => setIsSingerModalOpen(false)}
+            profile={activeSingerProfile}
+            currentUserId={currentUser?.id || guestPlayerId}
+            onToggleFollow={handleToggleFollowSinger}
+            onAddSongToSingerProfile={handleAddSongToSingerProfile}
+            onRemoveSongFromSingerProfile={handleRemoveSongFromSingerProfile}
+          />
+        )}
 
-      {/* Sign In / Sign Up Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => {
-          setIsAuthModalOpen(false);
-          setHostQrActivationToken(null);
-          setPendingAuthIntent(null);
-        }}
-        onAuthSuccess={handleAuthSuccess}
-        initialRole={authModalRole}
-        initialMode={authModalMode}
-        initialHostQrToken={hostQrActivationToken}
-        authIntent={pendingAuthIntent}
-        venuesList={roomState.venuesList || []}
-      />
+        {isAuthModalOpen && (
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => {
+              setIsAuthModalOpen(false);
+              setHostQrActivationToken(null);
+              setPendingAuthIntent(null);
+            }}
+            onAuthSuccess={handleAuthSuccess}
+            initialRole={authModalRole}
+            initialMode={authModalMode}
+            initialHostQrToken={hostQrActivationToken}
+            authIntent={pendingAuthIntent}
+            venuesList={roomState.venuesList || []}
+          />
+        )}
+      </Suspense>
 
       {/* Multi-Venue Manager, AI Expert, Subscription, Licensing, Compliance, Settings & Pre-Gig Checklist (Lazy-Loaded) */}
       <Suspense fallback={null}>
@@ -4100,11 +4133,15 @@ export default function App() {
       )}
 
       {/* Multi-Output Video Settings & Split-Monitor Routing Modal */}
-      <VideoSettingsModal
-        isOpen={isVideoSettingsOpen}
-        onClose={() => setIsVideoSettingsOpen(false)}
-        roomCode={roomState.roomCode}
-      />
+      {isVideoSettingsOpen && (
+        <Suspense fallback={null}>
+          <VideoSettingsModal
+            isOpen={isVideoSettingsOpen}
+            onClose={() => setIsVideoSettingsOpen(false)}
+            roomCode={roomState.roomCode}
+          />
+        </Suspense>
+      )}
 
       {/* ShowDrive Local Bridge Setup & Download Modal */}
       <LocalBridgeSetupModal
