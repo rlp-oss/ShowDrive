@@ -281,6 +281,10 @@ export async function signInWithGoogleAccount(options?: {
 
   // Inside Electron desktop, Google blocks embedded Chromium OAuth popups.
   // Hand off cleanly to the user's real system browser (Chrome/Edge/Safari) and return the token via loopback.
+  const isEmbeddedElectron =
+    typeof window !== 'undefined' &&
+    (Boolean(desktopBridge?.isElectron) || /\belectron\b/i.test(window.navigator?.userAgent || ''));
+
   if (!options?.forceBrowserPopup && desktopBridge?.startDesktopGoogleAuth) {
     try {
       isSigningIn = true;
@@ -304,6 +308,12 @@ export async function signInWithGoogleAccount(options?: {
     } finally {
       isSigningIn = false;
     }
+  }
+
+  if (!options?.forceBrowserPopup && isEmbeddedElectron) {
+    throw new Error(
+      'Google blocks signing in directly inside older Desktop app windows. Reinstall the latest ShowDrive Desktop build (which opens Google Sign-In in Chrome/Edge automatically), or sign in with Email & Password.'
+    );
   }
 
   if (!getConfiguredOAuthClientId()) {

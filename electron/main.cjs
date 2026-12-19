@@ -45,6 +45,7 @@ const GOOGLE_OAUTH_POPUP_HOSTS = new Set([
 let mainWindow = null;
 let serverProcess = null;
 let serverPort = PREFERRED_LOCAL_PORT;
+let configuredCloudOrigin = DEFAULT_CLOUD_URL;
 let activeAppOrigin = DEFAULT_CLOUD_URL;
 let runningMode = 'cloud'; // 'cloud' | 'local'
 let isQuitting = false;
@@ -147,15 +148,22 @@ function isTrustedAppOrigin(urlString) {
   if (!urlString) return false;
   try {
     const parsed = new URL(urlString, activeAppOrigin);
-    const active = new URL(activeAppOrigin);
-    if (parsed.origin === active.origin) return true;
-    // Allow www.showdrive.ca <-> showdrive.ca seamlessly in cloud mode
-    if (
-      active.protocol === 'https:' &&
-      parsed.protocol === 'https:' &&
-      parsed.hostname.replace(/^www\./, '') === active.hostname.replace(/^www\./, '')
-    ) {
-      return true;
+    const trustedOrigins = [activeAppOrigin, configuredCloudOrigin];
+    for (const candidate of trustedOrigins) {
+      try {
+        const ref = new URL(candidate);
+        if (parsed.origin === ref.origin) return true;
+        // Allow www.showdrive.ca <-> showdrive.ca seamlessly
+        if (
+          ref.protocol === 'https:' &&
+          parsed.protocol === 'https:' &&
+          parsed.hostname.replace(/^www\./, '') === ref.hostname.replace(/^www\./, '')
+        ) {
+          return true;
+        }
+      } catch {
+        // ignore invalid candidate
+      }
     }
     // Allow localhost <-> 127.0.0.1 in local fallback mode
     if (
@@ -306,22 +314,11 @@ function getSharedWebPreferences() {
 
 function attachWindowOpenHandler(win) {
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    // Allow Google Identity Services / OAuth popups to keep window.opener.postMessage working
+    // Never open Google OAuth inside an embedded Electron window (Google blocks embedded Chromium sign-in).
+    // Hand off externally to the user's real system browser instead.
     if (isGoogleOAuthPopupUrl(url)) {
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          width: 520,
-          height: 680,
-          autoHideMenuBar: true,
-          backgroundColor: '#ffffff',
-          webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true,
-          },
-        },
-      };
+      shell.openExternal(url);
+      return { action: 'deny' };
     }
 
     if (isTrustedAppOrigin(url)) {
@@ -636,7 +633,13 @@ ipcMain.handle('showdrive:desktop-google-auth', async (event, payload) => {
         return;
       }
 
-      const handoffUrl = new URL('/', activeAppOrigin);
+      // Always prefer the verified HTTPS cloud origin (e.g. https://showdrive.ca) for Google OAuth
+      // so Google recognizes the verified domain even if Desktop booted in local fallback mode.
+      const authOrigin =
+        runningMode === 'cloud'
+          ? activeAppOrigin
+          : configuredCloudOrigin || activeAppOrigin;
+      const handoffUrl = new URL('/', authOrigin);
       handoffUrl.searchParams.set('desktopAuthPort', String(port));
       handoffUrl.searchParams.set('desktopAuthState', expectedState);
       handoffUrl.searchParams.set('desktopAuthConnectDrive', connectDrive ? '1' : '0');
@@ -678,6 +681,7 @@ if (!gotSingleInstanceLock) {
       const cloudOrigin = normalizeCloudUrl(
         process.env.SHOWDRIVE_CLOUD_URL || userEnv.SHOWDRIVE_CLOUD_URL || DEFAULT_CLOUD_URL
       );
+      configuredCloudOrigin = cloudOrigin;
 
       let useCloud = requestedMode !== 'local';
       if (useCloud) {
