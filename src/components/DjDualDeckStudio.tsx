@@ -93,6 +93,10 @@ import {
   FolderScanProgress,
 } from '../utils/storage/localFolderStorage';
 import {
+  LIBRARY_CODE_CHANGED_EVENT,
+  resolveActiveLibraryScope,
+} from '../utils/storage/libraryCode';
+import {
   registerLocalMediaSource,
   findLocalMediaSource,
 } from '../utils/storage/sharedLocalMediaRegistry';
@@ -673,7 +677,30 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   vdjOffsetsRef.current = vdjOffsets;
   const handleToggleTopVdjButtonRef = useRef<() => void>(() => {});
 
-  // Persistent Local Music Folder (File System Access API + IndexedDB) state
+  // Persistent Local Music Folder (File System Access API + IndexedDB) state — scoped per Library Code
+  const [libraryCodeTick, setLibraryCodeTick] = useState(0);
+  useEffect(() => {
+    const onCodeChanged = () => setLibraryCodeTick((t) => t + 1);
+    window.addEventListener(LIBRARY_CODE_CHANGED_EVENT, onCodeChanged);
+    return () => window.removeEventListener(LIBRARY_CODE_CHANGED_EVENT, onCodeChanged);
+  }, []);
+  const activeLibraryScope = useMemo(
+    () => resolveActiveLibraryScope(roomState?.activeVenue),
+    [
+      roomState?.activeVenue?.id,
+      roomState?.activeVenue?.code,
+      roomState?.activeVenue?.name,
+      roomState?.activeVenue?.libraryCode,
+      libraryCodeTick,
+    ]
+  );
+  const localFolderScope = useMemo(
+    () => ({
+      libraryCode: activeLibraryScope.libraryCode,
+      allowLegacyFallback: activeLibraryScope.includeUnassigned,
+    }),
+    [activeLibraryScope.libraryCode, activeLibraryScope.includeUnassigned]
+  );
   const [savedFolderInfo, setSavedFolderInfo] = useState<SavedFolderInfo | null>(null);
   const [mountedFolderName, setMountedFolderName] = useState<string | null>(null);
   const [isRestoringFolder, setIsRestoringFolder] = useState(false);
@@ -4562,6 +4589,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const picked = await pickAndPersistMusicFolder({
         signal: folderScanCancelRef.current,
         onProgress: (p) => setFolderScanProgress(p),
+        scope: localFolderScope,
       });
       if (!picked) return;
       setSavedFolderInfo({ name: picked.folderName, savedAt: Date.now() });
@@ -4569,7 +4597,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       if (picked.entries.length === 0) {
         setImportFeedback({
           type: 'info',
-          text: `Folder "${picked.folderName}" mounted, but no MP3/WAV/FLAC/M4A/MP4 audio files were found inside.`,
+          text: `Folder "${picked.folderName}" mounted for ${activeLibraryScope.libraryCode}, but no MP3/WAV/FLAC/M4A/MP4 audio files were found inside.`,
         });
       } else {
         mergeLocalEntriesIntoCrate(picked.entries, picked.folderName, picked.cancelled);
@@ -4600,6 +4628,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
       const res = await restoreSavedMusicFolder(true, {
         signal: folderScanCancelRef.current,
         onProgress: (p) => setFolderScanProgress(p),
+        scope: localFolderScope,
       });
       if (res.status === 'restored') {
         setMountedFolderName(res.folderName || savedFolderInfo?.name || 'Local Music Folder');
@@ -4617,19 +4646,22 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
   };
 
   const handleForgetSavedFolder = async () => {
-    await clearSavedMusicFolder();
+    await clearSavedMusicFolder(localFolderScope);
     setSavedFolderInfo(null);
     setMountedFolderName(null);
   };
 
-  // On mount, detect previously mounted local music folder & auto-restore if permission is already granted
+  // On mount or when switching Venue / Library Code, load ONLY that Library Code's local music folder
   useEffect(() => {
     let cancelled = false;
+    setSavedFolderInfo(null);
+    setMountedFolderName(null);
     if (!isPersistentFolderSupported()) return;
-    getSavedMusicFolderInfo().then(async (info) => {
+    getSavedMusicFolderInfo(localFolderScope).then(async (info) => {
       if (cancelled || !info) return;
       setSavedFolderInfo(info);
       const silent = await restoreSavedMusicFolder(false, {
+        scope: localFolderScope,
         onProgress: (p) => {
           if (!cancelled) setFolderScanProgress(p);
         },
@@ -4643,7 +4675,7 @@ export const DjDualDeckStudio: React.FC<DjDualDeckStudioProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [mergeLocalEntriesIntoCrate]);
+  }, [mergeLocalEntriesIntoCrate, localFolderScope]);
 
   // =========================================================================
   // MULTI-PLATFORM URL IMPORTER (YouTube, YT Music, Spotify, Amazon, Apple, SoundCloud)

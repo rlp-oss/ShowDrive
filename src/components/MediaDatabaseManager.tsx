@@ -7,6 +7,7 @@ import {
   TrackFormat,
   MediaSourceType,
   SongRequest,
+  Venue,
 } from '../types';
 import { safeFetchJson } from '../utils/core/apiHelper';
 import { readMigratedStorageItem } from '../utils/core/brandMigration';
@@ -103,11 +104,22 @@ import {
 } from '../utils/storage/localMediaVaultDb';
 import { yieldToMainThread } from '../utils/storage/localFolderStorage';
 import { registerLocalMediaSource } from '../utils/storage/sharedLocalMediaRegistry';
+import {
+  LIBRARY_CODE_CHANGED_EVENT,
+  buildLibraryScopeQueryParams,
+  getDefaultVenueLibraryCode,
+  matchesLibraryScope,
+  normalizeLibraryCode,
+  resolveActiveLibraryScope,
+  setComputerLibraryCode,
+} from '../utils/storage/libraryCode';
 
 interface MediaDatabaseManagerProps {
   onQueueTrack: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onLoadTrackToDeck?: (song: Omit<SongRequest, 'id' | 'upvotes' | 'upvotedBy' | 'status' | 'requestedAt'>) => void;
   onRequestLibraryTrackLoad?: (item: PendingLibraryTrackLoad) => void;
+  activeVenue?: Venue | null;
+  onUpdateVenue?: (venueId: string, updates: Partial<Venue>) => void;
   dockMode?: boolean;
   embeddedInTab?: boolean;
   externalTabRequest?: { tab: 'tracks' | 'databases' | 'playlists' | 'streaming'; nonce: number } | null;
@@ -551,6 +563,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   onQueueTrack,
   onLoadTrackToDeck,
   onRequestLibraryTrackLoad,
+  activeVenue = null,
+  onUpdateVenue,
   dockMode = false,
   embeddedInTab = false,
   externalTabRequest = null,
@@ -729,12 +743,30 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const [googleDomainError, setGoogleDomainError] = useState<{ hostname: string; settingsUrl: string } | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
 
+  // Active Venue / Computer Library Code Isolation state
+  const [libraryCodeTick, setLibraryCodeTick] = useState(0);
+  useEffect(() => {
+    const onChanged = () => setLibraryCodeTick((t) => t + 1);
+    window.addEventListener(LIBRARY_CODE_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(LIBRARY_CODE_CHANGED_EVENT, onChanged);
+  }, []);
+  const activeLibraryScope = useMemo(
+    () => resolveActiveLibraryScope(activeVenue),
+    [activeVenue?.id, activeVenue?.code, activeVenue?.name, activeVenue?.libraryCode, libraryCodeTick]
+  );
+  const [showAllLibraryCodes, setShowAllLibraryCodes] = useState(false);
+  const [unassignedDbCount, setUnassignedDbCount] = useState(0);
+  const [editingActiveLibCode, setEditingActiveLibCode] = useState(false);
+  const [activeLibCodeDraft, setActiveLibCodeDraft] = useState('');
+  const effectiveFetchScope = showAllLibraryCodes ? null : activeLibraryScope;
+
   // Library Management state (selection, edit modal, cleanup/delete confirmation modal)
   const [selectedDbIds, setSelectedDbIds] = useState<string[]>([]);
   const [editingDb, setEditingDb] = useState<MediaDatabase | null>(null);
   const [editDbName, setEditDbName] = useState('');
   const [editDbUrl, setEditDbUrl] = useState('');
   const [editDbSource, setEditDbSource] = useState<MediaSourceType>('local');
+  const [editDbLibraryCode, setEditDbLibraryCode] = useState('');
   const [savingEditDb, setSavingEditDb] = useState(false);
   const [cleanupModal, setCleanupModal] = useState<{
     mode: 'single' | 'bulk' | 'duplicates' | 'empty';
@@ -821,29 +853,37 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     'D:/DJ_Music/Master_Audio_Library',
     'D:/Music_Videos/Master_Videos',
   ]);
+  const loadScopedPersistentFolders = useCallback(
+    (code: string, includeLegacy: boolean) => {
+      try {
+        const scopedRaw = localStorage.getItem(`SHOWDRIVE_SAVED_MEDIA_FOLDERS::${code}`);
+        const raw = scopedRaw || (includeLegacy ? localStorage.getItem('SHOWDRIVE_SAVED_MEDIA_FOLDERS') : null);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            karaokeFolder: LEGACY_FAKE_PATHS.has(parsed?.karaokeFolder) ? '' : (parsed?.karaokeFolder || ''),
+            musicFolder: LEGACY_FAKE_PATHS.has(parsed?.musicFolder) ? '' : (parsed?.musicFolder || ''),
+            videoFolder: LEGACY_FAKE_PATHS.has(parsed?.videoFolder) ? '' : (parsed?.videoFolder || ''),
+          };
+        }
+      } catch {}
+      return { karaokeFolder: '', musicFolder: '', videoFolder: '' };
+    },
+    []
+  );
+
   const [persistentFolders, setPersistentFolders] = useState<{
     karaokeFolder: string;
     musicFolder: string;
     videoFolder: string;
-  }>(() => {
-    try {
-      const saved = localStorage.getItem('SHOWDRIVE_SAVED_MEDIA_FOLDERS');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return {
-          karaokeFolder: LEGACY_FAKE_PATHS.has(parsed?.karaokeFolder) ? '' : (parsed?.karaokeFolder || ''),
-          musicFolder: LEGACY_FAKE_PATHS.has(parsed?.musicFolder) ? '' : (parsed?.musicFolder || ''),
-          videoFolder: LEGACY_FAKE_PATHS.has(parsed?.videoFolder) ? '' : (parsed?.videoFolder || ''),
-        };
-      }
-    } catch {}
-    return {
-      karaokeFolder: '',
-      musicFolder: '',
-      videoFolder: '',
-    };
-  });
+  }>(() => loadScopedPersistentFolders(activeLibraryScope.libraryCode, activeLibraryScope.includeUnassigned));
   const [editingFolderSlot, setEditingFolderSlot] = useState<'karaoke' | 'music' | 'video' | null>(null);
+
+  useEffect(() => {
+    setPersistentFolders(
+      loadScopedPersistentFolders(activeLibraryScope.libraryCode, activeLibraryScope.includeUnassigned)
+    );
+  }, [activeLibraryScope.libraryCode, activeLibraryScope.includeUnassigned, loadScopedPersistentFolders]);
 
   const [savedFolderFeedback, setSavedFolderFeedback] = useState<string | null>(null);
   const hasAttemptedIdbRestoreRef = useRef(false);
@@ -861,7 +901,10 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     };
     setPersistentFolders(updated);
     try {
-      localStorage.setItem('SHOWDRIVE_SAVED_MEDIA_FOLDERS', JSON.stringify(updated));
+      localStorage.setItem(
+        `SHOWDRIVE_SAVED_MEDIA_FOLDERS::${activeLibraryScope.libraryCode}`,
+        JSON.stringify(updated)
+      );
     } catch {}
 
     const label = category === 'karaoke' ? 'Karaoke' : category === 'music' ? 'Strictly Music' : 'Music Videos';
@@ -870,8 +913,8 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
     setSavedFolderFeedback(
       driveFolderId
-        ? `✓ Saved ${label} Google Drive folder link. Scanning all nested subdirectories...`
-        : `✓ Saved ${label} folder address: "${trimmedPath}" (Persisted across sessions)`
+        ? `✓ Saved ${label} Google Drive folder link for ${activeLibraryScope.libraryCode}. Scanning all nested subdirectories...`
+        : `✓ Saved ${label} folder address for ${activeLibraryScope.libraryCode}: "${trimmedPath}"`
     );
     setTimeout(() => setSavedFolderFeedback(null), 4500);
 
@@ -883,7 +926,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       return;
     }
 
-    // Also register or update database on server
+    // Also register or update database on server tagged with the active Library Code
     try {
       const res = await fetch('/api/media/databases', {
         method: 'POST',
@@ -892,6 +935,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           name: `${label} Master Vault`,
           folderUrl: trimmedPath,
           source: detectedSource,
+          libraryCode: activeLibraryScope.libraryCode,
         }),
       });
       const data = await res.json();
@@ -967,8 +1011,10 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
   const fetchFolderTree = useCallback(async () => {
     setFolderTreeLoading(true);
     try {
+      const treeParams = buildLibraryScopeQueryParams(effectiveFetchScope, new URLSearchParams());
+      treeParams.set('archived', showArchived ? 'true' : 'false');
       const res = await safeFetchJson<{ trees: MediaDatabaseFolderTree[]; totalTracks?: number }>(
-        `/api/media/folder-tree?archived=${showArchived ? 'true' : 'false'}`,
+        `/api/media/folder-tree?${treeParams.toString()}`,
         undefined,
         { trees: [] }
       );
@@ -978,7 +1024,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     } finally {
       setFolderTreeLoading(false);
     }
-  }, [showArchived]);
+  }, [showArchived, effectiveFetchScope?.libraryCode, effectiveFetchScope?.includeUnassigned, showAllLibraryCodes]);
 
   // Reset pagination & multi-selection when filters change
   useEffect(() => {
@@ -987,10 +1033,10 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     lastClickedTrackIdxRef.current = null;
   }, [selectedCategory, selectedFormat, selectedDbId, selectedFolderPrefix, showArchived]);
 
-  // Fetch paginated tracks from server (never pulls 250k tracks at once)
+  // Fetch paginated tracks from server scoped to the active Library Code
   const fetchTrackPage = async (offsetOverride?: number) => {
     const activeOffset = offsetOverride !== undefined ? offsetOverride : trackOffset;
-    const params = new URLSearchParams();
+    const params = buildLibraryScopeQueryParams(effectiveFetchScope, new URLSearchParams());
     params.set('limit', String(PAGE_SIZE));
     params.set('offset', String(activeOffset));
     params.set('archived', showArchived ? 'true' : 'false');
@@ -1038,18 +1084,24 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     }
   };
 
-  // Load databases, paginated tracks, folder tree, and playlists (auto-restores from IndexedDB if server reset)
+  // Load databases, paginated tracks, folder tree, and playlists scoped to the active Library Code
   const fetchData = async (offsetOverride?: number) => {
     try {
       setLoading(true);
+      const dbParams = buildLibraryScopeQueryParams(effectiveFetchScope, new URLSearchParams());
+      const dbEndpoint = dbParams.toString() ? `/api/media/databases?${dbParams.toString()}` : '/api/media/databases';
+
       const [dbRes, plRes] = await Promise.all([
-        safeFetchJson<{ databases: MediaDatabase[] }>('/api/media/databases', undefined, { databases: [] }),
+        safeFetchJson<{ databases: MediaDatabase[]; unassignedCount?: number }>(dbEndpoint, undefined, {
+          databases: [],
+        }),
         safeFetchJson<{ playlists: Playlist[] }>('/api/playlists', undefined, { playlists: [] }),
         fetchTrackPage(offsetOverride),
         fetchFolderTree(),
       ]);
 
       const serverDbs = dbRes.data?.databases || [];
+      setUnassignedDbCount(typeof dbRes.data?.unassignedCount === 'number' ? dbRes.data.unassignedCount : 0);
       const serverPlaylists = plRes.data?.playlists || [];
 
       if (serverDbs.length > 0) {
@@ -1060,22 +1112,27 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         const deduped = Array.from(uniqueDbMap.values());
         setDatabases(deduped);
         void idbSaveDatabases(deduped);
-      } else if (!hasAttemptedIdbRestoreRef.current) {
+      } else if (!hasAttemptedIdbRestoreRef.current && !showAllLibraryCodes) {
         hasAttemptedIdbRestoreRef.current = true;
-        const cachedDbs = await idbGetAllDatabases();
+        // Only restore IndexedDB cached databases that match THIS active Library Code!
+        const allCachedDbs = await idbGetAllDatabases();
+        const cachedDbs = allCachedDbs.filter((d) => matchesLibraryScope(d.libraryCode, activeLibraryScope));
         if (cachedDbs.length > 0) {
-          setSyncStatus(`Restoring ${cachedDbs.length} saved local librar${cachedDbs.length === 1 ? 'y' : 'ies'}...`);
+          setSyncStatus(
+            `Restoring ${cachedDbs.length} saved librar${cachedDbs.length === 1 ? 'y' : 'ies'} for ${activeLibraryScope.libraryCode}...`
+          );
           let restoredTracksTotal = 0;
           for (const savedDb of cachedDbs) {
             try {
               const createRes = await safeFetchJson<{ database: MediaDatabase }>('/api/media/databases', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getAuthHeaders(true),
                 body: JSON.stringify({
                   name: savedDb.name,
                   folderUrl: savedDb.folderUrl,
                   source: savedDb.source,
                   category: savedDb.category,
+                  libraryCode: savedDb.libraryCode || activeLibraryScope.libraryCode,
                 }),
               });
               const activeDb = createRes.data?.database;
@@ -1101,7 +1158,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                   }));
                   await safeFetchJson('/api/media/scan-folder', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getAuthHeaders(true),
                     body: JSON.stringify({
                       databaseId: activeDb.id,
                       category: savedDb.category,
@@ -1140,9 +1197,10 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
 
           // Re-fetch hydrated backend state
           const [refreshedDbRes, refreshedPlRes] = await Promise.all([
-            safeFetchJson<{ databases: MediaDatabase[] }>('/api/media/databases', undefined, { databases: [] }),
+            safeFetchJson<{ databases: MediaDatabase[] }>(dbEndpoint, undefined, { databases: [] }),
             safeFetchJson<{ playlists: Playlist[] }>('/api/playlists', undefined, { playlists: [] }),
             fetchTrackPage(0),
+            fetchFolderTree(),
           ]);
           const refreshedMap = new Map<string, MediaDatabase>();
           (refreshedDbRes.data?.databases || []).forEach((d) => {
@@ -1180,13 +1238,33 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     }
   };
 
+  // Reload and cleanly isolate libraries whenever active Venue / Library Code changes
   useEffect(() => {
-    fetchData(0);
-  }, []);
+    hasAttemptedIdbRestoreRef.current = false;
+    setSelectedDbId('all');
+    setSelectedFolderPrefix(null);
+    setSelectedDbIds([]);
+    setTrackOffset(0);
+    setDatabases([]);
+    setTracks([]);
+    setFolderTrees([]);
+    void fetchData(0);
+  }, [activeLibraryScope.libraryCode, activeLibraryScope.includeUnassigned, showAllLibraryCodes]);
 
   useEffect(() => {
     fetchTrackPage().catch(() => {});
-  }, [trackOffset, selectedCategory, selectedFormat, selectedDbId, selectedFolderPrefix, debouncedQuery, showArchived]);
+  }, [
+    trackOffset,
+    selectedCategory,
+    selectedFormat,
+    selectedDbId,
+    selectedFolderPrefix,
+    debouncedQuery,
+    showArchived,
+    activeLibraryScope.libraryCode,
+    activeLibraryScope.includeUnassigned,
+    showAllLibraryCodes,
+  ]);
 
   useEffect(() => {
     void fetchFolderTree();
@@ -1228,7 +1306,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       setShowAutoMixWindow(true);
       setAutoMixDropBusy(true);
       try {
-        const params = new URLSearchParams();
+        const params = buildLibraryScopeQueryParams(effectiveFetchScope, new URLSearchParams());
         params.set('limit', '500');
         params.set('offset', '0');
         params.set('archived', 'false');
@@ -1245,7 +1323,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         setAutoMixDropBusy(false);
       }
     },
-    [appendTracksToAutoMix]
+    [appendTracksToAutoMix, effectiveFetchScope?.libraryCode, effectiveFetchScope?.includeUnassigned, showAllLibraryCodes]
   );
 
   const handleAutoMixDropPayload = useCallback(
@@ -1622,12 +1700,13 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         const resolvedFolderUrl = folderUrlOverride || `local://${cleanName}`;
         const createRes = await safeFetchJson<{ database: MediaDatabase }>('/api/media/databases', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(true),
           body: JSON.stringify({
             name: resolvedSource === 'gdrive' ? cleanName : `${cleanName} (${catLabel} Library)`,
             folderUrl: resolvedFolderUrl,
             source: resolvedSource,
             category,
+            libraryCode: activeLibraryScope.libraryCode,
           }),
         });
 
@@ -2075,6 +2154,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           name: newDbName.trim(),
           folderUrl: trimmedUrl,
           source: effectiveSource,
+          libraryCode: activeLibraryScope.libraryCode,
         }),
       });
 
@@ -2402,6 +2482,44 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
     setEditDbName(db.name);
     setEditDbUrl(db.folderUrl);
     setEditDbSource(db.source);
+    setEditDbLibraryCode(db.libraryCode || '');
+  };
+
+  const handleAssignDbLibraryCode = async (db: MediaDatabase, targetCode: string) => {
+    const normalized = normalizeLibraryCode(targetCode);
+    if (!normalized) return;
+    try {
+      const res = await fetch(`/api/media/databases/${encodeURIComponent(db.id)}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(true),
+        body: JSON.stringify({ libraryCode: normalized }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not assign Library Code.');
+      const updatedDb = data.database as MediaDatabase;
+      void idbSaveDatabase(updatedDb);
+      setSyncStatus(`Assigned "${updatedDb.name}" to Library Code ${normalized}.`);
+      setTimeout(() => setSyncStatus(null), 3500);
+      await fetchData(0);
+    } catch (err: unknown) {
+      setSyncStatus(err instanceof Error ? err.message : 'Failed to assign Library Code.');
+      setTimeout(() => setSyncStatus(null), 4000);
+    }
+  };
+
+  const handleSaveActiveLibraryCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = normalizeLibraryCode(activeLibCodeDraft);
+    if (!cleaned) return;
+    if (activeVenue && onUpdateVenue) {
+      onUpdateVenue(activeVenue.id, { libraryCode: cleaned });
+      setSyncStatus(`Active venue "${activeVenue.name}" switched to Library Code ${cleaned}.`);
+    } else {
+      setComputerLibraryCode(cleaned);
+      setSyncStatus(`Computer Library Code updated to ${cleaned}.`);
+    }
+    setEditingActiveLibCode(false);
+    setTimeout(() => setSyncStatus(null), 3500);
   };
 
   const handleSaveEditDb = async (rescanAfter = false) => {
@@ -2411,6 +2529,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
       const trimmedUrl = editDbUrl.trim();
       const detectedDrive = extractGoogleDriveFolderId(trimmedUrl);
       const effectiveSource: MediaSourceType = detectedDrive ? 'gdrive' : editDbSource;
+      const normalizedLibCode = normalizeLibraryCode(editDbLibraryCode);
       const res = await fetch(`/api/media/databases/${encodeURIComponent(editingDb.id)}`, {
         method: 'PATCH',
         headers: getAuthHeaders(true),
@@ -2418,6 +2537,7 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           name: editDbName.trim(),
           folderUrl: trimmedUrl,
           source: effectiveSource,
+          libraryCode: normalizedLibCode || '',
         }),
       });
       const data = await res.json();
@@ -2425,13 +2545,13 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
         throw new Error(data.error || 'Could not update folder.');
       }
       const updatedDb = data.database as MediaDatabase;
-      setDatabases((prev) => prev.map((d) => (d.id === updatedDb.id ? updatedDb : d)));
       void idbSaveDatabase(updatedDb);
       setEditingDb(null);
       setSyncStatus(`Updated folder "${updatedDb.name}".`);
       if (rescanAfter) {
         void handleSyncDatabase(updatedDb);
       } else {
+        await fetchData(0);
         setTimeout(() => setSyncStatus(null), 3500);
       }
     } catch (err: unknown) {
@@ -2844,6 +2964,110 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           </button>
         </div>
       )}
+
+      {/* ACTIVE LIBRARY CODE ISOLATION BAR */}
+      <div className="shrink-0 px-2.5 py-1.5 rounded-lg bg-neutral-950/90 border border-neutral-800/90 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-mono font-bold">
+            <HardDrive className="w-3 h-3 shrink-0" />
+            <span>LIB: {activeLibraryScope.libraryCode}</span>
+          </span>
+          <span className="text-neutral-400 truncate">
+            {activeVenue ? (
+              <>
+                Venue: <strong className="text-neutral-200">{activeVenue.name}</strong>
+                {activeLibraryScope.mode === 'computer' ? ' (Shared PC Library)' : ' (Isolated Library)'}
+              </>
+            ) : (
+              'Computer Library'
+            )}
+          </span>
+          {showAllLibraryCodes && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 font-semibold text-[10px]">
+              Viewing All Library Codes
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {editingActiveLibCode ? (
+            <form onSubmit={handleSaveActiveLibraryCode} className="flex items-center gap-1">
+              <input
+                type="text"
+                maxLength={24}
+                value={activeLibCodeDraft}
+                onChange={(e) => setActiveLibCodeDraft(e.target.value.toUpperCase())}
+                placeholder="e.g. LIB-PUB2"
+                className="w-28 px-2 py-0.5 rounded bg-neutral-900 border border-cyan-500/50 text-[11px] font-mono text-white focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setActiveLibCodeDraft(activeLibraryScope.computerLibraryCode)}
+                className="px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-cyan-300 text-[10px] font-semibold cursor-pointer"
+                title={`Use this computer's code (${activeLibraryScope.computerLibraryCode})`}
+              >
+                This PC
+              </button>
+              {activeVenue && (
+                <button
+                  type="button"
+                  onClick={() => setActiveLibCodeDraft(getDefaultVenueLibraryCode(activeVenue.code))}
+                  className="px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-violet-300 text-[10px] font-semibold cursor-pointer"
+                  title="Use dedicated venue library code"
+                >
+                  Venue Own
+                </button>
+              )}
+              <button
+                type="submit"
+                className="px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold cursor-pointer"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingActiveLibCode(false)}
+                className="px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-400 hover:text-white text-[10px] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <>
+              {!libraryReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveLibCodeDraft(activeLibraryScope.libraryCode);
+                    setEditingActiveLibCode(true);
+                  }}
+                  className="px-2 py-0.5 rounded bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-cyan-300 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                  title="Change this venue's Library Code or share this computer's library code"
+                >
+                  <Pencil className="w-2.5 h-2.5" />
+                  <span>Change Code</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAllLibraryCodes((v) => !v)}
+                className={`px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition ${
+                  showAllLibraryCodes
+                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+                    : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
+                }`}
+                title="Toggle between this Library Code only vs. all libraries across all venues/PCs"
+              >
+                {showAllLibraryCodes
+                  ? `Isolate (${activeLibraryScope.libraryCode})`
+                  : unassignedDbCount > 0 && !activeLibraryScope.includeUnassigned
+                  ? `Show All Codes (${unassignedDbCount} legacy)`
+                  : 'All Codes'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
 
       {/* BODY (Hidden cleanly when Dock is collapsed to Search Bar; always visible in embedded tab mode) */}
       {(!dockMode || embeddedInTab || dockSize !== 'collapsed') && (
@@ -3572,11 +3796,13 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
           )}
 
           {databases.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-center space-y-2">
-              <HardDrive className="w-8 h-8 text-neutral-600 mx-auto" />
-              <div className="text-sm font-bold text-neutral-300">No Connected Folders</div>
-              <p className="text-xs text-neutral-500">
-                Connect a Google Drive link, local karaoke directory, or streaming playlist to start indexing tracks.
+            <div className="p-8 rounded-2xl bg-neutral-950/60 border border-neutral-800 text-center space-y-2.5">
+              <HardDrive className="w-8 h-8 text-cyan-400/70 mx-auto" />
+              <div className="text-sm font-bold text-neutral-200">
+                No Connected Folders for Library Code <span className="font-mono text-cyan-300">{activeLibraryScope.libraryCode}</span>
+              </div>
+              <p className="text-xs text-neutral-400 max-w-md mx-auto">
+                This venue&apos;s library is isolated so other venues&apos; tracks won&apos;t mix in. Scan a new folder for this venue, or click <strong className="text-neutral-200">All Codes</strong> above to reassign an existing folder.
               </p>
             </div>
           ) : (
@@ -3627,25 +3853,43 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                             )}
                             <h4 className="font-bold text-sm text-white truncate">{db.name}</h4>
                           </div>
-                          {(isDuplicate || isMalformed || isEmpty) && (
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                              {isDuplicate && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
-                                  Duplicate
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {db.libraryCode ? (
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-mono text-[10px] font-bold">
+                                LIB: {db.libraryCode}
+                              </span>
+                            ) : (
+                              <>
+                                <span className="px-1.5 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-neutral-300 font-mono text-[10px]">
+                                  Unassigned (Legacy)
                                 </span>
-                              )}
-                              {isMalformed && (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[10px] font-semibold flex items-center gap-1">
-                                  <AlertTriangle className="w-2.5 h-2.5" /> Fix URL
-                                </span>
-                              )}
-                              {isEmpty && (
-                                <span className="px-1.5 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-neutral-400 text-[10px] font-medium">
-                                  Empty
-                                </span>
-                              )}
-                            </div>
-                          )}
+                                {!libraryReadOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleAssignDbLibraryCode(db, activeLibraryScope.libraryCode)}
+                                    className="px-1.5 py-0.5 rounded bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    Assign to {activeLibraryScope.libraryCode}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {isDuplicate && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
+                                Duplicate
+                              </span>
+                            )}
+                            {isMalformed && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[10px] font-semibold flex items-center gap-1">
+                                <AlertTriangle className="w-2.5 h-2.5" /> Fix URL
+                              </span>
+                            )}
+                            {isEmpty && (
+                              <span className="px-1.5 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-neutral-400 text-[10px] font-medium">
+                                Empty
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -4499,6 +4743,39 @@ export const MediaDatabaseManager: React.FC<MediaDatabaseManagerProps> = ({
                   onChange={(e) => setEditDbUrl(e.target.value)}
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
                 />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-medium text-neutral-300">Library Code</label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditDbLibraryCode(activeLibraryScope.libraryCode)}
+                      className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 text-[10px] font-semibold cursor-pointer"
+                    >
+                      Active ({activeLibraryScope.libraryCode})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditDbLibraryCode(activeLibraryScope.computerLibraryCode)}
+                      className="px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-200 text-[10px] font-semibold cursor-pointer"
+                    >
+                      This PC ({activeLibraryScope.computerLibraryCode})
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  maxLength={24}
+                  value={editDbLibraryCode}
+                  onChange={(e) => setEditDbLibraryCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. LIB-PUB2 or PC-MAIN"
+                  className="w-full bg-neutral-950 border border-cyan-500/40 rounded-xl px-3 py-2 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                />
+                <p className="text-[10px] text-neutral-500 mt-1">
+                  Only venues assigned this Library Code will display this folder and its tracks.
+                </p>
               </div>
             </div>
 

@@ -27,6 +27,8 @@ export interface StoredUserRow {
 
 export interface TrackQueryOptions {
   databaseId?: string | null;
+  libraryCode?: string | null;
+  includeUnassigned?: boolean;
   folderPrefix?: string | null;
   format?: string | null;
   category?: string | null;
@@ -123,12 +125,15 @@ async function createSchema(activePool: Pool): Promise<void> {
       folder_url TEXT NOT NULL,
       source TEXT NOT NULL,
       category TEXT,
+      library_code TEXT,
       track_count INTEGER NOT NULL DEFAULT 0,
       last_synced BIGINT NOT NULL,
       format_counts JSONB NOT NULL DEFAULT '{"mp3":0,"cdg+mp3":0,"zip":0,"mp4":0,"wav":0}'::jsonb
     );
 
     ALTER TABLE cp_media_databases ADD COLUMN IF NOT EXISTS category TEXT;
+    ALTER TABLE cp_media_databases ADD COLUMN IF NOT EXISTS library_code TEXT;
+    CREATE INDEX IF NOT EXISTS idx_cp_dbs_library_code ON cp_media_databases (library_code);
 
     CREATE TABLE IF NOT EXISTS cp_media_tracks (
       id TEXT PRIMARY KEY,
@@ -413,7 +418,7 @@ function mapTrackRow(r: any): MediaTrack {
 export async function loadDatabasesFromPg(): Promise<MediaDatabase[]> {
   if (!isPostgresEnabled() || !pool) return [];
   const res = await pool.query(
-    `SELECT id, name, folder_url, source, category, track_count, last_synced, format_counts
+    `SELECT id, name, folder_url, source, category, library_code, track_count, last_synced, format_counts
      FROM cp_media_databases
      ORDER BY last_synced DESC`
   );
@@ -423,6 +428,7 @@ export async function loadDatabasesFromPg(): Promise<MediaDatabase[]> {
     folderUrl: r.folder_url,
     source: r.source as MediaSourceType,
     category: normalizeMediaCategory(r.category),
+    libraryCode: r.library_code ? String(r.library_code) : undefined,
     trackCount: Number(r.track_count),
     lastSynced: Number(r.last_synced),
     formatCounts: (r.format_counts || { mp3: 0, 'cdg+mp3': 0, zip: 0, mp4: 0, wav: 0 }) as MediaDatabase['formatCounts'],
@@ -432,13 +438,14 @@ export async function loadDatabasesFromPg(): Promise<MediaDatabase[]> {
 export async function upsertDatabaseToPg(db: MediaDatabase): Promise<void> {
   if (!isPostgresEnabled() || !pool) return;
   await pool.query(
-    `INSERT INTO cp_media_databases (id, name, folder_url, source, category, track_count, last_synced, format_counts)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+    `INSERT INTO cp_media_databases (id, name, folder_url, source, category, library_code, track_count, last_synced, format_counts)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
      ON CONFLICT (id) DO UPDATE SET
        name = EXCLUDED.name,
        folder_url = EXCLUDED.folder_url,
        source = EXCLUDED.source,
        category = COALESCE(EXCLUDED.category, cp_media_databases.category),
+       library_code = EXCLUDED.library_code,
        track_count = EXCLUDED.track_count,
        last_synced = EXCLUDED.last_synced,
        format_counts = EXCLUDED.format_counts`,
@@ -448,6 +455,7 @@ export async function upsertDatabaseToPg(db: MediaDatabase): Promise<void> {
       db.folderUrl,
       db.source,
       db.category ?? null,
+      db.libraryCode ?? null,
       db.trackCount,
       db.lastSynced,
       JSON.stringify(db.formatCounts),
@@ -578,7 +586,7 @@ export async function bulkInsertTracksToPg(
     `UPDATE cp_media_databases
      SET track_count = $1, format_counts = $2::jsonb, last_synced = $3
      WHERE id = $4
-     RETURNING id, name, folder_url, source, category, track_count, last_synced, format_counts`,
+     RETURNING id, name, folder_url, source, category, library_code, track_count, last_synced, format_counts`,
     [row?.total ?? 0, JSON.stringify(formatCounts), now, databaseId]
   );
 
@@ -590,6 +598,7 @@ export async function bulkInsertTracksToPg(
         folderUrl: d.folder_url,
         source: d.source as MediaSourceType,
         category: normalizeMediaCategory(d.category),
+        libraryCode: d.library_code ? String(d.library_code) : undefined,
         trackCount: Number(d.track_count),
         lastSynced: Number(d.last_synced),
         formatCounts: d.format_counts,
@@ -622,18 +631,37 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
   }
 
   const dbFilter = opts.databaseId && opts.databaseId !== 'all' ? opts.databaseId : null;
+  const libraryCodeFilter =
+    typeof opts.libraryCode === 'string' && opts.libraryCode.trim()
+      ? opts.libraryCode
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 24)
+      : null;
+  const includeUnassigned = Boolean(opts.includeUnassigned);
   const archivedMode = opts.archived || 'false';
   const fmtFilter = opts.format && opts.format !== 'all' ? opts.format : null;
   const catFilter = normalizeMediaCategory(opts.category) || null;
   const searchQuery = opts.query ? opts.query.trim() : '';
 
-  // 1. Summary counts scoped to selected database (and active/archived tab)
+  // 1. Summary counts scoped to active library code + selected database (and active/archived tab)
   const summaryParams: any[] = [];
-  let dbClause = '';
+  const summaryWhereParts: string[] = [];
   if (dbFilter) {
     summaryParams.push(dbFilter);
-    dbClause = `WHERE t.database_id = $1`;
+    summaryWhereParts.push(`t.database_id = $${summaryParams.length}`);
   }
+  if (libraryCodeFilter) {
+    summaryParams.push(libraryCodeFilter);
+    const p = `$${summaryParams.length}`;
+    summaryWhereParts.push(
+      includeUnassigned
+        ? `(d.library_code = ${p} OR d.library_code IS NULL OR d.library_code = '')`
+        : `d.library_code = ${p}`
+    );
+  }
+  const dbClause = summaryWhereParts.length > 0 ? `WHERE ${summaryWhereParts.join(' AND ')}` : '';
 
   const tabCondition =
     archivedMode === 'all'
@@ -644,7 +672,7 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
 
   const summaryRes = await pool.query(
     `SELECT
-       (SELECT COUNT(*)::int FROM cp_media_tracks) AS total_count,
+       COUNT(*)::int AS total_count,
        COUNT(*) FILTER (WHERE t.is_archived = FALSE)::int AS active_count,
        COUNT(*) FILTER (WHERE t.is_archived = TRUE)::int AS archived_count,
        COUNT(*) FILTER (WHERE ${tabCondition})::int AS tab_all,
@@ -671,6 +699,15 @@ export async function queryTracksFromPg(opts: TrackQueryOptions): Promise<TrackQ
   if (dbFilter) {
     whereParams.push(dbFilter);
     whereParts.push(`t.database_id = $${whereParams.length}`);
+  }
+  if (libraryCodeFilter) {
+    whereParams.push(libraryCodeFilter);
+    const p = `$${whereParams.length}`;
+    whereParts.push(
+      includeUnassigned
+        ? `(d.library_code = ${p} OR d.library_code IS NULL OR d.library_code = '')`
+        : `d.library_code = ${p}`
+    );
   }
   const normalizedFolderPrefix = opts.folderPrefix
     ? opts.folderPrefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
@@ -839,28 +876,54 @@ export async function loadPlaylistsFromPg(): Promise<Playlist[]> {
 }
 
 export async function getFolderDirCountsFromPg(
-  archivedMode: 'true' | 'false' | 'all' = 'false'
+  archivedMode: 'true' | 'false' | 'all' = 'false',
+  libraryCode?: string | null,
+  includeUnassigned = false
 ): Promise<Array<{ databaseId: string; dirPath: string; trackCount: number }>> {
   if (!isPostgresEnabled() || !pool) return [];
-  const whereClause =
-    archivedMode === 'all'
-      ? ''
-      : archivedMode === 'true'
-      ? 'WHERE is_archived = TRUE'
-      : 'WHERE is_archived = FALSE';
+  const whereParts: string[] = [];
+  const params: any[] = [];
+
+  if (archivedMode === 'true') {
+    whereParts.push('t.is_archived = TRUE');
+  } else if (archivedMode !== 'all') {
+    whereParts.push('t.is_archived = FALSE');
+  }
+
+  const normalizedLib =
+    typeof libraryCode === 'string' && libraryCode.trim()
+      ? libraryCode
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 24)
+      : '';
+  if (normalizedLib) {
+    params.push(normalizedLib);
+    const p = `$${params.length}`;
+    whereParts.push(
+      includeUnassigned
+        ? `(d.library_code = ${p} OR d.library_code IS NULL OR d.library_code = '')`
+        : `d.library_code = ${p}`
+    );
+  }
+
+  const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
 
   const res = await pool.query(
     `SELECT
-       database_id,
+       t.database_id,
        CASE
-         WHEN POSITION('/' IN TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/'))) > 0
-           THEN REGEXP_REPLACE(TRIM(LEADING '/' FROM REPLACE(file_path, E'\\\\', '/')), '/[^/]+$', '')
+         WHEN POSITION('/' IN TRIM(LEADING '/' FROM REPLACE(t.file_path, E'\\\\', '/'))) > 0
+           THEN REGEXP_REPLACE(TRIM(LEADING '/' FROM REPLACE(t.file_path, E'\\\\', '/')), '/[^/]+$', '')
          ELSE ''
        END AS dir_path,
        COUNT(*)::int AS track_count
-     FROM cp_media_tracks
+     FROM cp_media_tracks t
+     LEFT JOIN cp_media_databases d ON d.id = t.database_id
      ${whereClause}
-     GROUP BY database_id, dir_path`
+     GROUP BY t.database_id, dir_path`,
+    params
   );
   return res.rows.map((r) => ({
     databaseId: String(r.database_id),

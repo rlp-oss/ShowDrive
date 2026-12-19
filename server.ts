@@ -4158,7 +4158,31 @@ app.get('/api/room/state', (_req: Request, res: Response) => {
 });
 
 // --- MEDIA DATABASES & TRACKS API ---
-app.get('/api/media/databases', async (_req: Request, res: Response) => {
+function normalizeServerLibraryCode(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^A-Z0-9_-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 24);
+  return cleaned || undefined;
+}
+
+function matchesServerLibraryScope(
+  dbLibraryCode: string | undefined,
+  targetLibraryCode: string | undefined,
+  includeUnassigned: boolean
+): boolean {
+  if (!targetLibraryCode) return true;
+  const normalizedDb = normalizeServerLibraryCode(dbLibraryCode);
+  if (!normalizedDb) return includeUnassigned;
+  return normalizedDb === targetLibraryCode;
+}
+
+app.get('/api/media/databases', async (req: Request, res: Response) => {
   if (isPostgresEnabled()) {
     try {
       const pgDbs = await loadDatabasesFromPg();
@@ -4176,7 +4200,23 @@ app.get('/api/media/databases', async (_req: Request, res: Response) => {
   if (uniqueMap.size !== mediaDatabases.length) {
     mediaDatabases.splice(0, mediaDatabases.length, ...Array.from(uniqueMap.values()));
   }
-  res.json({ databases: mediaDatabases });
+
+  const targetLibraryCode = normalizeServerLibraryCode(req.query.libraryCode);
+  const includeUnassigned =
+    req.query.includeUnassigned === '1' || req.query.includeUnassigned === 'true';
+
+  const unassignedCount = mediaDatabases.filter((db) => !normalizeServerLibraryCode(db.libraryCode)).length;
+  const scopedDatabases = targetLibraryCode
+    ? mediaDatabases.filter((db) =>
+        matchesServerLibraryScope(db.libraryCode, targetLibraryCode, includeUnassigned)
+      )
+    : mediaDatabases;
+
+  res.json({
+    databases: scopedDatabases,
+    totalDatabases: mediaDatabases.length,
+    unassignedCount,
+  });
 });
 
 function extractServerDriveFolderId(rawUrl: string): string | null {
@@ -4292,7 +4332,7 @@ function resolveServerTrackCategory(
 
 app.post('/api/media/databases', async (req: Request, res: Response) => {
   if (!enforceLibraryWriteAccess(req, res, 'library')) return;
-  const { name, folderUrl, source = 'local', category } = req.body;
+  const { name, folderUrl, source = 'local', category, libraryCode } = req.body;
   if (!name || !folderUrl) {
     res.status(400).json({ error: 'Database name and folder URL are required' });
     return;
@@ -4304,15 +4344,21 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
   const effectiveSource: MediaSourceType = detectedDriveId ? 'gdrive' : (source as MediaSourceType);
   const effectiveCategory =
     normalizeServerMediaCategory(category) || inferDatabaseCategory(trimmedName, trimmedUrl);
+  const effectiveLibraryCode = normalizeServerLibraryCode(libraryCode);
   const incomingKey = getDatabaseDedupeKey(trimmedUrl);
 
-  // Deduplicate if this exact folder URL or Google Drive folder ID is already registered
-  const existingDb = mediaDatabases.find((d) => getDatabaseDedupeKey(d.folderUrl) === incomingKey);
+  // Deduplicate only within the same libraryCode scope so separate venues/PCs can mount same-named folders
+  const existingDb = mediaDatabases.find(
+    (d) =>
+      getDatabaseDedupeKey(d.folderUrl) === incomingKey &&
+      (normalizeServerLibraryCode(d.libraryCode) || '') === (effectiveLibraryCode || '')
+  );
   if (existingDb) {
     existingDb.name = trimmedName || existingDb.name;
     existingDb.folderUrl = trimmedUrl;
     existingDb.source = effectiveSource;
     if (effectiveCategory) existingDb.category = effectiveCategory;
+    if (effectiveLibraryCode) existingDb.libraryCode = effectiveLibraryCode;
     existingDb.lastSynced = Date.now();
     if (isPostgresEnabled()) {
       try {
@@ -4332,6 +4378,7 @@ app.post('/api/media/databases', async (req: Request, res: Response) => {
     folderUrl: trimmedUrl,
     source: effectiveSource,
     category: effectiveCategory,
+    libraryCode: effectiveLibraryCode,
     trackCount: 0,
     lastSynced: Date.now(),
     formatCounts: { mp3: 0, 'cdg+mp3': 0, zip: 0, mp4: 0, wav: 0 },
@@ -4358,7 +4405,7 @@ app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
     return;
   }
 
-  const { name, folderUrl, source, category } = req.body || {};
+  const { name, folderUrl, source, category, libraryCode } = req.body || {};
   if (typeof name === 'string' && name.trim()) {
     db.name = name.trim().slice(0, 140);
   }
@@ -4374,6 +4421,12 @@ app.patch('/api/media/databases/:id', async (req: Request, res: Response) => {
   const normalizedPatchCat = normalizeServerMediaCategory(category);
   if (normalizedPatchCat) {
     db.category = normalizedPatchCat;
+  }
+  if (libraryCode !== undefined) {
+    db.libraryCode =
+      libraryCode === null || String(libraryCode).trim() === ''
+        ? undefined
+        : normalizeServerLibraryCode(libraryCode);
   }
 
   if (isPostgresEnabled()) {
@@ -4549,6 +4602,16 @@ app.get('/api/media/folder-tree', async (req: Request, res: Response) => {
   const archived = req.query.archived;
   const archivedMode: 'true' | 'false' | 'all' =
     archived === 'true' ? 'true' : archived === 'all' ? 'all' : 'false';
+  const targetLibraryCode = normalizeServerLibraryCode(req.query.libraryCode);
+  const includeUnassigned =
+    req.query.includeUnassigned === '1' || req.query.includeUnassigned === 'true';
+
+  const scopedDatabases = targetLibraryCode
+    ? mediaDatabases.filter((db) =>
+        matchesServerLibraryScope(db.libraryCode, targetLibraryCode, includeUnassigned)
+      )
+    : mediaDatabases;
+  const allowedDbIds = new Set(scopedDatabases.map((db) => db.id));
 
   const dbDirMaps = new Map<string, Map<string, number>>();
   const ensureDbMap = (dbId: string) => {
@@ -4562,8 +4625,9 @@ app.get('/api/media/folder-tree', async (req: Request, res: Response) => {
 
   if (isPostgresEnabled()) {
     try {
-      const rows = await getFolderDirCountsFromPg(archivedMode);
+      const rows = await getFolderDirCountsFromPg(archivedMode, targetLibraryCode || null, includeUnassigned);
       for (const row of rows) {
+        if (targetLibraryCode && !allowedDbIds.has(row.databaseId)) continue;
         const m = ensureDbMap(row.databaseId);
         m.set(row.dirPath, (m.get(row.dirPath) || 0) + row.trackCount);
       }
@@ -4577,6 +4641,7 @@ app.get('/api/media/folder-tree', async (req: Request, res: Response) => {
     const includeAll = archivedMode === 'all';
     for (let i = 0; i < mediaTracks.length; i++) {
       const t = mediaTracks[i];
+      if (targetLibraryCode && !allowedDbIds.has(t.databaseId)) continue;
       const matchesArchive = includeAll ? true : showArchivedOnly ? Boolean(t.isArchived) : !t.isArchived;
       if (!matchesArchive) continue;
       const m = ensureDbMap(t.databaseId);
@@ -4585,7 +4650,7 @@ app.get('/api/media/folder-tree', async (req: Request, res: Response) => {
     }
   }
 
-  const trees: MediaDatabaseFolderTree[] = mediaDatabases.map((db) => {
+  const trees: MediaDatabaseFolderTree[] = scopedDatabases.map((db) => {
     const dirMap = dbDirMaps.get(db.id) || new Map<string, number>();
     const built = buildFolderTreeNodes(dirMap);
     return {
@@ -4593,6 +4658,7 @@ app.get('/api/media/folder-tree', async (req: Request, res: Response) => {
       name: db.name,
       source: db.source,
       folderUrl: db.folderUrl,
+      libraryCode: db.libraryCode,
       totalTracks: built.totalTracks,
       rootDirectTrackCount: built.rootDirectTrackCount,
       children: built.children,
@@ -4649,6 +4715,9 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
   const archivedMode: 'true' | 'false' | 'all' =
     archived === 'true' ? 'true' : archived === 'all' ? 'all' : 'false';
   const dbFilter = databaseId && databaseId !== 'all' ? String(databaseId) : null;
+  const targetLibraryCode = normalizeServerLibraryCode(req.query.libraryCode) || null;
+  const includeUnassigned =
+    req.query.includeUnassigned === '1' || req.query.includeUnassigned === 'true';
   const folderPrefixFilter =
     typeof folderPrefix === 'string' && folderPrefix.trim()
       ? folderPrefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
@@ -4661,6 +4730,8 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
     try {
       const pgResult = await queryTracksFromPg({
         databaseId: dbFilter,
+        libraryCode: targetLibraryCode,
+        includeUnassigned,
         folderPrefix: folderPrefixFilter,
         format: fmtFilter,
         category: catFilter,
@@ -4679,11 +4750,19 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
   }
 
   const dbById = new Map<string, MediaDatabase>(mediaDatabases.map((d) => [d.id, d]));
+  const allowedDbIds = targetLibraryCode
+    ? new Set(
+        mediaDatabases
+          .filter((d) => matchesServerLibraryScope(d.libraryCode, targetLibraryCode, includeUnassigned))
+          .map((d) => d.id)
+      )
+    : null;
   const showArchivedOnly = archivedMode === 'true';
   const includeAllArchivedState = archivedMode === 'all';
   const q = qRaw.toLowerCase();
   const folderPrefixLower = folderPrefixFilter ? folderPrefixFilter.toLowerCase() : null;
 
+  let scopedTotalCount = 0;
   let activeCount = 0;
   let archivedCount = 0;
   const formatCounts = {
@@ -4706,6 +4785,8 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
 
   for (let i = 0; i < mediaTracks.length; i++) {
     const t = mediaTracks[i];
+    if (allowedDbIds && !allowedDbIds.has(t.databaseId)) continue;
+    scopedTotalCount += 1;
     if (dbFilter && t.databaseId !== dbFilter) continue;
 
     if (folderPrefixLower) {
@@ -4767,7 +4848,7 @@ app.get('/api/media/tracks', async (req: Request, res: Response) => {
   res.json({
     tracks: pageTracks,
     totalMatched,
-    totalCount: mediaTracks.length,
+    totalCount: scopedTotalCount,
     offset,
     limit,
     hasMore: offset + pageTracks.length < totalMatched,
@@ -6223,17 +6304,20 @@ app.get('/api/venues', (_req: Request, res: Response) => {
 });
 
 app.post('/api/venues', requireHostMutationAuth, (req: Request, res: Response) => {
-  const { name, code, address, city, themeColor = 'purple', ownerId = '', ownerName = 'Default Host' } = req.body;
+  const { name, code, libraryCode, address, city, themeColor = 'purple', ownerId = '', ownerName = 'Default Host' } = req.body;
   if (!name || !code) {
     res.status(400).json({ error: 'Venue name and room code are required' });
     return;
   }
 
   const cleanCode = code.toUpperCase().trim().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const resolvedLibraryCode =
+    normalizeServerLibraryCode(libraryCode) || `LIB-${cleanCode || 'VENUE'}`.slice(0, 24);
   const newVenue: Venue = {
     id: 'venue_' + crypto.randomUUID().slice(0, 8),
     name: name.trim(),
     code: cleanCode,
+    libraryCode: resolvedLibraryCode,
     address: address?.trim() || 'Default Address',
     city: city?.trim() || 'Default City',
     themeColor,
@@ -6257,7 +6341,13 @@ app.post('/api/venues', requireHostMutationAuth, (req: Request, res: Response) =
 
 app.put('/api/venues/:id', requireHostMutationAuth, (req: Request, res: Response) => {
   const { id } = req.params;
-  const updates = req.body;
+  const updates = { ...(req.body || {}) };
+  if (updates.libraryCode !== undefined) {
+    updates.libraryCode =
+      updates.libraryCode === null || String(updates.libraryCode).trim() === ''
+        ? undefined
+        : normalizeServerLibraryCode(updates.libraryCode);
+  }
   const existing = venuesDb.get(id);
   if (!existing) {
     res.status(404).json({ error: 'Venue not found' });
@@ -11940,12 +12030,15 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
     }
 
     case 'CREATE_VENUE': {
-      const { name, code, address, city, themeColor = 'purple', ownerId = '', ownerName = 'Default Host' } = msg.payload;
+      const { name, code, libraryCode, address, city, themeColor = 'purple', ownerId = '', ownerName = 'Default Host' } = msg.payload;
       const cleanCode = code.toUpperCase().trim().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      const resolvedLibraryCode =
+        normalizeServerLibraryCode(libraryCode) || `LIB-${cleanCode || 'VENUE'}`.slice(0, 24);
       const newVenue: Venue = {
         id: 'venue_' + crypto.randomUUID().slice(0, 8),
         name: name.trim(),
         code: cleanCode,
+        libraryCode: resolvedLibraryCode,
         address: address?.trim() || 'Default Address',
         city: city?.trim() || 'Default City',
         themeColor,
@@ -11983,7 +12076,14 @@ function handleWsMessage(ws: ExtendedWebSocket, msg: WsMessage) {
       const { venueId, updates } = msg.payload;
       const venue = venuesDb.get(venueId);
       if (venue) {
-        Object.assign(venue, updates, { updatedAt: Date.now() });
+        const sanitizedUpdates: Partial<Venue> = { ...updates };
+        if (sanitizedUpdates.libraryCode !== undefined) {
+          sanitizedUpdates.libraryCode =
+            sanitizedUpdates.libraryCode === null || String(sanitizedUpdates.libraryCode).trim() === ''
+              ? undefined
+              : normalizeServerLibraryCode(sanitizedUpdates.libraryCode);
+        }
+        Object.assign(venue, sanitizedUpdates, { updatedAt: Date.now() });
         venuesDb.set(venueId, venue);
         savePersistedVenues();
         if (currentRoomState.activeVenueId === venueId) {

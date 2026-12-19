@@ -2277,7 +2277,7 @@ export default function App() {
     });
   };
 
-  const handleCreateVenue = (venueData: { name: string; code: string; address: string; city: string; themeColor: Venue['themeColor'] }) => {
+  const handleCreateVenue = (venueData: { name: string; code: string; libraryCode?: string; address: string; city: string; themeColor: Venue['themeColor'] }) => {
     socketClient.send({
       type: 'CREATE_VENUE',
       payload: venueData,
@@ -3343,6 +3343,8 @@ export default function App() {
                               dockMode={true}
                               embeddedInTab={true}
                               djDeckMode={true}
+                              activeVenue={roomState.activeVenue}
+                              onUpdateVenue={handleUpdateVenue}
                               externalTabRequest={libraryTabRequest}
                               libraryReadOnly={Boolean(
                                 currentUser?.hostPermissions?.isAssignedShowHost &&

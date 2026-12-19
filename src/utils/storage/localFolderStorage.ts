@@ -15,6 +15,23 @@ const DB_VERSION = 1;
 const STORE_NAME = 'directory_handles';
 const PRIMARY_KEY = 'primary_music_folder';
 
+export interface LocalFolderScope {
+  libraryCode?: string | null;
+  allowLegacyFallback?: boolean;
+}
+
+function getFolderKey(scope?: LocalFolderScope): string {
+  const code =
+    typeof scope?.libraryCode === 'string'
+      ? scope.libraryCode
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, '')
+          .slice(0, 24)
+      : '';
+  return code ? `music_folder::${code}` : PRIMARY_KEY;
+}
+
 const ACCEPTED_MEDIA_REGEX = /\.(mp3|wav|flac|m4a|ogg|aac|mp4|webm|avi|wmv|mkv|opus|wma|aiff|aif)$/i;
 const VIDEO_MEDIA_REGEX = /\.(mp4|webm|avi|wmv|mkv)$/i;
 const MAX_SCAN_FILES = 500000;
@@ -93,13 +110,13 @@ async function saveFolderRecord(record: StoredFolderRecord): Promise<void> {
   });
 }
 
-async function loadFolderRecord(): Promise<StoredFolderRecord | null> {
+async function loadFolderRecordByKey(key: string): Promise<StoredFolderRecord | null> {
   if (typeof indexedDB === 'undefined') return null;
   try {
     const db = await openFolderDb();
     return await new Promise<StoredFolderRecord | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(PRIMARY_KEY);
+      const req = tx.objectStore(STORE_NAME).get(key);
       req.onsuccess = () => {
         db.close();
         resolve((req.result as StoredFolderRecord | undefined) || null);
@@ -114,13 +131,27 @@ async function loadFolderRecord(): Promise<StoredFolderRecord | null> {
   }
 }
 
-export async function clearSavedMusicFolder(): Promise<void> {
+async function loadFolderRecord(scope?: LocalFolderScope): Promise<StoredFolderRecord | null> {
+  const key = getFolderKey(scope);
+  const direct = await loadFolderRecordByKey(key);
+  if (direct) return direct;
+  if (key !== PRIMARY_KEY && scope?.allowLegacyFallback) {
+    return loadFolderRecordByKey(PRIMARY_KEY);
+  }
+  return null;
+}
+
+export async function clearSavedMusicFolder(scope?: LocalFolderScope): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
+  const key = getFolderKey(scope);
   try {
     const db = await openFolderDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(PRIMARY_KEY);
+      tx.objectStore(STORE_NAME).delete(key);
+      if (scope?.allowLegacyFallback && key !== PRIMARY_KEY) {
+        tx.objectStore(STORE_NAME).delete(PRIMARY_KEY);
+      }
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -135,8 +166,8 @@ export async function clearSavedMusicFolder(): Promise<void> {
   }
 }
 
-export async function getSavedMusicFolderInfo(): Promise<SavedFolderInfo | null> {
-  const record = await loadFolderRecord();
+export async function getSavedMusicFolderInfo(scope?: LocalFolderScope): Promise<SavedFolderInfo | null> {
+  const record = await loadFolderRecord(scope);
   if (!record || !record.handle) return null;
   return {
     name: record.name || record.handle.name || 'Local Music Folder',
@@ -241,7 +272,9 @@ export async function resolveLocalMediaFile(entry: File | FileSystemFileHandle):
   return (entry as FileSystemFileHandle).getFile();
 }
 
-export async function pickAndPersistMusicFolder(options?: FolderScanOptions): Promise<{
+export async function pickAndPersistMusicFolder(
+  options?: FolderScanOptions & { scope?: LocalFolderScope }
+): Promise<{
   folderName: string;
   entries: ScannedLocalMediaEntry[];
   cancelled: boolean;
@@ -256,7 +289,7 @@ export async function pickAndPersistMusicFolder(options?: FolderScanOptions): Pr
   const folderName = handle.name || 'Local Music Folder';
 
   await saveFolderRecord({
-    id: PRIMARY_KEY,
+    id: getFolderKey(options?.scope),
     name: folderName,
     handle,
     savedAt: Date.now(),
@@ -268,7 +301,7 @@ export async function pickAndPersistMusicFolder(options?: FolderScanOptions): Pr
 
 export async function restoreSavedMusicFolder(
   requestPermissionIfNeeded = true,
-  options?: FolderScanOptions
+  options?: FolderScanOptions & { scope?: LocalFolderScope }
 ): Promise<{
   status: 'restored' | 'needs_permission' | 'empty' | 'unsupported';
   folderName?: string;
@@ -279,7 +312,7 @@ export async function restoreSavedMusicFolder(
     return { status: 'unsupported', entries: [] };
   }
 
-  const record = await loadFolderRecord();
+  const record = await loadFolderRecord(options?.scope);
   if (!record || !record.handle) {
     return { status: 'empty', entries: [] };
   }

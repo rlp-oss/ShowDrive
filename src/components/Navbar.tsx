@@ -183,6 +183,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <>
               <div className="flex-1 max-w-5xl mx-auto min-w-0">
                 <SiteWideSearchBar
+                  activeVenue={activeVenue}
                   onNavigateToView={(view) => onChangeView(view)}
                   onNavigateToHostTab={onNavigateToHostTab}
                   onQueueSong={onQueueSong}

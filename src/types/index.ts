@@ -671,6 +671,7 @@ export interface MediaDatabase {
     flac?: number;
   };
   libraryRole?: LibraryRole;
+  libraryCode?: string;
 }
 
 export interface MediaFolderNode {
@@ -686,6 +687,7 @@ export interface MediaDatabaseFolderTree {
   name: string;
   source: MediaSourceType;
   folderUrl: string;
+  libraryCode?: string;
   totalTracks: number;
   rootDirectTrackCount: number;
   children: MediaFolderNode[];
@@ -1189,6 +1191,7 @@ export interface Venue {
   id: string;
   name: string;
   code: string; // Room code e.g. "PULSE", "NEON", "ROOF"
+  libraryCode?: string; // Isolated Library Code (e.g. "LIB-PUB2" or computer code "PC-4K9M")
   address: string;
   city?: string;
   themeColor: 'purple' | 'cyan' | 'emerald' | 'amber' | 'rose' | 'indigo';
@@ -1633,7 +1636,7 @@ export type WsMessage =
   | { type: 'ADD_COMPETITION_CONTESTANT'; payload: { singerId: string; singerName: string; songTitle: string; artist: string; vocalGenre: string } }
   | { type: 'UPDATE_MONTHLY_PRIZES'; payload: { prizes: MonthlyPrize[] } }
   | { type: 'RESET_MONTHLY_SEASON'; payload: {} }
-  | { type: 'CREATE_VENUE'; payload: { name: string; code: string; address?: string; city?: string; themeColor?: Venue['themeColor']; ownerId?: string; ownerName?: string } }
+  | { type: 'CREATE_VENUE'; payload: { name: string; code: string; libraryCode?: string; address?: string; city?: string; themeColor?: Venue['themeColor']; ownerId?: string; ownerName?: string } }
   | { type: 'SELECT_VENUE'; payload: { venueId: string } }
   | { type: 'UPDATE_VENUE'; payload: { venueId: string; updates: Partial<Venue> } }
   | { type: 'DELETE_VENUE'; payload: { venueId: string } }

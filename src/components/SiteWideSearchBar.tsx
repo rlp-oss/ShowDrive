@@ -1,9 +1,14 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { CatalogSong, KARAOKE_CATALOG } from '../data/karaokeCatalog';
 import { DjMusicTrack, loadAllDjTracks } from '../data/djMusicLibrary';
-import { DjDeckTrack, MediaTrack, Playlist } from '../types';
+import { DjDeckTrack, MediaTrack, Playlist, Venue } from '../types';
 import { soundEngine } from '../utils/audio/audio';
 import { idbGetAllPlaylists, readCachedPlaylistTracks } from '../utils/storage/localMediaVaultDb';
+import {
+  LIBRARY_CODE_CHANGED_EVENT,
+  buildLibraryScopeQueryParams,
+  resolveActiveLibraryScope,
+} from '../utils/storage/libraryCode';
 import { formatPositiveDuration } from '../utils/core/formatters';
 import {
   Search,
@@ -73,6 +78,7 @@ export interface SiteWideQueuePayload {
 }
 
 interface SiteWideSearchBarProps {
+  activeVenue?: Venue | null;
   onNavigateToView?: (view: 'host' | 'stage' | 'guest' | 'social') => void;
   onNavigateToHostTab?: (tab: 'karaoke' | 'dj' | 'games' | 'library' | 'media' | 'sunday_studio') => void;
   onQueueSong?: (song: SiteWideQueuePayload) => void;
@@ -99,6 +105,7 @@ function extractYouTubeId(url?: string): string | undefined {
 }
 
 export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
+  activeVenue,
   onNavigateToView,
   onNavigateToHostTab,
   onQueueSong,
@@ -106,6 +113,18 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
   onOpenSubscriptionModal,
   className = '',
 }) => {
+  // Active Library Code scope (isolates top Quick-Search per Venue or Computer Library Code)
+  const [libraryCodeTick, setLibraryCodeTick] = useState(0);
+  useEffect(() => {
+    const onChanged = () => setLibraryCodeTick((t) => t + 1);
+    window.addEventListener(LIBRARY_CODE_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(LIBRARY_CODE_CHANGED_EVENT, onChanged);
+  }, []);
+  const activeLibraryScope = useMemo(
+    () => resolveActiveLibraryScope(activeVenue),
+    [activeVenue?.id, activeVenue?.code, activeVenue?.name, activeVenue?.libraryCode, libraryCodeTick]
+  );
+
   // --- UNIFIED QUICK-SEARCH MODE ('local' | 'youtube') ---
   const [searchSource, setSearchSource] = useState<'local' | 'youtube'>('local');
 
@@ -203,14 +222,20 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
     return list;
   }, []);
 
-  // Query real indexed Media Vault (/api/media/tracks) whenever dropdown is open, query changes, or category tab switches
+  // Clear previous venue's cached search results whenever the active Library Code changes
+  useEffect(() => {
+    setVaultMatches([]);
+    setVaultTotalCount(0);
+  }, [activeLibraryScope.libraryCode, activeLibraryScope.includeUnassigned]);
+
+  // Query real indexed Media Vault (/api/media/tracks) scoped to the active Library Code
   useEffect(() => {
     if (!isLibOpen && !libQuery.trim()) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       setIsVaultLoading(true);
       try {
-        const params = new URLSearchParams();
+        const params = buildLibraryScopeQueryParams(activeLibraryScope, new URLSearchParams());
         params.set('limit', '50');
         params.set('offset', '0');
         params.set('archived', 'false');
@@ -241,7 +266,7 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isLibOpen, libQuery, activeFilter]);
+  }, [isLibOpen, libQuery, activeFilter, activeLibraryScope.libraryCode, activeLibraryScope.includeUnassigned]);
 
   // Load saved playlists from server API + IndexedDB offline mirror
   const refreshSavedPlaylists = useCallback(async () => {
@@ -986,11 +1011,14 @@ export const SiteWideSearchBar: React.FC<SiteWideSearchBarProps> = ({
             {/* Filter Header */}
             <div className="bg-neutral-900/90 border-b border-neutral-800 px-3 py-2 flex flex-col gap-2">
               <div className="flex items-center justify-between text-[11px] text-neutral-400 gap-2">
-                <div className="flex items-center gap-1.5 font-semibold tabular-nums">
+                <div className="flex items-center gap-1.5 font-semibold tabular-nums flex-wrap">
                   <span className="text-white">{filteredResults.length} results</span>
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono text-[10px]">
+                    LIB: {activeLibraryScope.libraryCode}
+                  </span>
                   {vaultTotalCount > 0 && (
                     <span className="text-neutral-500">
-                      · {vaultTotalCount.toLocaleString()} indexed in your library
+                      · {vaultTotalCount.toLocaleString()} indexed
                     </span>
                   )}
                 </div>

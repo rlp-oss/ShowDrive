@@ -25,7 +25,15 @@ import {
   AlertCircle,
   ExternalLink,
   Pencil,
+  HardDrive,
 } from 'lucide-react';
+import {
+  getDefaultVenueLibraryCode,
+  getOrCreateComputerLibraryCode,
+  normalizeLibraryCode,
+  resolveActiveLibraryScope,
+  setComputerLibraryCode,
+} from '../utils/storage/libraryCode';
 
 interface VenueManagerModalProps {
   isOpen: boolean;
@@ -36,7 +44,7 @@ interface VenueManagerModalProps {
   currentUser: User | null;
   onOpenAuth: () => void;
   onSelectVenue: (venueId: string) => void;
-  onCreateVenue: (venueData: { name: string; code: string; address: string; city: string; themeColor: Venue['themeColor'] }) => void;
+  onCreateVenue: (venueData: { name: string; code: string; libraryCode?: string; address: string; city: string; themeColor: Venue['themeColor'] }) => void;
   onUpdateVenue: (venueId: string, updates: Partial<Venue>) => void;
   onDeleteVenue: (venueId: string) => void;
   onAddPromotion: (venueId: string, promo: Omit<VenuePromotion, 'id' | 'createdAt'>) => void;
@@ -73,10 +81,19 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
   const [activeTab, setActiveTab] = useState<'venues' | 'songs' | 'singers' | 'promotions'>('venues');
   const [selectedVenueId, setSelectedVenueId] = useState<string>(activeVenueId || venuesList[0]?.id || '');
 
+  // Editable Computer Library Code (stored locally per computer)
+  const [computerLibraryCode, setComputerLibraryCodeState] = useState<string>(() =>
+    getOrCreateComputerLibraryCode()
+  );
+  const [editingComputerCode, setEditingComputerCode] = useState(false);
+  const [computerCodeDraft, setComputerCodeDraft] = useState(computerLibraryCode);
+
   // Form states for Create Venue
   const [showCreateVenue, setShowCreateVenue] = useState(false);
   const [newVenueName, setNewVenueName] = useState('');
   const [newVenueCode, setNewVenueCode] = useState('');
+  const [newVenueLibraryCode, setNewVenueLibraryCode] = useState('');
+  const [newVenueLibraryTouched, setNewVenueLibraryTouched] = useState(false);
   const [newVenueAddress, setNewVenueAddress] = useState('');
   const [newVenueCity, setNewVenueCity] = useState('');
   const [newVenueTheme, setNewVenueTheme] = useState<Venue['themeColor']>('purple');
@@ -85,6 +102,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
   const [editingVenueId, setEditingVenueId] = useState<string | null>(null);
   const [editVenueName, setEditVenueName] = useState('');
   const [editVenueCode, setEditVenueCode] = useState('');
+  const [editVenueLibraryCode, setEditVenueLibraryCode] = useState('');
   const [editVenueAddress, setEditVenueAddress] = useState('');
   const [editVenueCity, setEditVenueCity] = useState('');
   const [confirmDeleteVenueId, setConfirmDeleteVenueId] = useState<string | null>(null);
@@ -116,9 +134,14 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
     e.preventDefault();
     if (!newVenueName.trim() || !newVenueCode.trim()) return;
 
+    const cleanRoomCode = newVenueCode.trim().toUpperCase();
+    const resolvedLibCode =
+      normalizeLibraryCode(newVenueLibraryCode) || getDefaultVenueLibraryCode(cleanRoomCode);
+
     onCreateVenue({
       name: newVenueName.trim(),
-      code: newVenueCode.trim().toUpperCase(),
+      code: cleanRoomCode,
+      libraryCode: resolvedLibCode,
       address: newVenueAddress.trim() || 'Default Address',
       city: newVenueCity.trim() || 'Default City',
       themeColor: newVenueTheme,
@@ -126,28 +149,42 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
 
     setNewVenueName('');
     setNewVenueCode('');
+    setNewVenueLibraryCode('');
+    setNewVenueLibraryTouched(false);
     setNewVenueAddress('');
     setNewVenueCity('');
     setShowCreateVenue(false);
   };
 
   const handleStartEditVenue = (venue: Venue) => {
+    const resolvedScope = resolveActiveLibraryScope(venue, computerLibraryCode);
     setEditingVenueId(venue.id);
     setEditVenueName(venue.name === 'Default Venue' ? '' : venue.name);
     setEditVenueCode(venue.code === 'DEFAULT' ? '' : venue.code);
+    setEditVenueLibraryCode(venue.libraryCode || (resolvedScope.mode === 'legacy' ? '' : resolvedScope.libraryCode));
     setEditVenueAddress(venue.address === 'Default Address' ? '' : venue.address || '');
     setEditVenueCity(venue.city === 'Default City' ? '' : venue.city || '');
   };
 
   const handleSaveEditVenue = (e: React.FormEvent, venueId: string) => {
     e.preventDefault();
+    const cleanedLib = normalizeLibraryCode(editVenueLibraryCode);
     onUpdateVenue(venueId, {
       name: editVenueName.trim() || 'Default Venue',
       code: (editVenueCode.trim() || 'DEFAULT').toUpperCase(),
+      libraryCode: cleanedLib || undefined,
       address: editVenueAddress.trim() || 'Default Address',
       city: editVenueCity.trim() || 'Default City',
     });
     setEditingVenueId(null);
+  };
+
+  const handleSaveComputerLibraryCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const saved = setComputerLibraryCode(computerCodeDraft);
+    setComputerLibraryCodeState(saved);
+    setComputerCodeDraft(saved);
+    setEditingComputerCode(false);
   };
 
   const handleAddPromotionSubmit = (e: React.FormEvent) => {
@@ -345,20 +382,80 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
           {/* TAB 1: VENUES LIST & SWITCHER */}
           {activeTab === 'venues' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-base font-semibold text-white">Your Venues Roster</h3>
                   <p className="text-xs text-slate-400">
-                    Select a venue to make it active, or configure its dedicated songs, singers, and promotions.
+                    Each venue uses its own Library Code so music libraries stay isolated—or share a Computer Code across venues.
                   </p>
                 </div>
                 <button
                   onClick={() => setShowCreateVenue(!showCreateVenue)}
-                  className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-violet-600 hover:bg-violet-500 text-white flex items-center space-x-1.5 shadow-md transition-all"
+                  className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-violet-600 hover:bg-violet-500 text-white flex items-center space-x-1.5 shadow-md transition-all cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{showCreateVenue ? 'Cancel' : 'Create New Venue'}</span>
                 </button>
+              </div>
+
+              {/* This Computer's Library Code Banner */}
+              <div className="px-4 py-3 rounded-xl bg-slate-900/80 border border-cyan-500/30 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 rounded-lg bg-cyan-500/15 text-cyan-300 shrink-0">
+                    <HardDrive className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-semibold text-slate-200">This Computer Library Code:</span>
+                      <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono text-xs font-bold">
+                        {computerLibraryCode}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      New venues get a separate library code automatically. Set a venue to <span className="font-mono text-cyan-300">{computerLibraryCode}</span> only if you want it to share this PC&apos;s drive.
+                    </p>
+                  </div>
+                </div>
+                {editingComputerCode ? (
+                  <form onSubmit={handleSaveComputerLibraryCode} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={computerCodeDraft}
+                      onChange={(e) => setComputerCodeDraft(e.target.value.toUpperCase())}
+                      placeholder="e.g. MAIN-PC"
+                      className="w-36 px-2.5 py-1 bg-slate-950 border border-cyan-500/50 rounded-lg text-xs font-mono text-white focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setComputerCodeDraft(computerLibraryCode);
+                        setEditingComputerCode(false);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComputerCodeDraft(computerLibraryCode);
+                      setEditingComputerCode(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-300 flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Rename Computer Code</span>
+                  </button>
+                )}
               </div>
 
               {/* Create Venue Form Drawer */}
@@ -372,7 +469,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                       <Building2 className="w-4 h-4 text-violet-400" />
                       <span>Create New Venue</span>
                     </h4>
-                    <span className="text-[11px] text-slate-400">Generates isolated songs, singers & promotions</span>
+                    <span className="text-[11px] text-slate-400">Generates isolated library, songs, singers &amp; promotions</span>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -381,7 +478,7 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                       <input
                         type="text"
                         required
-                        placeholder="Default Venue"
+                        placeholder="e.g. Downtown Pub"
                         value={newVenueName}
                         onChange={(e) => setNewVenueName(e.target.value)}
                         className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500"
@@ -396,10 +493,57 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                         type="text"
                         required
                         maxLength={8}
-                        placeholder="DEFAULT"
+                        placeholder="e.g. PUB2"
                         value={newVenueCode}
-                        onChange={(e) => setNewVenueCode(e.target.value.toUpperCase())}
+                        onChange={(e) => {
+                          const nextCode = e.target.value.toUpperCase();
+                          setNewVenueCode(nextCode);
+                          if (!newVenueLibraryTouched) {
+                            setNewVenueLibraryCode(nextCode.trim() ? getDefaultVenueLibraryCode(nextCode) : '');
+                          }
+                        }}
                         className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-violet-500"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-semibold text-slate-300">
+                          Library Code (Isolates Media Library for This Venue / Computer)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewVenueLibraryTouched(true);
+                              setNewVenueLibraryCode(getDefaultVenueLibraryCode(newVenueCode || 'VENUE'));
+                            }}
+                            className="px-2 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-[10px] font-semibold cursor-pointer"
+                          >
+                            Own Venue Library ({getDefaultVenueLibraryCode(newVenueCode || 'VENUE')})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewVenueLibraryTouched(true);
+                              setNewVenueLibraryCode(computerLibraryCode);
+                            }}
+                            className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold cursor-pointer"
+                          >
+                            Use This PC ({computerLibraryCode})
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={24}
+                        placeholder={getDefaultVenueLibraryCode(newVenueCode || 'VENUE')}
+                        value={newVenueLibraryCode}
+                        onChange={(e) => {
+                          setNewVenueLibraryTouched(true);
+                          setNewVenueLibraryCode(e.target.value.toUpperCase());
+                        }}
+                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-cyan-200 font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500"
                       />
                     </div>
 
@@ -511,6 +655,39 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                             placeholder="Room code (e.g. STAGE)"
                             className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500"
                           />
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-semibold text-cyan-300 uppercase tracking-wider">
+                                Library Code
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditVenueLibraryCode(getDefaultVenueLibraryCode(editVenueCode || venue.code))
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px] font-semibold cursor-pointer"
+                                >
+                                  Own
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditVenueLibraryCode(computerLibraryCode)}
+                                  className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 text-[10px] font-semibold cursor-pointer"
+                                >
+                                  This PC
+                                </button>
+                              </div>
+                            </div>
+                            <input
+                              type="text"
+                              maxLength={24}
+                              value={editVenueLibraryCode}
+                              onChange={(e) => setEditVenueLibraryCode(e.target.value.toUpperCase())}
+                              placeholder={`Library code (e.g. ${getDefaultVenueLibraryCode(editVenueCode || venue.code)})`}
+                              className="w-full px-2.5 py-1.5 bg-slate-950 border border-cyan-500/40 rounded-lg text-xs text-cyan-200 font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                            />
+                          </div>
                           <input
                             type="text"
                             value={editVenueAddress}
@@ -546,9 +723,14 @@ export const VenueManagerModal: React.FC<VenueManagerModalProps> = ({
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-800 text-slate-300 font-mono border border-slate-700">
-                                  ROOM: {venue.code}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-800 text-slate-300 font-mono border border-slate-700">
+                                    ROOM: {venue.code}
+                                  </span>
+                                  <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-cyan-500/15 text-cyan-300 font-mono border border-cyan-500/30">
+                                    LIB: {resolveActiveLibraryScope(venue, computerLibraryCode).libraryCode}
+                                  </span>
+                                </div>
                                 <div className="flex items-center gap-1.5 mt-2">
                                   <h4 className="text-base font-bold text-white leading-tight truncate">{venue.name}</h4>
                                   <button
