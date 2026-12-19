@@ -13,6 +13,8 @@ extraMetadata:
 files:
   - dist/**/*
   - electron/**/*
+  - build/icon.png
+  - build/icon.ico
   - package.json
   - node_modules/**/*
   - "!**/*.map"
@@ -23,6 +25,7 @@ files:
   - "!node_modules/vite/**"
 
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:

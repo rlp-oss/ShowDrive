@@ -277,6 +277,14 @@ function stopEmbeddedServer() {
   serverProcess = null;
 }
 
+function resolveWindowIcon() {
+  const candidates = [
+    path.join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    path.join(app.getAppPath(), 'build', 'icon.png'),
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
 function getSharedWebPreferences() {
   return {
     preload: path.join(__dirname, 'preload.cjs'),
@@ -368,6 +376,7 @@ function openManagedPopout(rawUrl, targetName) {
   const popout = new BrowserWindow({
     ...bounds,
     title: 'ShowDrive',
+    icon: resolveWindowIcon(),
     backgroundColor: '#09090b',
     autoHideMenuBar: true,
     webPreferences: getSharedWebPreferences(),
@@ -399,6 +408,7 @@ function createMainWindow() {
     minWidth: 1024,
     minHeight: 680,
     title: runningMode === 'local' ? 'ShowDrive (Offline Local Mode)' : 'ShowDrive',
+    icon: resolveWindowIcon(),
     backgroundColor: '#09090b',
     autoHideMenuBar: true,
     webPreferences: getSharedWebPreferences(),
