@@ -72,3 +72,24 @@ export function openSafeDownloadOrLink(url: string): void {
     }
   }, 150);
 }
+
+/**
+ * Opens Stripe Checkout, Billing Portal, or Stripe Connect onboarding URLs.
+ * Inside ShowDrive Desktop (Electron), opens the URL in the user's real browser (Chrome/Edge)
+ * so Stripe's Google Sign-In / banking OAuth popups never freeze inside Electron, and returns true.
+ * In a standard web browser, navigates directly and returns false.
+ */
+export function openExternalPaymentUrl(url: string): boolean {
+  if (typeof window === 'undefined' || !/^https?:\/\//i.test(url)) return false;
+  const desktopBridge = window.__SHOWDRIVE_DESKTOP__;
+  if (desktopBridge?.openExternal) {
+    try {
+      desktopBridge.openExternal(url);
+      return true;
+    } catch {
+      // fall through to normal browser navigation
+    }
+  }
+  window.location.assign(url);
+  return false;
+}

@@ -35,6 +35,7 @@ import type {
 } from '../types';
 import { safeFetchJson } from '../utils/core/apiHelper';
 import { formatMoney, getNextWeekSundayIso } from '../utils/core/formatters';
+import { openExternalPaymentUrl } from '../utils/core/windowRouter';
 
 interface SundaySessionSingerPortalProps {
   singerId: string;
@@ -500,7 +501,13 @@ export const SundaySessionSingerPortal: React.FC<SundaySessionSingerPortalProps>
       });
       return;
     }
-    window.location.href = res.data.url;
+    const openedExternal = openExternalPaymentUrl(res.data.url);
+    if (openedExternal) {
+      setPaymentBanner({
+        type: 'success',
+        text: 'Opened Stripe Checkout in your web browser. Complete payment there and refresh.',
+      });
+    }
   };
 
   const handleSingerReleasePayout = async (sub: SundayRecordingSubmission) => {

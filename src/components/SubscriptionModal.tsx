@@ -17,6 +17,7 @@ import {
   TRIAL_PAY_PER_USE_PACKS,
 } from '../data/subscriptionPlans';
 import { PrivacyContactButton } from './PrivacyContactButton';
+import { openExternalPaymentUrl } from '../utils/core/windowRouter';
 import {
   ShieldCheck,
   X,
@@ -544,7 +545,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         return;
       }
       if (data.url) {
-        window.location.href = data.url;
+        const openedExternal = openExternalPaymentUrl(data.url);
+        if (openedExternal) {
+          setCheckoutSuccessMessage('Opened Stripe Checkout in your web browser. Complete payment there to unlock immediately.');
+        }
       }
     } catch {
       setCheckoutError('Unable to reach the server to start Pay-Per-Use checkout.');
@@ -591,7 +595,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       }
 
       if (data && data.url) {
-        window.location.href = data.url;
+        const openedExternal = openExternalPaymentUrl(data.url);
+        if (openedExternal) {
+          setCheckoutSuccessMessage('Opened Stripe Checkout in your web browser. Finish checkout there, then refresh your pass status.');
+        }
         return;
       }
 
@@ -620,7 +627,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         setCheckoutError(data.error || 'Could not open Stripe Billing Portal.');
         return;
       }
-      window.location.href = data.url;
+      const openedExternal = openExternalPaymentUrl(data.url);
+      if (openedExternal) {
+        setCheckoutSuccessMessage('Opened Stripe Billing Portal in your web browser.');
+      }
     } catch {
       setCheckoutError('Unable to open Stripe Billing Portal right now.');
     } finally {

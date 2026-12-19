@@ -9,8 +9,10 @@ const path = require('path');
 const {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
+  Menu,
   nativeImage,
   screen,
   session,
@@ -312,7 +314,63 @@ function getSharedWebPreferences() {
   };
 }
 
+function attachContextMenu(webContents) {
+  webContents.on('context-menu', (_event, params) => {
+    const template = [];
+    const hasSelection = Boolean(params.selectionText && params.selectionText.trim().length > 0);
+    const hasLink = Boolean(params.linkURL && isSafeExternalUrl(params.linkURL));
+
+    if (params.isEditable) {
+      template.push(
+        { role: 'undo', enabled: Boolean(params.editFlags?.canUndo) },
+        { role: 'redo', enabled: Boolean(params.editFlags?.canRedo) },
+        { type: 'separator' },
+        { role: 'cut', enabled: Boolean(params.editFlags?.canCut) },
+        { role: 'copy', enabled: Boolean(params.editFlags?.canCopy) },
+        { role: 'paste', enabled: Boolean(params.editFlags?.canPaste) },
+        {
+          label: 'Paste as Plain Text',
+          enabled: Boolean(params.editFlags?.canPaste),
+          click: () => webContents.pasteAndMatchStyle(),
+        },
+        { role: 'delete', enabled: Boolean(params.editFlags?.canDelete) },
+        { type: 'separator' },
+        { role: 'selectAll', enabled: Boolean(params.editFlags?.canSelectAll) }
+      );
+    } else {
+      if (hasSelection) {
+        template.push({ role: 'copy' });
+      }
+      if (hasLink) {
+        template.push({
+          label: 'Copy Link Address',
+          click: () => clipboard.writeText(params.linkURL),
+        });
+      }
+      if (hasSelection || hasLink) {
+        template.push({ type: 'separator' });
+      }
+      template.push({ role: 'selectAll' });
+    }
+
+    if (template.length > 0) {
+      const menu = Menu.buildFromTemplate(template);
+      menu.popup();
+    }
+  });
+}
+
 function attachWindowOpenHandler(win) {
+  // Never let the Electron desktop window navigate away to external third-party domains
+  // (e.g. Stripe Connect/Checkout/Dashboard or Google OAuth) where embedded OAuth popups freeze.
+  // Open external links in the user's real Chrome/Edge/Safari browser instead.
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isTrustedAppOrigin(url) && isSafeExternalUrl(url)) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
     // Never open Google OAuth inside an embedded Electron window (Google blocks embedded Chromium sign-in).
     // Hand off externally to the user's real system browser instead.
@@ -660,6 +718,10 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
+  app.on('web-contents-created', (_event, contents) => {
+    attachContextMenu(contents);
+  });
+
   app.on('second-instance', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();

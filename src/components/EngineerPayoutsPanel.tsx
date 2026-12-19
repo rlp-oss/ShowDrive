@@ -18,6 +18,7 @@ import {
   FileSignature,
 } from 'lucide-react';
 import { readMigratedStorageItem } from '../utils/core/brandMigration';
+import { openExternalPaymentUrl } from '../utils/core/windowRouter';
 import type {
   EngineerMarketplaceConfig,
   EngineerPayoutAccountStatus,
@@ -365,7 +366,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Unable to start Stripe Connect onboarding.');
       if (data.onboardingUrl) {
-        window.location.assign(data.onboardingUrl);
+        const openedExternal = openExternalPaymentUrl(data.onboardingUrl);
+        if (openedExternal) {
+          notify('ok', 'Opened Stripe Connect onboarding in your web browser. Complete setup there, then click Refresh.');
+        }
       }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Unable to start onboarding.');
@@ -385,7 +389,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Unable to open Stripe Express Dashboard.');
       if (data.url) {
-        window.location.assign(data.url);
+        const openedExternal = openExternalPaymentUrl(data.url);
+        if (openedExternal) {
+          notify('ok', 'Opened your Stripe Express Dashboard in your web browser.');
+        }
       }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Unable to open Stripe Dashboard.');
@@ -486,7 +493,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Unable to start Venue Stripe Express onboarding.');
       if (data.onboardingUrl) {
-        window.location.assign(data.onboardingUrl);
+        const openedExternal = openExternalPaymentUrl(data.onboardingUrl);
+        if (openedExternal) {
+          notify('ok', 'Opened Venue Stripe Connect onboarding in your web browser. Complete setup there, then click Refresh.');
+        }
       }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Unable to start venue onboarding.');
@@ -506,7 +516,10 @@ export const EngineerPayoutsPanel: React.FC<EngineerPayoutsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Unable to open Venue Stripe Dashboard.');
       if (data.url) {
-        window.location.assign(data.url);
+        const openedExternal = openExternalPaymentUrl(data.url);
+        if (openedExternal) {
+          notify('ok', 'Opened the Venue Stripe Express Dashboard in your web browser.');
+        }
       }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Unable to open Venue Stripe Dashboard.');
