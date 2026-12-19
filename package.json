@@ -15,7 +15,10 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test \"src/utils/**/*.test.ts\""
+    "test": "tsx --test \"src/utils/**/*.test.ts\"",
+    "electron:dev": "npm run build && electron electron/main.cjs",
+    "electron:build:win": "npm run build && electron-builder --config electron-builder.yml --win nsis",
+    "electron:build:mac": "npm run build && electron-builder --config electron-builder.yml --mac dmg"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

@@ -1,0 +1,51 @@
+appId: ca.showdrive.desktop
+productName: ShowDrive
+copyright: Copyright © ShowDrive
+asar: false
+
+directories:
+  output: release
+  buildResources: build
+
+extraMetadata:
+  main: electron/main.cjs
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - node_modules/**/*
+  - "!**/*.map"
+  - "!node_modules/electron/**"
+  - "!node_modules/electron-builder/**"
+  - "!node_modules/@types/**"
+  - "!node_modules/typescript/**"
+  - "!node_modules/vite/**"
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ShowDrive
+
+mac:
+  category: public.app-category.music
+  target:
+    - dmg
+  hardenedRuntime: true
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: ShowDrive needs microphone access for live room EQ tuning and vocal recording.
+    NSCameraUsageDescription: ShowDrive needs camera access for live stage video capture.
+
+linux:
+  category: AudioVideo
+  target:
+    - AppImage
