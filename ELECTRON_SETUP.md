@@ -2,24 +2,29 @@
 
 This repo is pre-configured with `electron/main.cjs`, `electron/preload.cjs`, and `electron-builder.yml` without changing the web deployment build.
 
+## How Cloud + Offline Mode Works
+- **Cloud-Connected (Default):** On launch, the desktop app connects directly to **`https://showdrive.ca`** so host logins, Google Sign-In, Google Drive folder scanning, Stripe subscriptions, venues, and guest QR rooms stay 100% synced between web and desktop—with zero `.env` setup required on host machines.
+- **Automatic Offline Fallback:** If a venue has no internet at startup, ShowDrive automatically starts its embedded local server (`http://127.0.0.1:3000`) and saves local show data in `%APPDATA%\ShowDrive\data` (Windows) or `~/Library/Application Support/ShowDrive/data` (macOS).
+- **Optional Overrides (`%APPDATA%\ShowDrive\.env`):**
+  - `SHOWDRIVE_CLOUD_URL=https://showdrive.ca` — point to a custom/staging server URL.
+  - `SHOWDRIVE_MODE=local` — force offline local booth mode even when online.
+- **Multi-Monitor Stage Popouts:** If a second monitor/TV/projector is connected, popping out **Stage Display** or **Video Output** automatically opens on the secondary display.
+
 ## 1. Prerequisites (on your desktop PC)
 - Install **Node.js 20 LTS or 22 LTS** from https://nodejs.org
 - Clone or unzip this project folder onto your desktop.
 
 ## 2. Install Dependencies
-```bash
+```cmd
 npm install
 npm install -D electron electron-builder
+npm approve-scripts electron
 ```
 
 ## 3. Test Locally in a Desktop Window
-```bash
+```cmd
 npm run electron:dev
 ```
-This builds the web frontend + Node server into `dist/` and launches the native ShowDrive window.
-- Persistent show data, venues, and recordings are saved in your OS user data folder (`%APPDATA%\ShowDrive\data` on Windows, `~/Library/Application Support/ShowDrive/data` on macOS).
-- If you connect a second monitor/TV, popping out **Stage Display** or **Video Output** automatically opens on the secondary screen.
-- Optional runtime secrets (Stripe, Gemini, SMTP, `MASTER_ADMIN_EMAILS`) can be placed in `%APPDATA%\ShowDrive\.env` (never bake private keys into an installer you distribute).
 
 ## 4. Add App Icons (Optional before packaging)
 Create a `build/` folder in the project root and add:
@@ -28,7 +33,7 @@ Create a `build/` folder in the project root and add:
 
 ## 5. Build the Installer
 - **Windows `.exe` installer:**
-  ```bash
+  ```cmd
   npm run electron:build:win
   ```
 - **macOS `.dmg` installer (run on a Mac):**
@@ -36,7 +41,4 @@ Create a `build/` folder in the project root and add:
   npm run electron:build:mac
   ```
 
-Your compiled installer will appear inside the `release/` folder.
-
-## 6. Live Venue Wi-Fi Note
-When launching on Windows for the first time, Windows Firewall will prompt for network access—click **Allow access on Private networks** so guests on the venue Wi-Fi can scan the QR code and join over LAN.
+Your compiled installer (`ShowDrive Setup 1.0.0.exe`) will appear inside the `release/` folder.

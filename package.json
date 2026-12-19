@@ -2,7 +2,8 @@
   "name": "showdrive",
   "description": "ShowDrive – Unified dual-deck DJ, karaoke, crowd trivia, auto room tuning, Sunday original sessions, and multi-input live venue recording studio platform.",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "author": "ShowDrive",
   "type": "module",
   "main": "dist/server.mjs",
   "engines": {
