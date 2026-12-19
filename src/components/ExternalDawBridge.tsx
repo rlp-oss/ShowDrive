@@ -227,9 +227,14 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
     setLastMidiLog(
       res.outputs.length > 0
         ? `Connected (${res.outputs.length} output${res.outputs.length === 1 ? '' : 's'}, SysEx ${res.sysex ? 'ON' : 'OFF'}).`
-        : 'MIDI active, but no MIDI ports found yet. Enable IAC Driver (Mac) or loopMIDI (Windows) and refresh.'
+        : 'MIDI active, but 0 virtual MIDI ports found. On Windows, open loopMIDI and click "+" to create a port, then click Rescan MIDI.'
     );
   }, []);
+
+  // Auto-scan Web MIDI ports as soon as External DAW Bridge opens so virtual MIDI ports appear immediately
+  useEffect(() => {
+    void handleConnectMidi();
+  }, [handleConnectMidi]);
 
   // Listen for hot-plugged MIDI ports & inbound transport sync from External DAW
   useEffect(() => {
@@ -695,6 +700,23 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
             </div>
           )}
 
+          {midiConnected && midiOutputs.length === 0 && !midiError && (
+            <div className="px-2.5 py-2 rounded-lg bg-amber-950/50 border border-amber-500/40 text-[11px] text-amber-100 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+              <div>
+                <div className="font-bold text-amber-200">
+                  No virtual MIDI port detected yet (this is why your DAW isn&apos;t linked yet)
+                </div>
+                <p className="text-amber-100/90 mt-0.5 leading-snug">
+                  <strong>Windows:</strong> Open <strong>loopMIDI</strong> from your Start Menu, type{' '}
+                  <code className="px-1 rounded bg-black/40 text-cyan-300">ShowDrive MIDI</code>, and click{' '}
+                  <strong>+</strong> (loopMIDI installs with 0 ports until you add one). Then click{' '}
+                  <strong>Rescan MIDI</strong> above.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* DAW Profile + Protocol Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
@@ -732,6 +754,9 @@ export const ExternalDawBridge: React.FC<ExternalDawBridgeProps> = ({
                 }
                 className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-semibold text-white cursor-pointer"
               >
+                <option value="mackie_mcu">
+                  Mackie Control (MCU) — Best for Mixcraft 10 / FL / Studio One
+                </option>
                 <option value="mmc_clock">
                   MMC (SysEx) + MIDI Clock {midiConnected && !midiSysex ? '(SysEx off -> Realtime)' : ''}
                 </option>

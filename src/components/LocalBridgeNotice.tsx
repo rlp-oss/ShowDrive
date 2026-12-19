@@ -45,7 +45,7 @@ export const LocalBridgeStatusPill: React.FC<LocalBridgeStatusPillProps> = ({
       <button
         type="button"
         onClick={() => openSetupGuide('setup')}
-        title="DAW Bridge Connected • Running silently in the background"
+        title="Local Helper Running • Open Recording Studio → 4. External DAW Bridge to link your DAW MIDI & audio"
         className={`inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-950/45 hover:bg-emerald-950/70 text-emerald-200 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
           variant === 'header'
             ? 'h-8 px-2 sm:px-3 text-[11px] font-semibold max-w-[160px] sm:max-w-none'
@@ -57,13 +57,13 @@ export const LocalBridgeStatusPill: React.FC<LocalBridgeStatusPillProps> = ({
         <span className="truncate">
           {variant === 'header' ? (
             <>
-              <span className="hidden lg:inline">DAW Bridge Ready • Background Active</span>
-              <span className="lg:hidden">Bridge Ready</span>
+              <span className="hidden lg:inline">Local Helper Active</span>
+              <span className="lg:hidden">Helper Active</span>
             </>
           ) : (
             <>
-              <span className="hidden sm:inline">DAW Bridge Ready • Background Active</span>
-              <span className="sm:hidden">Bridge Ready</span>
+              <span className="hidden sm:inline">Local Helper Active</span>
+              <span className="sm:hidden">Helper Active</span>
             </>
           )}
         </span>
@@ -753,7 +753,7 @@ export const LocalBridgeSetupModal: React.FC<LocalBridgeSetupModalProps> = ({
                 <div className="min-w-0">
                   <div className={`text-sm font-bold ${isConnected ? 'text-emerald-200' : 'text-white'}`}>
                     {isConnected
-                      ? 'DAW Bridge Connected — Running Silently in Background'
+                      ? 'Local Background Helper Active — Ready to Link Your DAW'
                       : isLaunching
                       ? 'Starting DAW Bridge Silently in the Background…'
                       : waitingForSetupFile
@@ -765,7 +765,7 @@ export const LocalBridgeSetupModal: React.FC<LocalBridgeSetupModalProps> = ({
                   <p className="text-xs text-neutral-300 mt-0.5 leading-relaxed">
                     {lastProbeMessage ||
                       (isConnected
-                        ? 'Your DAW transport sync, audio loopback, and local drives are live. No extra window needs to stay open.'
+                        ? 'Your local ShowDrive workspace helper is running. To actually link Mixcraft 10 or another DAW: (1) open loopMIDI on Windows and click "+" to create a virtual MIDI port, then (2) go to Recording Studio → 4. External DAW Bridge to select your DAW, MIDI port, and VB-Cable audio bus.'
                         : waitingForSetupFile
                         ? 'Double-click the setup file in your browser Downloads bar once. It closes itself in ~3 seconds and this screen turns green automatically.'
                         : launchTimedOut

@@ -3667,6 +3667,11 @@ export const SundayRecordingDawStudio: React.FC<SundayRecordingDawStudioProps> =
                         {videoOffsetMs > 0 ? `+${videoOffsetMs}` : videoOffsetMs} ms
                       </span>
                     </div>
+                    <p className="text-[10px] leading-snug text-slate-400">
+                      {phoneVideoUrl
+                        ? 'Shifts your recorded video clip against the audio mix during TEST LIP-SYNC playback and final video combine.'
+                        : 'Live camera preview always runs in real time. This offset applies once a take is recorded — during TEST LIP-SYNC and 1. Combine for Host Approval.'}
+                    </p>
                     <input
                       type="range"
                       min={-5000}

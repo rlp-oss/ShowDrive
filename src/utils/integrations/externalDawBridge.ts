@@ -1,6 +1,7 @@
 import { encodeAudioBufferToWavBlob } from '../audio/wavEncoder';
 
 export type ExternalDawProfileId =
+  | 'mixcraft'
   | 'ableton'
   | 'logic'
   | 'pro_tools'
@@ -10,7 +11,7 @@ export type ExternalDawProfileId =
   | 'cubase'
   | 'custom';
 
-export type MidiTransportProtocol = 'mmc_clock' | 'realtime_clock' | 'midi_cc';
+export type MidiTransportProtocol = 'mackie_mcu' | 'mmc_clock' | 'realtime_clock' | 'midi_cc';
 
 export interface ExternalDawProfile {
   id: ExternalDawProfileId;
@@ -22,6 +23,18 @@ export interface ExternalDawProfile {
 }
 
 export const EXTERNAL_DAW_PROFILES: ExternalDawProfile[] = [
+  {
+    id: 'mixcraft',
+    name: 'Mixcraft 10 Pro Studio',
+    recommendedProtocol: 'mackie_mcu',
+    macDriverTip: 'Windows-only DAW (use Windows booth PC with loopMIDI + VB-Cable)',
+    windowsDriverTip: 'Audio: VB-Cable / ASIO Interface • MIDI: loopMIDI (create a port with "+")',
+    setupSteps: [
+      'Open loopMIDI on Windows, type "ShowDrive MIDI" at the bottom, and click "+" (loopMIDI starts with 0 ports until you add one). Then click "Rescan MIDI" here.',
+      'In Mixcraft 10 Pro Studio, open File → Preferences → Control Surfaces, click "Add New", pick "Mackie Control", and set Input to your loopMIDI port (or use Mix → Edit MIDI Control Surface Settings with Custom MIDI CC Learn).',
+      'For live return audio: set Mixcraft 10 output (or a Send/Monitor bus) to "CABLE Input (VB-Audio Virtual Cable)", then select "CABLE Output" in Step 2 here—or mix down a WAV in Mixcraft and drop it in Step 4.',
+    ],
+  },
   {
     id: 'ableton',
     name: 'Ableton Live',
@@ -185,7 +198,7 @@ export interface MidiPortSummary {
 }
 
 export function isVirtualMidiPortName(name: string): boolean {
-  return /(iac|loopmidi|virtual|yoke|rearoute|ableton|logic|pro tools|network|rtp|bus|bridge|daw)/i.test(
+  return /(iac|loopmidi|showdrive|mixcraft|virtual|yoke|rearoute|ableton|logic|pro tools|network|rtp|bus|bridge|daw)/i.test(
     name || ''
   );
 }
@@ -357,6 +370,25 @@ export class ExternalDawMidiEngine {
     }
   }
 
+  sendMcuTransport(portId: string, action: 'play' | 'record' | 'stop' | 'rewind'): boolean {
+    // Standard Mackie Control Universal (MCU) Transport Note-On messages on Channel 1:
+    // Rewind = 91 (0x5B), Stop = 93 (0x5D), Play = 94 (0x5E), Record = 95 (0x5F)
+    const noteMap: Record<typeof action, number> = {
+      rewind: 91,
+      stop: 93,
+      play: 94,
+      record: 95,
+    };
+    const note = noteMap[action];
+    const pressed = this.sendRaw(portId, [0x90, note, 0x7f]);
+    if (pressed) {
+      window.setTimeout(() => {
+        this.sendRaw(portId, [0x90, note, 0x00]);
+      }, 60);
+    }
+    return pressed;
+  }
+
   sendTransport(
     action: 'play' | 'record' | 'stop' | 'rewind',
     config: ExternalDawBridgeConfig
@@ -364,6 +396,21 @@ export class ExternalDawMidiEngine {
     const out = this.getOutput(config.midiOutputId);
     if (!out) {
       return { sent: false, detail: 'No MIDI output port selected.' };
+    }
+
+    if (config.protocol === 'mackie_mcu') {
+      const ok = this.sendMcuTransport(config.midiOutputId, action);
+      if (action === 'play' || action === 'record') {
+        if (config.sendMidiClock) this.startClock(config.midiOutputId, config.bpm);
+      } else if (action === 'stop') {
+        this.stopClock();
+      }
+      return {
+        sent: ok,
+        detail: ok
+          ? `Sent Mackie Control (MCU) ${action.toUpperCase()} → ${out.name}`
+          : 'Failed to send Mackie Control (MCU) transport command.',
+      };
     }
 
     if (config.protocol === 'midi_cc') {
@@ -470,6 +517,22 @@ export class ExternalDawMidiEngine {
         else if (data[4] === 0x02) onEvent('play');
         else if (data[4] === 0x01) onEvent('stop');
         return;
+      }
+      // Mackie Control Universal (MCU) inbound transport notes (Ch 1: 93=Stop, 94=Play, 95=Record)
+      if ((status & 0xf0) === 0x90 && data.length >= 3 && data[2] >= 64) {
+        const note = data[1];
+        if (note === 95) {
+          onEvent('record');
+          return;
+        }
+        if (note === 94) {
+          onEvent('play');
+          return;
+        }
+        if (note === 93) {
+          onEvent('stop');
+          return;
+        }
       }
       // Custom CC inbound
       if ((status & 0xf0) === 0xb0 && data.length >= 3 && data[2] >= 64) {
